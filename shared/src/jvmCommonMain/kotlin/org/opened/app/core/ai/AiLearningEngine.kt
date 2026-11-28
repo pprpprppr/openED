@@ -822,24 +822,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
     }
 
     private fun formatContinuitySummary(questions: List<MockTestQuestionEntity>): String {
-        if (questions.isEmpty()) return ""
-        val missedQuestions = questions.filter { it.isAnswered && !it.isCorrect }
-        val otherQuestions = questions.filterNot { it.isAnswered && !it.isCorrect }
-        return buildString {
-            if (missedQuestions.isNotEmpty()) {
-                appendLine("PRIOR MISSED QUESTIONS (Learner scored wrong on these concepts in previous tests - generate fresh complementary diagnostic questions probing these principles without duplicating stems):")
-                missedQuestions.take(15).forEach { q ->
-                    appendLine("- [PREVIOUSLY MISSED - TEST COMPLEMENTARY ANGLE] (${q.topic}): ${q.questionText.take(160)}")
-                }
-                appendLine()
-            }
-            if (otherQuestions.isNotEmpty()) {
-                appendLine("PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):")
-                otherQuestions.take(25).forEach { q ->
-                    appendLine("- (${q.topic}): ${q.questionText.take(140)}")
-                }
-            }
-        }.trim()
+        return buildRollingContinuitySummary(priorQuestions = questions, currentTestQuestions = emptyList())
     }
 
     suspend fun estimateMockTestBatchPlan(totalQuestions: Int): MockTestBatchPlanner.BatchPlan {
@@ -918,7 +901,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         targetExamName: String,
         topicList: List<String>,
         customPrompt: String,
-        continuitySummary: String,
+        priorPathQuestions: List<MockTestQuestionEntity>,
         seenNormalizedStems: MutableSet<String>,
         allQuestions: MutableList<MockTestQuestionEntity>,
         onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit
@@ -953,6 +936,11 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
                 onProgress(batchIdx + 1, totalBatches, allQuestions.size)
 
+                val rollingSummary = buildRollingContinuitySummary(
+                    priorQuestions = priorPathQuestions,
+                    currentTestQuestions = allQuestions
+                )
+
                 val batchAttemptResult = generateMockTestBatchDetailed(
                     courseTitle = courseTitle,
                     courseTopic = courseTopic,
@@ -964,7 +952,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                     questionCount = askCount,
                     startQuestionNumber = currentStartIndex,
                     customPrompt = customPrompt,
-                    previouslyTestedQuestionsSummary = continuitySummary
+                    previouslyTestedQuestionsSummary = rollingSummary
                 )
 
                 val error = batchAttemptResult.exceptionOrNull()
@@ -1029,7 +1017,6 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             // Fetch prior questions for this topic/course to maintain continuity and prevent duplication
             val previousQuestions = repository.getQuestionsForPath(pathId)
-            val continuitySummary = formatContinuitySummary(previousQuestions)
 
             // Collect all topics/chapters for syllabus distribution
             val topicList = mutableListOf<String>()
@@ -1055,7 +1042,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 targetExamName = targetExamName,
                 topicList = topicList,
                 customPrompt = effectiveCustomPrompt,
-                continuitySummary = continuitySummary,
+                priorPathQuestions = previousQuestions,
                 seenNormalizedStems = seenNormalizedStems,
                 allQuestions = allQuestions,
                 onProgress = onProgress
@@ -1111,7 +1098,6 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             // Fetch prior questions for this path excluding current test
             val previousQuestions = repository.getQuestionsForPath(test.pathId).filter { it.testId != testId }
-            val continuitySummary = formatContinuitySummary(previousQuestions)
 
             val topicList = mutableListOf<String>()
             for (moduleWithChapters in modulesWithChapters) {
@@ -1137,7 +1123,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 targetExamName = test.targetExamName,
                 topicList = topicList,
                 customPrompt = effectiveCustomPrompt,
-                continuitySummary = continuitySummary,
+                priorPathQuestions = previousQuestions,
                 seenNormalizedStems = seenNormalizedStems,
                 allQuestions = allQuestions,
                 onProgress = onProgress
@@ -1163,6 +1149,90 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
     companion object {
         const val MAX_BATCH_TOPUP_ATTEMPTS = 3
         private const val TOPUP_RETRY_DELAY_MS = 750L
+
+        const val MAX_CONTINUITY_STEMS = 40
+        const val MAX_MISSED_CONTINUITY_STEMS = 10
+        const val MAX_CONTINUITY_STEM_CHARS = 70
+        const val MAX_CONTINUITY_TOPICS = 20
+        const val MAX_CONTINUITY_SUMMARY_CHARS = 4500
+
+        /**
+         * Builds a strictly bounded rolling continuity summary across prior tests and
+         * earlier batches of the active test: per-topic counts plus at most 40 recent/missed
+         * stems truncated to ~70 chars, hard-capped under [MAX_CONTINUITY_SUMMARY_CHARS].
+         */
+        fun buildRollingContinuitySummary(
+            priorQuestions: List<MockTestQuestionEntity>,
+            currentTestQuestions: List<MockTestQuestionEntity> = emptyList()
+        ): String {
+            val combined = priorQuestions + currentTestQuestions
+            if (combined.isEmpty()) return ""
+
+            fun compactStem(text: String): String {
+                val singleLine = sanitizeMockTestText(text)
+                    .replace('\n', ' ')
+                    .replace(WHITESPACE_REGEX, " ")
+                    .trim()
+                return if (singleLine.length <= MAX_CONTINUITY_STEM_CHARS) {
+                    singleLine
+                } else {
+                    singleLine.take(MAX_CONTINUITY_STEM_CHARS - 3).trimEnd() + "..."
+                }
+            }
+
+            val topicCounts = combined
+                .groupingBy { it.topic.trim().ifBlank { "General" }.take(36) }
+                .eachCount()
+                .entries
+                .sortedByDescending { it.value }
+
+            val missed = priorQuestions
+                .filter { it.isAnswered && !it.isCorrect }
+                .take(MAX_MISSED_CONTINUITY_STEMS)
+
+            val recentCapacity = (MAX_CONTINUITY_STEMS - missed.size).coerceAtLeast(0)
+            // Keep the most recent questions first so newest stems are always preserved within character budget
+            val recentPoolNewestFirst = (priorQuestions.filterNot { it.isAnswered && !it.isCorrect } + currentTestQuestions)
+                .takeLast(recentCapacity)
+                .asReversed()
+
+            val sb = StringBuilder()
+            fun tryAppendLine(line: String): Boolean {
+                val needed = line.length + if (sb.isNotEmpty()) 1 else 0
+                if (sb.length + needed > MAX_CONTINUITY_SUMMARY_CHARS) return false
+                if (sb.isNotEmpty()) sb.append('\n')
+                sb.append(line)
+                return true
+            }
+
+            if (topicCounts.isNotEmpty()) {
+                tryAppendLine("TOPIC COVERAGE COUNTS SO FAR (${combined.size} total):")
+                topicCounts.take(MAX_CONTINUITY_TOPICS).forEach { (topic, count) ->
+                    tryAppendLine("- $topic: $count")
+                }
+                if (topicCounts.size > MAX_CONTINUITY_TOPICS) {
+                    tryAppendLine("- +${topicCounts.size - MAX_CONTINUITY_TOPICS} additional topics")
+                }
+            }
+            if (missed.isNotEmpty()) {
+                if (sb.isNotEmpty()) tryAppendLine("")
+                tryAppendLine("PRIOR MISSED QUESTIONS (TEST COMPLEMENTARY ANGLES WITHOUT DUPLICATING):")
+                for (q in missed) {
+                    val line = "- [PREVIOUSLY MISSED - TEST COMPLEMENTARY ANGLE] (${q.topic.take(28)}): ${compactStem(q.questionText)}"
+                    if (!tryAppendLine(line)) break
+                }
+            }
+            if (recentPoolNewestFirst.isNotEmpty()) {
+                if (sb.isNotEmpty()) tryAppendLine("")
+                tryAppendLine("RECENT TESTED STEMS (DO NOT REPEAT):")
+                for (q in recentPoolNewestFirst) {
+                    val line = "- (${q.topic.take(28)}): ${compactStem(q.questionText)}"
+                    if (!tryAppendLine(line)) break
+                }
+            }
+
+            return sb.toString().trim()
+        }
 
         private val LATEX_DELIM_REGEX = Regex("""\$\$|\$|\\\(|\\\)|\\\[|\\\]|`""")
         private val PUNCT_REGEX = Regex("""[^\p{L}\p{N}\s]""")

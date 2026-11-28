@@ -930,6 +930,56 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertEquals(3, resB.totalQuestions)
     }
 
+    @Test
+    fun testRollingContinuitySummary_staysBoundedAt200QuestionsWithTopicCounts() {
+        val generated200 = (1..200).map { i ->
+            val topicNum = (i % 25) + 1
+            MockTestQuestionEntity(
+                id = "q-$i",
+                testId = "test-200",
+                questionIndex = i - 1,
+                topic = "Topic $topicNum Domain Architecture and Numerical Methods",
+                questionText = "This is a deliberately long stem for question number $i testing detailed distributed consensus invariants and multi-region failover latency under packet loss conditions.",
+                optionsJson = """["A","B","C","D"]""",
+                correctOptionIndex = 0,
+                explanation = "Detailed answer $i."
+            )
+        }
+        val missed = listOf(
+            MockTestQuestionEntity(
+                id = "m-1",
+                testId = "old-test",
+                questionIndex = 0,
+                topic = "Topic 1",
+                questionText = "Old missed question testing Byzantine Fault Tolerance assumptions and quorum intersection?",
+                optionsJson = """["A","B","C","D"]""",
+                correctOptionIndex = 0,
+                explanation = "Quorum requires > 2/3.",
+                userSelectedOption = 1
+            )
+        )
+
+        val summary = AiLearningEngine.buildRollingContinuitySummary(
+            priorQuestions = missed,
+            currentTestQuestions = generated200
+        )
+
+        assertTrue("Summary must be non-blank", summary.isNotBlank())
+        assertTrue(
+            "Summary length (${summary.length}) must stay under fixed cap ${AiLearningEngine.MAX_CONTINUITY_SUMMARY_CHARS}",
+            summary.length <= AiLearningEngine.MAX_CONTINUITY_SUMMARY_CHARS
+        )
+        assertTrue("Must include topic counts header", summary.contains("TOPIC COVERAGE COUNTS SO FAR (201 total)"))
+        assertTrue("Must cap total topic rows", summary.contains("additional topics"))
+        // Should contain most recent stems (e.g. #200) and NOT ancient early stem (#2)
+        assertTrue("Must contain recent question 200", summary.contains("question number 200"))
+        assertFalse("Old stem #2 should have rolled out of 40-stem window", summary.contains("question number 2 testing"))
+        // Stems in RECENT/PRIOR sections must be truncated to <= 70 chars (check stem line length)
+        val stemLines = summary.lines().filter { it.startsWith("- (") || it.startsWith("- [PREVIOUSLY MISSED") }
+        assertTrue("Total stems must be <= 40, was ${stemLines.size}", stemLines.size <= 40)
+        assertTrue(stemLines.all { line -> line.substringAfter("): ").length <= AiLearningEngine.MAX_CONTINUITY_STEM_CHARS })
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
