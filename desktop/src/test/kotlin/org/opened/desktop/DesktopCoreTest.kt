@@ -381,6 +381,33 @@ class DesktopCoreTest {
         assertEquals(listOf("Labs"), vm.uiState.value.selectedAnswers["q2"])
     }
 
+    @Test
+    fun `markStaleGeneratingMockTestsPartial flips killed GENERATING rows in sqlite`() = runBlocking {
+        val dbFile = File(tempFolder.root, "test_stale_gen.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val path = StudyPathEntity("p-stale", "Cloud", "AWS", "EXAM_PREP", "[]")
+        repo.saveStudyPath(path)
+
+        val stale = MockTestEntity(
+            id = "m-stale",
+            pathId = "p-stale",
+            title = "Interrupted Exam",
+            examCategory = ExamCategory.CERTIFICATION,
+            targetExamName = "AWS",
+            totalQuestions = 100,
+            timeLimitMinutes = 90,
+            status = MockTestStatus.GENERATING
+        )
+        val active = stale.copy(id = "m-active", title = "Running Exam")
+        repo.upsertMockTestHeader(stale)
+        repo.upsertMockTestHeader(active)
+
+        repo.markStaleGeneratingMockTestsPartial(activeTestIds = setOf("m-active"))
+
+        assertEquals(MockTestStatus.PARTIAL, repo.getMockTestById("m-stale")?.status)
+        assertEquals(MockTestStatus.GENERATING, repo.getMockTestById("m-active")?.status)
+    }
+
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {
         val prefs = InMemoryPrefsStore()
         val keyStore = InMemoryApiKeyStore()

@@ -87,6 +87,9 @@ class TakeMockTestViewModel @Inject constructor(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             try {
+                if (questionGenJob?.isActive != true) {
+                    repository.markStaleGeneratingMockTestsPartial(aiLearningEngine.activeGeneratingTestIdsSnapshot())
+                }
                 // Immediate direct load for instantaneous response
                 val directTest = repository.getMockTestById(testId)
                 val directQuestions = repository.getQuestionsForTest(testId)

@@ -30,6 +30,7 @@ import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
+import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
 import org.opened.app.core.database.entity.StudyPathEntity
@@ -780,6 +781,18 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun upsertMockTestHeader(test: MockTestEntity) {
         withContext(Dispatchers.IO) {
             mockTestDao.upsertMockTestHeaderSafe(test)
+        }
+    }
+
+    override suspend fun markStaleGeneratingMockTestsPartial(activeTestIds: Set<String>) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                mockTestDao.getMockTestsByStatus(MockTestStatus.GENERATING)
+                    .filter { it.id !in activeTestIds }
+                    .forEach { stale ->
+                        mockTestDao.updateMockTest(stale.copy(status = MockTestStatus.PARTIAL))
+                    }
+            }
         }
     }
 

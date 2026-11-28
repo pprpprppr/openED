@@ -64,6 +64,9 @@ class MockTestListViewModel @Inject constructor(
         refreshMaxOutputTokensBudget()
         loadTestsJob?.cancel()
         loadTestsJob = viewModelScope.launch {
+            if (generationJob?.isActive != true) {
+                repository.markStaleGeneratingMockTestsPartial(aiLearningEngine.activeGeneratingTestIdsSnapshot())
+            }
             val testsFlow = if (pathId.isNotBlank()) {
                 repository.getMockTestsForPathFlow(pathId)
             } else {

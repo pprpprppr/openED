@@ -9,6 +9,7 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
+import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.model.MockTestWithQuestions
 
 data class MockTestQuestionCountTuple(
@@ -60,6 +61,9 @@ interface MockTestDao {
 
     @Query("SELECT * FROM mock_tests WHERE id = :id LIMIT 1")
     suspend fun getMockTestById(id: String): MockTestEntity?
+
+    @Query("SELECT * FROM mock_tests WHERE status = :status")
+    suspend fun getMockTestsByStatus(status: MockTestStatus): List<MockTestEntity>
 
     @Transaction
     @Query("SELECT * FROM mock_tests WHERE id = :id LIMIT 1")

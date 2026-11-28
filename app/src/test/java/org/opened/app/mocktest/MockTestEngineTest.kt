@@ -37,6 +37,7 @@ import org.opened.app.core.ai.provider.ModelCapability
 import org.opened.app.core.ai.provider.NonRetryableHttpException
 import org.opened.app.core.ai.provider.OllamaCompatibleProvider
 import org.opened.app.core.ai.provider.TokenUsageTracker
+import org.opened.app.ui.mocktest.MockTestListViewModel
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
@@ -1402,6 +1403,53 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertEquals("Completed", status)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testStaleGeneratingMockTest_flippedToPartialOnRelaunchWhileSparingActiveIds() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repo = InMemoryMockTestRepository()
+            repo.upsertMockTestHeader(
+                MockTestEntity(
+                    id = "stale-gen",
+                    pathId = "p1",
+                    title = "Killed Test",
+                    examCategory = ExamCategory.GENERAL,
+                    targetExamName = "General",
+                    totalQuestions = 50,
+                    timeLimitMinutes = 50,
+                    status = MockTestStatus.GENERATING
+                )
+            )
+            repo.upsertMockTestHeader(
+                MockTestEntity(
+                    id = "active-gen",
+                    pathId = "p1",
+                    title = "Active Test",
+                    examCategory = ExamCategory.GENERAL,
+                    targetExamName = "General",
+                    totalQuestions = 50,
+                    timeLimitMinutes = 50,
+                    status = MockTestStatus.GENERATING
+                )
+            )
+
+            // Active test ID spared when reconciling directly
+            repo.markStaleGeneratingMockTestsPartial(activeTestIds = setOf("active-gen"))
+            assertEquals(MockTestStatus.PARTIAL, repo.getMockTestById("stale-gen")?.status)
+            assertEquals(MockTestStatus.GENERATING, repo.getMockTestById("active-gen")?.status)
+
+            // Launching MockTestListViewModel with no active engine jobs flips remaining GENERATING -> PARTIAL
+            val engine = createEngineWithAdapter(FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") }, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+            val vm = MockTestListViewModel(repo, engine)
+            vm.loadMockTests()
+            kotlinx.coroutines.delay(50L)
+            assertEquals(MockTestStatus.PARTIAL, repo.getMockTestById("active-gen")?.status)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
@@ -1561,6 +1609,15 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override fun getMockTestQuestionCountsFlow(): Flow<Map<String, Int>> =
             flowOf(questions.values.groupingBy { it.testId }.eachCount())
         override suspend fun upsertMockTestHeader(test: MockTestEntity) { tests[test.id] = test }
+        override suspend fun markStaleGeneratingMockTestsPartial(activeTestIds: Set<String>) {
+            tests.replaceAll { id, entity ->
+                if (entity.status == MockTestStatus.GENERATING && id !in activeTestIds) {
+                    entity.copy(status = MockTestStatus.PARTIAL)
+                } else {
+                    entity
+                }
+            }
+        }
         override suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>) {
             for (q in questions) this.questions.putIfAbsent(q.id, q)
         }

@@ -1536,6 +1536,37 @@ class DesktopOpenEDRepository(
         }
     }
 
+    override suspend fun markStaleGeneratingMockTestsPartial(activeTestIds: Set<String>) {
+        var changed = false
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                val staleIds = conn.prepareStatement("SELECT id FROM mock_tests WHERE status = ?").use { ps ->
+                    ps.setString(1, MockTestStatus.GENERATING.name)
+                    ps.executeQuery().use { rs ->
+                        buildList {
+                            while (rs.next()) {
+                                val id = rs.getString("id")
+                                if (id !in activeTestIds) add(id)
+                            }
+                        }
+                    }
+                }
+                if (staleIds.isNotEmpty()) {
+                    conn.prepareStatement("UPDATE mock_tests SET status = ? WHERE id = ?").use { ps ->
+                        for (id in staleIds) {
+                            ps.setString(1, MockTestStatus.PARTIAL.name)
+                            ps.setString(2, id)
+                            ps.addBatch()
+                        }
+                        ps.executeBatch()
+                    }
+                    changed = true
+                }
+            }
+            if (changed) notifyChanged()
+        }
+    }
+
     override suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>) {
         if (questions.isEmpty()) return
         withContext(Dispatchers.IO) {

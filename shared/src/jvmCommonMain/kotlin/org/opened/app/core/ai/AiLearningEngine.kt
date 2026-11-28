@@ -61,6 +61,10 @@ class AiLearningEngine @Inject constructor(
 ) {
     private val _generationProgress = MutableStateFlow(GenerationProgress())
     val generationProgress: StateFlow<GenerationProgress> = _generationProgress.asStateFlow()
+
+    private val activeGeneratingTestIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun activeGeneratingTestIdsSnapshot(): Set<String> = activeGeneratingTestIds.toSet()
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
         ignoreUnknownKeys = true
@@ -1160,6 +1164,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             val allQuestions = mutableListOf<MockTestQuestionEntity>()
             val seenNormalizedStems = hashSetOf<String>()
 
+            activeGeneratingTestIds.add(testId)
             try {
                 executePlannedMockTestBatches(
                     testId = testId,
@@ -1199,6 +1204,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                     )
                 }
                 throw t
+            } finally {
+                activeGeneratingTestIds.remove(testId)
             }
 
             if (allQuestions.isEmpty()) {
@@ -1302,6 +1309,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             )
 
             val remainingCount = (targetCount - allQuestions.size).coerceAtLeast(0)
+            activeGeneratingTestIds.add(testId)
             try {
                 if (remainingCount > 0) {
                     executePlannedMockTestBatches(
@@ -1342,6 +1350,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                     )
                 }
                 throw t
+            } finally {
+                activeGeneratingTestIds.remove(testId)
             }
 
             if (allQuestions.isEmpty()) {
