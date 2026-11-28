@@ -6,7 +6,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -59,13 +61,18 @@ import org.opened.app.core.database.model.ChapterLinkNode
 import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.database.model.ChapterWithDetails
 import org.opened.app.core.database.model.MockTestWithQuestions
+import org.opened.app.core.database.model.ModuleWithChapters
 import org.opened.app.core.database.model.SearchResultItem
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.toSummary
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
+import org.opened.app.ui.graph.KnowledgeGraphViewModel
+import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.mocktest.MockTestResultUiState
 import org.opened.app.ui.mocktest.ResultFilter
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
@@ -1450,6 +1457,75 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testExamPrepAnchorFiltering_hidesEmptyAnchorsAndSplitsMockTestHub() = runBlocking {
+        // 1. Direct helper behavior (case-insensitive + chapterCount == 0)
+        val anchorPath = StudyPathEntity("anchor-k8s", "Kubernetes", "Kubernetes", "exam_prep", "[]")
+        val expandedAnchor = StudyPathEntity("anchor-aws", "AWS", "AWS", "EXAM_PREP", "[]")
+        val normalCourse = StudyPathEntity("course-go", "Go Concurrency", "Golang", "BEGINNER", "[]")
+
+        assertTrue(anchorPath.isExamPrepAnchor(0))
+        assertFalse(anchorPath.isExamPrepAnchor(1))
+        assertTrue(expandedAnchor.isExamPrepAnchor(0))
+        assertFalse(expandedAnchor.isExamPrepAnchor(2))
+        assertFalse(normalCourse.isExamPrepAnchor(0))
+        assertFalse(normalCourse.isExamPrepAnchor(5))
+
+        // 2. Repository visible flows & ViewModel filtering
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repo = InMemoryMockTestRepository()
+            repo.saveStudyPath(anchorPath)
+            repo.saveStudyPathWithModules(
+                expandedAnchor,
+                listOf(
+                    ModuleEntity("m-aws", "anchor-aws", "IAM", 0, "Identity") to listOf(
+                        ChapterEntity("c-aws-1", "m-aws", "anchor-aws", "Policies", 0)
+                    )
+                )
+            )
+            repo.saveStudyPath(normalCourse)
+
+            // Orphan anchor (0 chapters, 0 mock tests) vs anchor WITH a mock test
+            val usedAnchor = StudyPathEntity("anchor-rust", "Rust Async", "Rust", "EXAM_PREP", "[]")
+            repo.saveStudyPath(usedAnchor)
+            repo.upsertMockTestHeader(
+                MockTestEntity(
+                    id = "mt-rust",
+                    pathId = "anchor-rust",
+                    title = "Rust Practice",
+                    examCategory = ExamCategory.CERTIFICATION,
+                    targetExamName = "Rust",
+                    totalQuestions = 10,
+                    timeLimitMinutes = 20
+                )
+            )
+
+            val visibleSummaries = repo.getVisibleCoursesFlow().first().map { it.studyPath.id }.toSet()
+            assertEquals(setOf("anchor-aws", "course-go"), visibleSummaries)
+            val visibleFull = repo.getVisibleStudyPathsFlow().first().map { it.studyPath.id }.toSet()
+            assertEquals(setOf("anchor-aws", "course-go"), visibleFull)
+
+            val prefs = FakePrefsStore(UserPreferences())
+            val keyStore = FakeKeyStore("gemini-3.8-flash")
+            val homeVm = HomeViewModel(repo, keyStore, prefs)
+            val graphVm = KnowledgeGraphViewModel(repo)
+            val engine = createEngineWithAdapter(FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") }, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+            val mockVm = MockTestListViewModel(repo, engine)
+            mockVm.loadMockTests()
+            kotlinx.coroutines.delay(50L)
+
+            assertEquals(setOf("anchor-aws", "course-go"), homeVm.uiState.value.studyPaths.map { it.studyPath.id }.toSet())
+            assertEquals(setOf("anchor-aws", "course-go"), graphVm.uiState.value.courses.map { it.pathId }.toSet())
+            assertEquals(setOf("anchor-aws", "course-go"), mockVm.uiState.value.enrolledCourses.map { it.studyPath.id }.toSet())
+            // groupingPaths keeps non-anchors + anchors owning tests, and hides orphaned 0-test anchors
+            assertEquals(setOf("anchor-aws", "course-go", "anchor-rust"), mockVm.uiState.value.groupingPaths.map { it.studyPath.id }.toSet())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
@@ -1534,17 +1610,47 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
 
     private class InMemoryMockTestRepository : OpenEDRepository {
         val studyPaths = linkedMapOf<String, StudyPathEntity>()
+        val studyPathModules = linkedMapOf<String, List<ModuleWithChapters>>()
         val tests = linkedMapOf<String, MockTestEntity>()
         val questions = linkedMapOf<String, MockTestQuestionEntity>()
+        private val changeTick = MutableStateFlow(0)
 
-        override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> = flowOf(emptyList())
-        override fun getStudyPathWithModulesFlow(pathId: String): Flow<StudyPathWithModules?> = flowOf(null)
+        private fun bump() { changeTick.value += 1 }
+
+        private fun allPathsSnapshot(): List<StudyPathWithModules> =
+            studyPaths.values.map { p -> StudyPathWithModules(p, studyPathModules[p.id].orEmpty()) }
+
+        override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> = changeTick.map { allPathsSnapshot() }
+        override fun getVisibleStudyPathsFlow(): Flow<List<StudyPathWithModules>> =
+            getAllStudyPathsFlow().map { paths -> paths.filterNot { it.isExamPrepAnchor } }
+        override fun getStudyPathSummariesFlow(): Flow<List<StudyPathSummary>> =
+            changeTick.map { allPathsSnapshot().map { it.toSummary() } }
+        override fun getVisibleCoursesFlow(): Flow<List<StudyPathSummary>> =
+            getStudyPathSummariesFlow().map { paths -> paths.filterNot { it.isExamPrepAnchor } }
+        override fun getStudyPathWithModulesFlow(pathId: String): Flow<StudyPathWithModules?> =
+            changeTick.map { studyPaths[pathId]?.let { StudyPathWithModules(it, studyPathModules[pathId].orEmpty()) } }
         override suspend fun getStudyPathWithModules(pathId: String): StudyPathWithModules? =
-            studyPaths[pathId]?.let { StudyPathWithModules(it, emptyList()) }
-        override suspend fun saveStudyPath(path: StudyPathEntity) { studyPaths[path.id] = path }
-        override suspend fun saveStudyPathWithModules(path: StudyPathEntity, modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>) { studyPaths[path.id] = path }
-        override suspend fun appendModulesWithChapters(pathId: String, modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>) {}
-        override suspend fun deleteStudyPath(pathId: String) { studyPaths.remove(pathId) }
+            studyPaths[pathId]?.let { StudyPathWithModules(it, studyPathModules[pathId].orEmpty()) }
+        override suspend fun saveStudyPath(path: StudyPathEntity) {
+            studyPaths[path.id] = path
+            bump()
+        }
+        override suspend fun saveStudyPathWithModules(path: StudyPathEntity, modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>) {
+            studyPaths[path.id] = path
+            studyPathModules[path.id] = modulesWithChapters.map { (m, chs) -> ModuleWithChapters(m, chs) }
+            bump()
+        }
+        override suspend fun appendModulesWithChapters(pathId: String, modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>) {
+            val existing = studyPathModules[pathId].orEmpty().toMutableList()
+            existing.addAll(modulesWithChapters.map { (m, chs) -> ModuleWithChapters(m, chs) })
+            studyPathModules[pathId] = existing
+            bump()
+        }
+        override suspend fun deleteStudyPath(pathId: String) {
+            studyPaths.remove(pathId)
+            studyPathModules.remove(pathId)
+            bump()
+        }
         override fun getChapterWithDetailsFlow(chapterId: String): Flow<ChapterWithDetails?> = flowOf(null)
         override suspend fun getChapterWithDetails(chapterId: String): ChapterWithDetails? = null
         override suspend fun getChapter(chapterId: String): ChapterEntity? = null
@@ -1592,9 +1698,9 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun getAllTombstones(): List<SyncTombstoneEntity> = emptyList()
         override suspend fun recordTombstone(entityType: String, entityId: String) {}
         override suspend fun getAllChapterLinkNodes(): List<ChapterLinkNode> = emptyList()
-        override fun getAllMockTestsFlow(): Flow<List<MockTestEntity>> = flowOf(tests.values.toList())
+        override fun getAllMockTestsFlow(): Flow<List<MockTestEntity>> = changeTick.map { tests.values.toList() }
         override fun getMockTestsForPathFlow(pathId: String): Flow<List<MockTestEntity>> =
-            flowOf(tests.values.filter { it.pathId == pathId })
+            changeTick.map { tests.values.filter { it.pathId == pathId } }
         override suspend fun getMockTestById(id: String): MockTestEntity? = tests[id]
         override suspend fun getQuestionsForTest(testId: String): List<MockTestQuestionEntity> =
             questions.values.filter { it.testId == testId }.sortedBy { it.questionIndex }
@@ -1605,36 +1711,43 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun getMockTestWithQuestions(id: String): MockTestWithQuestions? =
             tests[id]?.let { MockTestWithQuestions(it, getQuestionsForTest(id)) }
         override fun getMockTestWithQuestionsFlow(id: String): Flow<MockTestWithQuestions?> =
-            flowOf(tests[id]?.let { MockTestWithQuestions(it, questions.values.filter { q -> q.testId == id }) })
+            changeTick.map { tests[id]?.let { MockTestWithQuestions(it, getQuestionsForTest(id)) } }
         override fun getMockTestQuestionCountsFlow(): Flow<Map<String, Int>> =
-            flowOf(questions.values.groupingBy { it.testId }.eachCount())
-        override suspend fun upsertMockTestHeader(test: MockTestEntity) { tests[test.id] = test }
+            changeTick.map { questions.values.groupingBy { it.testId }.eachCount() }
+        override suspend fun upsertMockTestHeader(test: MockTestEntity) { tests[test.id] = test; bump() }
         override suspend fun markStaleGeneratingMockTestsPartial(activeTestIds: Set<String>) {
+            var changed = false
             tests.replaceAll { id, entity ->
                 if (entity.status == MockTestStatus.GENERATING && id !in activeTestIds) {
+                    changed = true
                     entity.copy(status = MockTestStatus.PARTIAL)
                 } else {
                     entity
                 }
             }
+            if (changed) bump()
         }
         override suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>) {
             for (q in questions) this.questions.putIfAbsent(q.id, q)
+            bump()
         }
         override suspend fun deleteQuestionsForTest(testId: String) {
             this.questions.entries.removeIf { it.value.testId == testId }
+            bump()
         }
         override suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>) {
             tests[test.id] = test
             for (q in questions) this.questions.putIfAbsent(q.id, q)
+            bump()
         }
-        override suspend fun updateMockTest(test: MockTestEntity) { tests[test.id] = test }
+        override suspend fun updateMockTest(test: MockTestEntity) { tests[test.id] = test; bump() }
         override suspend fun answerMockTestQuestion(questionId: String, selectedOptionIndex: Int, userSelectedAnswers: List<String>) {}
         override suspend fun resetMockTestQuestions(testId: String) {}
         override suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean) {}
         override suspend fun deleteMockTest(id: String) {
             tests.remove(id)
             questions.entries.removeIf { it.value.testId == id }
+            bump()
         }
         override suspend fun exportDatabase(): BackupBundle = throw UnsupportedOperationException()
         override suspend fun importDatabase(bundle: BackupBundle, overwrite: Boolean) {}

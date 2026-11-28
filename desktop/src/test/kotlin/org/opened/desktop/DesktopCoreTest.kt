@@ -408,6 +408,46 @@ class DesktopCoreTest {
         assertEquals(MockTestStatus.GENERATING, repo.getMockTestById("m-active")?.status)
     }
 
+    @Test
+    fun `visible courses query aggregates chapter counts cleanly and hides empty EXAM_PREP anchors`() = runBlocking {
+        val dbFile = File(tempFolder.root, "test_visible_courses.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+
+        val anchor = StudyPathEntity("p-anchor", "CKAD", "Kubernetes", "EXAM_PREP", "[]")
+        val expandedAnchor = StudyPathEntity("p-expanded", "AWS Solutions Architect", "AWS", "EXAM_PREP", "[]")
+        val normalCourse = StudyPathEntity("p-course", "Compilers", "LLVM", "BEGINNER", "[]")
+
+        repo.saveStudyPath(anchor)
+        repo.saveStudyPathWithModules(
+            expandedAnchor,
+            listOf(
+                ModuleEntity("m-exp", "p-expanded", "VPC", 0, "Networking") to listOf(
+                    ChapterEntity("c-exp-1", "m-exp", "p-expanded", "Subnets", 0, status = ChapterStatus.COMPLETED),
+                    ChapterEntity("c-exp-2", "m-exp", "p-expanded", "NAT", 1, status = ChapterStatus.PENDING)
+                )
+            )
+        )
+        repo.saveStudyPathWithModules(
+            normalCourse,
+            listOf(
+                ModuleEntity("m-norm", "p-course", "SSA", 0, "IR") to listOf(
+                    ChapterEntity("c-norm-1", "m-norm", "p-course", "Phi Nodes", 0, status = ChapterStatus.PENDING)
+                )
+            )
+        )
+
+        val allSummaries = repo.getStudyPathSummariesFlow().first().associateBy { it.studyPath.id }
+        assertEquals(0, allSummaries["p-anchor"]?.totalChapters)
+        assertEquals(1, allSummaries["p-expanded"]?.totalModules)
+        assertEquals(2, allSummaries["p-expanded"]?.totalChapters)
+        assertEquals(1, allSummaries["p-expanded"]?.completedChapters)
+        assertEquals(1, allSummaries["p-course"]?.totalChapters)
+        assertEquals(0, allSummaries["p-course"]?.completedChapters)
+
+        val visibleIds = repo.getVisibleCoursesFlow().first().map { it.studyPath.id }.toSet()
+        assertEquals(setOf("p-expanded", "p-course"), visibleIds)
+    }
+
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {
         val prefs = InMemoryPrefsStore()
         val keyStore = InMemoryApiKeyStore()

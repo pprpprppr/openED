@@ -83,7 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
-import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.ui.flashcards.FlashcardReviewScreen
 import org.opened.app.ui.graph.KnowledgeGraphScreen
 import org.opened.app.ui.mocktest.MockTestListScreen
@@ -437,8 +437,8 @@ fun HomeScreen(
 
 @Composable
 private fun CourseLibraryList(
-    studyPaths: List<StudyPathWithModules>,
-    onCourseClick: (StudyPathWithModules) -> Unit,
+    studyPaths: List<StudyPathSummary>,
+    onCourseClick: (StudyPathSummary) -> Unit,
     onDeleteCourse: (String) -> Unit,
     onMockTestsClick: (String) -> Unit = {}
 ) {
@@ -457,12 +457,12 @@ private fun CourseLibraryList(
             )
         }
 
-        items(studyPaths, key = { it.studyPath.id }) { pathWithModules ->
+        items(studyPaths, key = { it.studyPath.id }) { pathSummary ->
             StudyPathCard(
-                pathWithModules = pathWithModules,
-                onClick = { onCourseClick(pathWithModules) },
-                onDelete = { onDeleteCourse(pathWithModules.studyPath.id) },
-                onMockTestsClick = { onMockTestsClick(pathWithModules.studyPath.id) }
+                pathSummary = pathSummary,
+                onClick = { onCourseClick(pathSummary) },
+                onDelete = { onDeleteCourse(pathSummary.studyPath.id) },
+                onMockTestsClick = { onMockTestsClick(pathSummary.studyPath.id) }
             )
         }
     }
@@ -470,12 +470,12 @@ private fun CourseLibraryList(
 
 @Composable
 private fun StudyPathCard(
-    pathWithModules: StudyPathWithModules,
+    pathSummary: StudyPathSummary,
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onMockTestsClick: () -> Unit = {}
 ) {
-    val path = pathWithModules.studyPath
+    val path = pathSummary.studyPath
     var showMenu by remember { mutableStateOf(false) }
 
     val formattedDate = remember(path.updatedAt) {
@@ -592,9 +592,9 @@ private fun StudyPathCard(
             )
 
             // Progress Bar
-            val progress = pathWithModules.calculatedProgress
-            val completed = pathWithModules.completedChaptersCount
-            val total = pathWithModules.totalChaptersCount
+            val progress = pathSummary.calculatedProgress
+            val completed = pathSummary.completedChapters
+            val total = pathSummary.totalChapters
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -630,7 +630,7 @@ private fun StudyPathCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${pathWithModules.modules.size} Modules",
+                    text = "${pathSummary.totalModules} Modules",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

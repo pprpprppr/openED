@@ -25,4 +25,13 @@ data class StudyPathEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val progress: Float = 0.0f, // 0.0 to 1.0
     val customPrompt: String = "" // Per-course custom system prompt / tutor persona
-)
+) {
+    fun isExamPrepAnchor(chapterCount: Int): Boolean =
+        userLevel.equals(LEVEL_EXAM_PREP, ignoreCase = true) && chapterCount == 0
+
+    companion object {
+        const val LEVEL_EXAM_PREP = "EXAM_PREP"
+        const val DEFAULT_USER_LEVEL = "BEGINNER"
+        val VALID_COURSE_LEVELS = setOf("BEGINNER", "INTERMEDIATE", "ADVANCED")
+    }
+}

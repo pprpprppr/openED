@@ -16,15 +16,16 @@ import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.StudyPathEntity
-import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.domain.repository.OpenEDRepository
 import java.util.UUID
 import javax.inject.Inject
 
 data class MockTestListUiState(
     val pathId: String = "",
-    val course: StudyPathWithModules? = null,
-    val availableCourses: List<StudyPathWithModules> = emptyList(),
+    val course: StudyPathSummary? = null,
+    val enrolledCourses: List<StudyPathSummary> = emptyList(),
+    val groupingPaths: List<StudyPathSummary> = emptyList(),
     val allMockTests: List<MockTestEntity> = emptyList(),
     val mockTests: List<MockTestEntity> = emptyList(),
     val selectedCategory: ExamCategory? = null,
@@ -73,18 +74,24 @@ class MockTestListViewModel @Inject constructor(
                 repository.getAllMockTestsFlow()
             }
             combine(
-                repository.getAllStudyPathsFlow(),
+                repository.getVisibleCoursesFlow(),
+                repository.getStudyPathSummariesFlow(),
                 testsFlow,
                 repository.getMockTestQuestionCountsFlow()
-            ) { allCourses, tests, counts ->
-                Triple(allCourses, tests, counts)
-            }.collectLatest { (allCourses, tests, counts) ->
-                val specificCourse = if (pathId.isNotBlank()) allCourses.find { it.studyPath.id == pathId } else null
+            ) { visibleCourses, allSummaries, tests, counts ->
+                val testPathIds = tests.map { it.pathId }.toSet()
+                val grouping = allSummaries.filter { !it.isExamPrepAnchor || it.studyPath.id in testPathIds }
+                val specificCourse = if (pathId.isNotBlank()) allSummaries.find { it.studyPath.id == pathId } else null
+                Triple(visibleCourses to grouping, specificCourse to tests, counts)
+            }.collectLatest { (courseSplit, courseAndTests, counts) ->
+                val (visibleCourses, grouping) = courseSplit
+                val (specificCourse, tests) = courseAndTests
                 _uiState.update { state ->
                     val filtered = applyFilters(tests, state.selectedCategory, state.selectedCourseFilter)
                     state.copy(
                         course = specificCourse,
-                        availableCourses = allCourses,
+                        enrolledCourses = visibleCourses,
+                        groupingPaths = grouping,
                         allMockTests = tests,
                         mockTests = filtered,
                         savedQuestionCounts = counts,
@@ -246,7 +253,7 @@ class MockTestListViewModel @Inject constructor(
                 // Resolve or create custom target course if provided
                 if (effectivePathId.isNullOrBlank() && customCourseName.isNotBlank()) {
                     val trimmedCourse = customCourseName.trim()
-                    val existing = _uiState.value.availableCourses.find {
+                    val existing = _uiState.value.groupingPaths.find {
                         it.studyPath.topic.equals(trimmedCourse, ignoreCase = true) ||
                         it.studyPath.title.equals(trimmedCourse, ignoreCase = true)
                     }
@@ -258,7 +265,7 @@ class MockTestListViewModel @Inject constructor(
                             id = newId,
                             title = trimmedCourse,
                             topic = trimmedCourse,
-                            userLevel = "EXAM_PREP",
+                            userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
                             learningGoalsJson = "[]",
                             createdAt = System.currentTimeMillis(),
                             updatedAt = System.currentTimeMillis()
@@ -270,7 +277,7 @@ class MockTestListViewModel @Inject constructor(
 
                 if (effectivePathId.isNullOrBlank()) {
                     effectivePathId = _uiState.value.pathId.ifBlank {
-                        _uiState.value.selectedCourseFilter ?: _uiState.value.availableCourses.firstOrNull()?.studyPath?.id
+                        _uiState.value.selectedCourseFilter ?: _uiState.value.enrolledCourses.firstOrNull()?.studyPath?.id
                     }
                 }
 

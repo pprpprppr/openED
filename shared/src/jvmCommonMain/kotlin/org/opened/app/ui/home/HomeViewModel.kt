@@ -68,7 +68,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
             _uiState.update { it.copy(isLoading = true) }
             try {
-                repository.getAllStudyPathsFlow()
+                repository.getVisibleCoursesFlow()
                     .catch { e ->
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage ?: "Failed to load courses.") }

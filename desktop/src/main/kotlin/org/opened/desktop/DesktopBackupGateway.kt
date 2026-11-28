@@ -91,7 +91,7 @@ class DesktopBackupGateway(
 
     override suspend fun exportObsidianVault(): File = withContext(Dispatchers.IO) {
         val outputFile = File(DesktopPaths.exportsDir, "openED_obsidian_vault.zip")
-        val allPaths = repository.getAllStudyPathsFlow().first()
+        val allPaths = repository.getVisibleStudyPathsFlow().first()
 
         ZipOutputStream(FileOutputStream(outputFile)).use { zip ->
             for (pathWithModules in allPaths) {

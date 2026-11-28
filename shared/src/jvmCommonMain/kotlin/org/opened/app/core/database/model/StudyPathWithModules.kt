@@ -30,4 +30,7 @@ data class StudyPathWithModules(
 
     val calculatedProgress: Float
         get() = if (totalChaptersCount > 0) completedChaptersCount.toFloat() / totalChaptersCount.toFloat() else 0f
+
+    val isExamPrepAnchor: Boolean
+        get() = studyPath.isExamPrepAnchor(totalChaptersCount)
 }

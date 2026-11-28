@@ -21,11 +21,15 @@ import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.database.model.ChapterWithDetails
 import org.opened.app.core.database.model.MockTestWithQuestions
 import org.opened.app.core.database.model.SearchResultItem
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
 import org.opened.app.core.drive.BackupBundle
 
 interface OpenEDRepository {
     fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>>
+    fun getVisibleStudyPathsFlow(): Flow<List<StudyPathWithModules>>
+    fun getStudyPathSummariesFlow(): Flow<List<StudyPathSummary>>
+    fun getVisibleCoursesFlow(): Flow<List<StudyPathSummary>>
     fun getStudyPathWithModulesFlow(pathId: String): Flow<StudyPathWithModules?>
     suspend fun getStudyPathWithModules(pathId: String): StudyPathWithModules?
     suspend fun saveStudyPath(path: StudyPathEntity)

@@ -2,11 +2,11 @@ package org.opened.app.ui.home
 
 import androidx.compose.runtime.Immutable
 import org.opened.app.core.database.model.SearchResultItem
-import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.StudyPathSummary
 
 @Immutable
 data class HomeUiState(
-    val studyPaths: List<StudyPathWithModules> = emptyList(),
+    val studyPaths: List<StudyPathSummary> = emptyList(),
     val searchQuery: String = "",
     val searchResults: List<SearchResultItem> = emptyList(),
     val isSearching: Boolean = false,

@@ -59,13 +59,13 @@ class KnowledgeGraphViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val allNodes = repository.getAllChapterLinkNodes()
-                repository.getAllStudyPathsFlow().collectLatest { studyPaths ->
+                repository.getVisibleCoursesFlow().collectLatest { studyPaths ->
                     val courseOptions = studyPaths.map { sp ->
                         CourseGraphOption(
                             pathId = sp.studyPath.id,
                             title = sp.studyPath.title,
                             topic = sp.studyPath.topic,
-                            chapterCount = sp.allChapters.size
+                            chapterCount = sp.totalChapters
                         )
                     }
 

@@ -41,6 +41,7 @@ import org.opened.app.core.database.model.ChapterWithDetails
 import org.opened.app.core.database.model.MockTestWithQuestions
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
 import org.opened.app.core.drive.BackupBundle
 import java.util.UUID
@@ -66,6 +67,18 @@ class OpenEDRepositoryImpl @Inject constructor(
 
     override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> {
         return studyPathDao.getAllPathsWithModulesFlow()
+    }
+
+    override fun getVisibleStudyPathsFlow(): Flow<List<StudyPathWithModules>> {
+        return getAllStudyPathsFlow().map { paths -> paths.filterNot { it.isExamPrepAnchor } }
+    }
+
+    override fun getStudyPathSummariesFlow(): Flow<List<StudyPathSummary>> {
+        return studyPathDao.getStudyPathSummariesFlow()
+    }
+
+    override fun getVisibleCoursesFlow(): Flow<List<StudyPathSummary>> {
+        return getStudyPathSummariesFlow().map { paths -> paths.filterNot { it.isExamPrepAnchor } }
     }
 
     override fun getStudyPathWithModulesFlow(pathId: String): Flow<StudyPathWithModules?> {

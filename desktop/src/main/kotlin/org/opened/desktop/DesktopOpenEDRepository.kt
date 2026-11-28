@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -35,6 +36,7 @@ import org.opened.app.core.database.model.MockTestWithQuestions
 import org.opened.app.core.database.model.ModuleWithChapters
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.domain.repository.OpenEDRepository
@@ -822,11 +824,51 @@ class DesktopOpenEDRepository(
         )
     }
 
+    private fun queryStudyPathSummaries(conn: Connection): List<StudyPathSummary> {
+        val sql = """
+            SELECT s.*,
+                   COUNT(DISTINCT m.id) AS totalModules,
+                   COUNT(DISTINCT c.id) AS totalChapters,
+                   COALESCE(COUNT(DISTINCT CASE WHEN c.status = 'COMPLETED' THEN c.id END), 0) AS completedChapters
+            FROM study_paths s
+            LEFT JOIN modules m ON m.pathId = s.id
+            LEFT JOIN chapters c ON c.pathId = s.id
+            GROUP BY s.id
+            ORDER BY s.updatedAt DESC
+        """.trimIndent()
+        return conn.prepareStatement(sql).use { ps ->
+            ps.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(
+                            StudyPathSummary(
+                                studyPath = rs.toStudyPath(),
+                                totalModules = rs.getInt("totalModules"),
+                                totalChapters = rs.getInt("totalChapters"),
+                                completedChapters = rs.getInt("completedChapters")
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // ---- OpenEDRepository Interface Implementations ----
 
     override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> = reactiveFlow {
         withConnection { queryAllStudyPathsWithModules(it) }
     }
+
+    override fun getVisibleStudyPathsFlow(): Flow<List<StudyPathWithModules>> =
+        getAllStudyPathsFlow().map { paths -> paths.filterNot { it.isExamPrepAnchor } }
+
+    override fun getStudyPathSummariesFlow(): Flow<List<StudyPathSummary>> = reactiveFlow {
+        withConnection { queryStudyPathSummaries(it) }
+    }
+
+    override fun getVisibleCoursesFlow(): Flow<List<StudyPathSummary>> =
+        getStudyPathSummariesFlow().map { paths -> paths.filterNot { it.isExamPrepAnchor } }
 
     override fun getStudyPathWithModulesFlow(pathId: String): Flow<StudyPathWithModules?> = reactiveFlow {
         withConnection { queryStudyPathWithModules(it, pathId) }

@@ -9,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
 
 @Dao
@@ -31,6 +32,32 @@ interface StudyPathDao {
 
     @Query("SELECT * FROM study_paths ORDER BY updatedAt DESC")
     fun getAllPathsFlow(): Flow<List<StudyPathEntity>>
+
+    @Query("""
+        SELECT s.*,
+               COUNT(DISTINCT m.id) AS totalModules,
+               COUNT(DISTINCT c.id) AS totalChapters,
+               COALESCE(COUNT(DISTINCT CASE WHEN c.status = 'COMPLETED' THEN c.id END), 0) AS completedChapters
+        FROM study_paths s
+        LEFT JOIN modules m ON m.pathId = s.id
+        LEFT JOIN chapters c ON c.pathId = s.id
+        GROUP BY s.id
+        ORDER BY s.updatedAt DESC
+    """)
+    fun getStudyPathSummariesFlow(): Flow<List<StudyPathSummary>>
+
+    @Query("""
+        SELECT s.*,
+               COUNT(DISTINCT m.id) AS totalModules,
+               COUNT(DISTINCT c.id) AS totalChapters,
+               COALESCE(COUNT(DISTINCT CASE WHEN c.status = 'COMPLETED' THEN c.id END), 0) AS completedChapters
+        FROM study_paths s
+        LEFT JOIN modules m ON m.pathId = s.id
+        LEFT JOIN chapters c ON c.pathId = s.id
+        GROUP BY s.id
+        ORDER BY s.updatedAt DESC
+    """)
+    suspend fun getStudyPathSummaries(): List<StudyPathSummary>
 
     @Transaction
     @Query("SELECT * FROM study_paths ORDER BY updatedAt DESC")

@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
-import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.desktop.ui.components.DesktopCard
@@ -93,7 +93,7 @@ fun DesktopHomeScreen(
     val tokens = LocalDesktopTokens.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var courseToDelete by remember { mutableStateOf<StudyPathWithModules?>(null) }
+    var courseToDelete by remember { mutableStateOf<StudyPathSummary?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.checkApiKey()
@@ -343,15 +343,15 @@ fun DesktopHomeScreen(
 
 @Composable
 private fun DesktopCourseCard(
-    item: StudyPathWithModules,
+    item: StudyPathSummary,
     onOpenCourse: () -> Unit,
     onOpenMockTests: () -> Unit,
     onDeleteRequest: () -> Unit
 ) {
     val tokens = LocalDesktopTokens.current
     val path = item.studyPath
-    val totalChapters = item.totalChaptersCount
-    val completedChapters = item.completedChaptersCount
+    val totalChapters = item.totalChapters
+    val completedChapters = item.completedChapters
     val progress = item.calculatedProgress.coerceIn(0f, 1f)
     val sdf = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
@@ -417,7 +417,7 @@ private fun DesktopCourseCard(
                 Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = tokens.textMuted, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "${item.modules.size} modules • $totalChapters chapters",
+                    text = "${item.totalModules} modules • $totalChapters chapters",
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.textMuted
                 )

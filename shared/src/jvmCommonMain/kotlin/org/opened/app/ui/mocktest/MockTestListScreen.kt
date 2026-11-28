@@ -98,7 +98,7 @@ import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestStatus
-import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.StudyPathSummary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -142,13 +142,13 @@ fun MockTestListScreen(
     }
 
     val collapsedTopics = remember { mutableStateMapOf<String, Boolean>() }
-    val groupedMockTests = remember(uiState.mockTests, uiState.availableCourses) {
+    val groupedMockTests = remember(uiState.mockTests, uiState.groupingPaths) {
         val groups = mutableListOf<TopicTestGroup>()
         val map = linkedMapOf<String, MutableList<MockTestEntity>>()
         val pathIdMap = mutableMapOf<String, String>()
 
         for (test in uiState.mockTests) {
-            val matchedCourse = uiState.availableCourses.find { it.studyPath.id == test.pathId }
+            val matchedCourse = uiState.groupingPaths.find { it.studyPath.id == test.pathId }
             val topicKey = matchedCourse?.studyPath?.topic?.ifBlank { null }
                 ?: matchedCourse?.studyPath?.title?.ifBlank { null }
                 ?: test.targetExamName.ifBlank { null }
@@ -287,8 +287,8 @@ fun MockTestListScreen(
                     }
                 }
 
-                // Course Filter Chips (when in global mode with multiple courses)
-                if (uiState.availableCourses.size > 1 && pathId.isBlank()) {
+                // Course / Topic Filter Chips (anchors that own mock tests stay visible here)
+                if (uiState.groupingPaths.size > 1 && pathId.isBlank()) {
                     item {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f),
@@ -318,7 +318,7 @@ fun MockTestListScreen(
                                             } else null
                                         )
                                     }
-                                    items(uiState.availableCourses, key = { it.studyPath.id }) { course ->
+                                    items(uiState.groupingPaths, key = { it.studyPath.id }) { course ->
                                         val isSelected = uiState.selectedCourseFilter == course.studyPath.id
                                         FilterChip(
                                             selected = isSelected,
@@ -384,7 +384,7 @@ fun MockTestListScreen(
 
                         if (isExpanded) {
                             items(group.tests, key = { it.id }) { test ->
-                                val matchedCourse = uiState.availableCourses.find { it.studyPath.id == test.pathId }
+                                val matchedCourse = uiState.groupingPaths.find { it.studyPath.id == test.pathId }
                                 val savedCount = uiState.savedQuestionCounts[test.id] ?: test.totalQuestions
                                 MockTestCard(
                                     test = test,
@@ -404,9 +404,14 @@ fun MockTestListScreen(
 
             // Create Mock Test Dialog
             if (uiState.showCreateDialog) {
+                val preselectedId = uiState.preselectedCourseId ?: uiState.pathId.ifBlank { uiState.selectedCourseFilter }
+                val initialTopicHint = if (!preselectedId.isNullOrBlank() && uiState.enrolledCourses.none { it.studyPath.id == preselectedId }) {
+                    uiState.groupingPaths.find { it.studyPath.id == preselectedId }?.studyPath?.topic
+                } else null
                 CreateMockTestDialog(
-                    availableCourses = uiState.availableCourses,
-                    initialCourseId = uiState.preselectedCourseId ?: uiState.pathId.ifBlank { uiState.selectedCourseFilter },
+                    enrolledCourses = uiState.enrolledCourses,
+                    initialCourseId = preselectedId,
+                    initialTopicHint = initialTopicHint,
                     maxOutputTokens = uiState.maxOutputTokens,
                     isGeneratingPrompt = uiState.isGeneratingPrompt,
                     generatedCustomPrompt = uiState.generatedCustomPrompt,
@@ -1185,8 +1190,9 @@ private fun MockTestCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateMockTestDialog(
-    availableCourses: List<StudyPathWithModules> = emptyList(),
+    enrolledCourses: List<StudyPathSummary> = emptyList(),
     initialCourseId: String? = null,
+    initialTopicHint: String? = null,
     maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     isGeneratingPrompt: Boolean = false,
     generatedCustomPrompt: String? = null,
@@ -1205,19 +1211,27 @@ private fun CreateMockTestDialog(
         customPrompt: String
     ) -> Unit
 ) {
-    val initialCourse = remember(initialCourseId, availableCourses) {
+    val initialCourse = remember(initialCourseId, enrolledCourses) {
         if (!initialCourseId.isNullOrBlank()) {
-            availableCourses.find { it.studyPath.id == initialCourseId }
+            enrolledCourses.find { it.studyPath.id == initialCourseId }
         } else {
-            availableCourses.firstOrNull()
+            enrolledCourses.firstOrNull()
         }
     }
 
     var targetCourseText by remember {
-        mutableStateOf(initialCourse?.studyPath?.topic.orEmpty())
+        mutableStateOf(
+            if (initialTopicHint != null && initialCourse == null) {
+                initialTopicHint
+            } else {
+                initialCourse?.studyPath?.topic.orEmpty()
+            }
+        )
     }
     var selectedCourseId by remember {
-        mutableStateOf(initialCourse?.studyPath?.id.orEmpty())
+        mutableStateOf(
+            if (initialTopicHint != null && initialCourse == null) "" else initialCourse?.studyPath?.id.orEmpty()
+        )
     }
     var selectedCategory by remember { mutableStateOf(ExamCategory.ENTRANCE) }
     var targetExamName by remember { mutableStateOf("") }
@@ -1310,7 +1324,7 @@ private fun CreateMockTestDialog(
                         value = targetCourseText,
                         onValueChange = { input ->
                             targetCourseText = input
-                            val matched = availableCourses.find { it.studyPath.topic.equals(input.trim(), ignoreCase = true) }
+                            val matched = enrolledCourses.find { it.studyPath.topic.equals(input.trim(), ignoreCase = true) }
                             selectedCourseId = matched?.studyPath?.id.orEmpty()
                         },
                         placeholder = { Text("e.g. Quantum Computing, Organic Chemistry, AWS Architecture...") },
@@ -1332,7 +1346,7 @@ private fun CreateMockTestDialog(
                     )
 
                     // Suggestion chips for enrolled study paths
-                    if (availableCourses.isNotEmpty()) {
+                    if (enrolledCourses.isNotEmpty()) {
                         Text(
                             text = "Or pick from your study paths:",
                             style = MaterialTheme.typography.labelSmall,
@@ -1342,7 +1356,7 @@ private fun CreateMockTestDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            availableCourses.forEach { course ->
+                            enrolledCourses.forEach { course ->
                                 val isSelected = selectedCourseId == course.studyPath.id || targetCourseText.equals(course.studyPath.topic, ignoreCase = true)
                                 FilterChip(
                                     selected = isSelected,
