@@ -71,6 +71,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -116,6 +117,12 @@ fun MockTestListScreen(
 
     LaunchedEffect(pathId) {
         viewModel.loadMockTests(pathId)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cancelGeneration()
+        }
     }
 
     LaunchedEffect(uiState.errorMessage) {

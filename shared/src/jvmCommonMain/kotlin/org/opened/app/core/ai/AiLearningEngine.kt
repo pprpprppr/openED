@@ -2,6 +2,7 @@ package org.opened.app.core.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -9,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.opened.app.core.ai.provider.AiCompletionResponse
+import org.opened.app.core.ai.provider.NonRetryableHttpException
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
@@ -829,14 +834,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         val target = multiAiClient.resolveActiveGenerationTarget(
             taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
         )
+        val concurrency = MockTestBatchPlanner.recommendedConcurrency(target.provider, target.model)
         return MockTestBatchPlanner.planBatches(
             totalQuestions = totalQuestions,
-            maxOutputTokens = target.maxOutputTokens
+            maxOutputTokens = target.maxOutputTokens,
+            concurrency = concurrency
         )
     }
 
     private fun isNonRetryableClientError(error: Throwable): Boolean {
         if (error is MissingApiKeyException) return true
+        if (error is NonRetryableHttpException) return true
         if (error is GeminiApiException && error.statusCode in listOf(400, 401, 403)) return true
         val msg = error.message.orEmpty()
         return msg.contains("(400)") || msg.contains("(401)") || msg.contains("(403)")
@@ -912,98 +920,136 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         val targetPlan = estimateMockTestBatchPlan(questionsToGenerate)
         val plannedBatches = targetPlan.batchSizes
         val totalBatches = plannedBatches.size
-        var currentStartIndex = allQuestions.size + 1
+        if (totalBatches == 0) return
 
-        for ((batchIdx, plannedCount) in plannedBatches.withIndex()) {
-            if (plannedCount <= 0 || allQuestions.size >= targetTotalCount) break
+        val workerCount = minOf(targetPlan.recommendedConcurrency.coerceIn(1, 2), totalBatches)
+        val nextBatchIndex = java.util.concurrent.atomic.AtomicInteger(0)
+        val stateMutex = Mutex()
+        val persistMutex = Mutex()
 
-            val batchTopics = buildBatchTopicsSummary(topicList, batchIdx, totalBatches, courseTitle, courseTopic)
-            var collectedInBatch = 0
-            var attempt = 0
-            var askSizeCap = plannedCount
-            var lastError: Throwable? = null
+        coroutineScope {
+            val workers = (0 until workerCount).map {
+                launch {
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val batchIdx = nextBatchIndex.getAndIncrement()
+                        if (batchIdx >= totalBatches) break
 
-            while (collectedInBatch < plannedCount &&
-                allQuestions.size < targetTotalCount &&
-                attempt < MAX_BATCH_TOPUP_ATTEMPTS
-            ) {
-                currentCoroutineContext().ensureActive()
-                val missingInBatch = minOf(plannedCount - collectedInBatch, targetTotalCount - allQuestions.size)
-                if (missingInBatch <= 0) break
+                        val plannedCount = plannedBatches[batchIdx]
+                        if (plannedCount <= 0) continue
 
-                val askCount = minOf(missingInBatch, askSizeCap).coerceAtLeast(1)
-                attempt++
-                if (attempt > 1) {
-                    delay(TOPUP_RETRY_DELAY_MS * (attempt - 1))
-                }
-
-                onProgress(batchIdx + 1, totalBatches, allQuestions.size)
-
-                val rollingSummary = buildRollingContinuitySummary(
-                    priorQuestions = priorPathQuestions,
-                    currentTestQuestions = allQuestions
-                )
-
-                val batchAttemptResult = generateMockTestBatchDetailed(
-                    courseTitle = courseTitle,
-                    courseTopic = courseTopic,
-                    examCategory = examCategory,
-                    targetExamName = targetExamName,
-                    batchTopicsSummary = batchTopics,
-                    batchNumber = batchIdx + 1,
-                    totalBatches = totalBatches,
-                    questionCount = askCount,
-                    startQuestionNumber = currentStartIndex,
-                    customPrompt = customPrompt,
-                    previouslyTestedQuestionsSummary = rollingSummary
-                )
-
-                val error = batchAttemptResult.exceptionOrNull()
-                if (error != null) {
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    if (isNonRetryableClientError(error)) throw error
-                    lastError = error
-                    askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
-                    continue
-                }
-                val parsed = batchAttemptResult.getOrNull() ?: continue
-
-                val newlyAdded = mutableListOf<MockTestQuestionEntity>()
-                for (item in parsed.questions) {
-                    if (collectedInBatch >= plannedCount || allQuestions.size >= targetTotalCount) break
-                    val normStem = normalizeQuestionStem(item.question)
-                    if (normStem.isNotBlank() && seenNormalizedStems.add(normStem)) {
-                        val entity = toMockTestQuestionEntity(
-                            testId = testId,
-                            questionIndex = allQuestions.size,
-                            courseTopic = courseTopic,
-                            item = item
+                        val batchTopics = buildBatchTopicsSummary(
+                            topicList, batchIdx, totalBatches, courseTitle, courseTopic
                         )
-                        allQuestions.add(entity)
-                        newlyAdded.add(entity)
-                        collectedInBatch++
-                        currentStartIndex++
+                        var collectedInBatch = 0
+                        var attempt = 0
+                        var askSizeCap = plannedCount
+                        var lastError: Throwable? = null
+
+                        while (collectedInBatch < plannedCount && attempt < MAX_BATCH_TOPUP_ATTEMPTS) {
+                            currentCoroutineContext().ensureActive()
+
+                            val (missingInBatch, startNumberSnapshot, rollingSummary, progressCountSnapshot) = stateMutex.withLock {
+                                val remainingOverall = targetTotalCount - allQuestions.size
+                                val missing = minOf(plannedCount - collectedInBatch, remainingOverall)
+                                val summary = if (missing > 0) {
+                                    buildRollingContinuitySummary(priorPathQuestions, allQuestions)
+                                } else ""
+                                listOf(missing, allQuestions.size + 1, summary, allQuestions.size)
+                            }.let { arr ->
+                                BatchRequestSnapshot(
+                                    missingInBatch = arr[0] as Int,
+                                    startQuestionNumber = arr[1] as Int,
+                                    rollingSummary = arr[2] as String,
+                                    progressCount = arr[3] as Int
+                                )
+                            }
+
+                            if (missingInBatch <= 0) break
+
+                            val askCount = minOf(missingInBatch, askSizeCap).coerceAtLeast(1)
+                            attempt++
+                            if (attempt > 1) {
+                                delay(TOPUP_RETRY_DELAY_MS * (attempt - 1))
+                            }
+
+                            onProgress(batchIdx + 1, totalBatches, progressCountSnapshot)
+
+                            val batchAttemptResult = generateMockTestBatchDetailed(
+                                courseTitle = courseTitle,
+                                courseTopic = courseTopic,
+                                examCategory = examCategory,
+                                targetExamName = targetExamName,
+                                batchTopicsSummary = batchTopics,
+                                batchNumber = batchIdx + 1,
+                                totalBatches = totalBatches,
+                                questionCount = askCount,
+                                startQuestionNumber = startNumberSnapshot,
+                                customPrompt = customPrompt,
+                                previouslyTestedQuestionsSummary = rollingSummary
+                            )
+
+                            val error = batchAttemptResult.exceptionOrNull()
+                            if (error != null) {
+                                if (error is kotlinx.coroutines.CancellationException) throw error
+                                if (isNonRetryableClientError(error)) throw error
+                                lastError = error
+                                askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
+                                continue
+                            }
+                            val parsed = batchAttemptResult.getOrNull() ?: continue
+
+                            val newlyAdded = stateMutex.withLock {
+                                val added = mutableListOf<MockTestQuestionEntity>()
+                                for (item in parsed.questions) {
+                                    if (collectedInBatch >= plannedCount || allQuestions.size >= targetTotalCount) break
+                                    val normStem = normalizeQuestionStem(item.question)
+                                    if (normStem.isNotBlank() && seenNormalizedStems.add(normStem)) {
+                                        val entity = toMockTestQuestionEntity(
+                                            testId = testId,
+                                            questionIndex = allQuestions.size,
+                                            courseTopic = courseTopic,
+                                            item = item
+                                        )
+                                        allQuestions.add(entity)
+                                        added.add(entity)
+                                        collectedInBatch++
+                                    }
+                                }
+                                added
+                            }
+
+                            if (newlyAdded.isNotEmpty()) {
+                                withContext(NonCancellable) {
+                                    persistMutex.withLock {
+                                        onBatchQuestionsAdded(newlyAdded)
+                                    }
+                                }
+                            }
+
+                            if (collectedInBatch < plannedCount && parsed.wasTruncated) {
+                                askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
+                            } else if (collectedInBatch < plannedCount && newlyAdded.isEmpty()) {
+                                askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, minOf(askSizeCap, missingInBatch))
+                            }
+                        }
+
+                        if (collectedInBatch == 0 && lastError != null) {
+                            throw lastError
+                        }
                     }
                 }
-
-                if (newlyAdded.isNotEmpty()) {
-                    withContext(NonCancellable) {
-                        onBatchQuestionsAdded(newlyAdded)
-                    }
-                }
-
-                if (collectedInBatch < plannedCount && parsed.wasTruncated) {
-                    askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
-                } else if (collectedInBatch < plannedCount && newlyAdded.isEmpty()) {
-                    askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, minOf(askSizeCap, missingInBatch))
-                }
             }
-
-            if (collectedInBatch == 0 && allQuestions.isEmpty() && lastError != null) {
-                throw lastError
-            }
+            workers.forEach { it.join() }
         }
     }
+
+    private data class BatchRequestSnapshot(
+        val missingInBatch: Int,
+        val startQuestionNumber: Int,
+        val rollingSummary: String,
+        val progressCount: Int
+    )
 
     suspend fun generateFullMockTest(
         pathId: String,

@@ -307,6 +307,14 @@ class MockTestListViewModel @Inject constructor(
                         }
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        generationProgressText = ""
+                    )
+                }
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -409,5 +417,11 @@ class MockTestListViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        generationJob?.cancel()
+        loadTestsJob?.cancel()
     }
 }

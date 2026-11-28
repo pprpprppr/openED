@@ -190,6 +190,14 @@ class TakeMockTestViewModel @Inject constructor(
                         }
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingQuestions = false,
+                        generationProgressText = ""
+                    )
+                }
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -520,5 +528,7 @@ class TakeMockTestViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
+        questionGenJob?.cancel()
+        loadJob?.cancel()
     }
 }

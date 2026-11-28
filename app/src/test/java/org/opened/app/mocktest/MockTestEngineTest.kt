@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.AiProvider
+import org.opened.app.core.ai.GeminiApiException
 import org.opened.app.core.ai.JsonRepairer
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.MockTestBatchResponse
@@ -28,8 +30,10 @@ import org.opened.app.core.ai.Prompts
 import org.opened.app.core.ai.provider.AiCapabilityRegistry
 import org.opened.app.core.ai.provider.AiCompletionResponse
 import org.opened.app.core.ai.provider.AiProviderAdapter
+import org.opened.app.core.ai.provider.BackoffRetry
 import org.opened.app.core.ai.provider.ConnectionTestResult
 import org.opened.app.core.ai.provider.ModelCapability
+import org.opened.app.core.ai.provider.NonRetryableHttpException
 import org.opened.app.core.ai.provider.OllamaCompatibleProvider
 import org.opened.app.core.ai.provider.TokenUsageTracker
 import org.opened.app.core.database.entity.ChapterEntity
@@ -953,10 +957,10 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             """{"topic":"Distributed","question":"Consensus question number $idx","options":["A$idx","B$idx","C$idx","D$idx"],"correctIndex":0,"explanation":"Exp $idx."}"""
 
         // 8192 cap => maxBatch = 16; 24 questions => batches [16, 8].
-        // Batch 1 returns 16 valid; Batch 2 fails with 401 unauthorized (non-retryable).
+        // Use CUSTOM (concurrency=1) so Batch 1 deterministically saves before Batch 2 fails with 401.
         var callCount = 0
         val repo = InMemoryMockTestRepository()
-        val adapter = FakeBatchMockAdapter(AiProvider.OPENAI) { _ ->
+        val adapter = FakeBatchMockAdapter(AiProvider.CUSTOM) { _ ->
             callCount++
             if (callCount == 1) {
                 AiCompletionResponse(
@@ -964,10 +968,10 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
                     finishReason = "stop"
                 )
             } else {
-                throw java.io.IOException("OpenAI API error (401): unauthorized")
+                throw java.io.IOException("Custom API error (401): unauthorized")
             }
         }
-        val engine = createEngineWithAdapter(adapter, repo, AiProvider.OPENAI, "unknown-8k")
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.CUSTOM, "unknown-8k")
 
         val genResult = engine.generateFullMockTest(
             pathId = "path-inc",
@@ -1100,6 +1104,162 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun testConcurrencyDefaults_geminiFreeAndCustomUse1_openAiAndClaudeUse2() {
+        assertEquals(1, MockTestBatchPlanner.recommendedConcurrency(AiProvider.GEMINI, "gemini-3.8-flash", isGeminiFreeTier = true))
+        assertEquals(1, MockTestBatchPlanner.recommendedConcurrency(AiProvider.GEMINI, "gemini-3.5-flash-lite", isGeminiFreeTier = true))
+        assertEquals(1, MockTestBatchPlanner.recommendedConcurrency(AiProvider.CUSTOM, "ollama/llama3"))
+        assertEquals(2, MockTestBatchPlanner.recommendedConcurrency(AiProvider.OPENAI, "gpt-4o"))
+        assertEquals(2, MockTestBatchPlanner.recommendedConcurrency(AiProvider.CLAUDE, "claude-sonnet-4-6"))
+        assertEquals(2, MockTestBatchPlanner.recommendedConcurrency(AiProvider.GEMINI, "gemini-3.1-pro-preview", isGeminiFreeTier = false))
+    }
+
+    @Test
+    fun testBackoffRetry_retries429And5xxWithRetryAfterAndJitter_neverRetries400_401_403() = runBlocking {
+        val retryDelays = mutableListOf<Long>()
+        val retryableCodes = listOf(429, 500, 502, 503, 504, 529)
+
+        for (code in retryableCodes) {
+            retryDelays.clear()
+            var attempts = 0
+            val result = BackoffRetry.executeWithBackoff(
+                maxRetries = 2,
+                initialDelayMs = 100L,
+                maxDelayMs = 1000L,
+                jitterMaxMs = 20L,
+                delayFn = { ms -> retryDelays.add(ms) }
+            ) {
+                attempts++
+                if (attempts == 1) {
+                    val req = okhttp3.Request.Builder().url("https://example.test").build()
+                    val respBuilder = okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(code)
+                        .message("err")
+                    if (code == 429) respBuilder.header("Retry-After", "2")
+                    val resp = respBuilder.build()
+                    BackoffRetry.checkRateLimitOrUnavailable(resp, "transient")
+                }
+                "ok-$code"
+            }
+            assertEquals("ok-$code", result)
+            assertEquals(2, attempts)
+            assertEquals(1, retryDelays.size)
+            if (code == 429) {
+                assertTrue("Expected Retry-After >= 2000ms, got ${retryDelays[0]}", retryDelays[0] >= 2000L)
+            }
+        }
+
+        // GeminiApiException with 429 / 503 retries too
+        retryDelays.clear()
+        var gemAttempts = 0
+        val gemOk = BackoffRetry.executeWithBackoff(
+            maxRetries = 2,
+            initialDelayMs = 50L,
+            maxDelayMs = 500L,
+            jitterMaxMs = 0L,
+            delayFn = { retryDelays.add(it) }
+        ) {
+            gemAttempts++
+            if (gemAttempts == 1) throw GeminiApiException(503, "unavailable", retryAfterSeconds = 1)
+            "gem-ok"
+        }
+        assertEquals("gem-ok", gemOk)
+        assertEquals(2, gemAttempts)
+        assertEquals(listOf(1000L), retryDelays)
+
+        // 400, 401, 403 MUST NOT retry (attempts == 1)
+        for (fatalCode in listOf(400, 401, 403)) {
+            var fatalAttempts = 0
+            var caught: Throwable? = null
+            try {
+                BackoffRetry.executeWithBackoff(
+                    maxRetries = 3,
+                    delayFn = { error("Should not sleep on HTTP $fatalCode") }
+                ) {
+                    fatalAttempts++
+                    val req = okhttp3.Request.Builder().url("https://example.test").build()
+                    val resp = okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(fatalCode)
+                        .message("fatal")
+                        .build()
+                    BackoffRetry.checkRateLimitOrUnavailable(resp, """{"error":"quota or auth"}""")
+                }
+            } catch (t: Throwable) {
+                caught = t
+            }
+            assertTrue("Expected NonRetryableHttpException for $fatalCode", caught is NonRetryableHttpException)
+            assertEquals("HTTP $fatalCode must never retry", 1, fatalAttempts)
+        }
+    }
+
+    @Test
+    fun testBoundedConcurrencyAndCancellation_preservesSavedQuestions() = runBlocking {
+        fun makeQ(idx: Int): String =
+            """{"topic":"Conc","question":"Concurrent test question $idx","options":["A$idx","B$idx","C$idx","D$idx"],"correctIndex":0,"explanation":"Exp $idx."}"""
+
+        // OpenAI (concurrency = 2): 60 questions @ 65k cap => 3 batches of 20.
+        // First 2 batches overlap cleanly with max in-flight == 2; cancel during batch 3 keeps batches 1..2 saved as PARTIAL.
+        val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxObservedInFlight = java.util.concurrent.atomic.AtomicInteger(0)
+        val completedCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val firstBatchSaved = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+        val repo = InMemoryMockTestRepository()
+        val adapter = FakeBatchMockAdapter(AiProvider.OPENAI) { prompt ->
+            val current = inFlight.incrementAndGet()
+            maxObservedInFlight.updateAndGet { prev -> maxOf(prev, current) }
+            try {
+                val match = Regex("""Question (\d+) to (\d+)""").find(prompt)
+                val start = match?.groupValues?.get(1)?.toInt() ?: 1
+                val count = Regex("""EXACTLY (\d+) multiple-choice""").find(prompt)?.groupValues?.get(1)?.toInt() ?: 20
+                val callNum = completedCalls.incrementAndGet()
+                if (callNum >= 3) {
+                    kotlinx.coroutines.delay(5_000L)
+                } else {
+                    kotlinx.coroutines.delay(80L)
+                }
+                val qs = (start until start + count).joinToString(",") { makeQ(it) }
+                AiCompletionResponse("""{"questions":[$qs]}""", finishReason = "stop")
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.OPENAI, "gpt-4.1")
+
+        val job = launch {
+            engine.generateFullMockTest(
+                pathId = "path-conc",
+                title = "Concurrency Exam",
+                examCategory = ExamCategory.CERTIFICATION,
+                targetExamName = "AWS",
+                totalQuestions = 60,
+                timeLimitMinutes = 90,
+                onProgress = { _, _, generated ->
+                    if (generated >= 20 && !firstBatchSaved.isCompleted) {
+                        firstBatchSaved.complete(Unit)
+                    }
+                }
+            )
+        }
+
+        kotlinx.coroutines.withTimeout(3000L) {
+            firstBatchSaved.await()
+        }
+        kotlinx.coroutines.delay(150L)
+        job.cancel()
+        job.join()
+
+        assertEquals(2, maxObservedInFlight.get())
+        val savedTest = repo.tests.values.single()
+        assertEquals(MockTestStatus.PARTIAL, savedTest.status)
+        assertEquals(60, savedTest.totalQuestions)
+        assertTrue("Expected at least 20 questions saved before cancellation", repo.getQuestionsForTest(savedTest.id).size >= 20)
     }
 
     @Test

@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.GeminiApiClient
+import org.opened.app.core.ai.GeminiApiException
 import org.opened.app.core.ai.GeminiContent
 import org.opened.app.core.ai.GeminiGenerateRequest
 import org.opened.app.core.ai.GeminiGenerationConfig
@@ -106,7 +107,8 @@ class GeminiProvider @Inject constructor(
             )
             result
         } catch (e: Exception) {
-            tokenUsageTracker.recordFailure(isRateLimit = e is RateLimitException)
+            val isRateLimit = e is RateLimitException || (e is GeminiApiException && e.statusCode == 429)
+            tokenUsageTracker.recordFailure(isRateLimit = isRateLimit)
             throw e
         }
     }

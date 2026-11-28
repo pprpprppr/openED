@@ -70,6 +70,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -138,6 +139,12 @@ fun DesktopMockTestListScreen(
 
     LaunchedEffect(pathId) {
         viewModel.loadMockTests(pathId)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.cancelGeneration()
+        }
     }
 
     LaunchedEffect(uiState.errorMessage) {
@@ -916,6 +923,12 @@ fun DesktopTakeMockTestScreen(
 
     LaunchedEffect(testId) {
         viewModel.loadTest(testId)
+    }
+
+    DisposableEffect(testId) {
+        onDispose {
+            viewModel.cancelGeneration()
+        }
     }
 
     val handleBack = {

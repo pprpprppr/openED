@@ -16,13 +16,33 @@ object MockTestBatchPlanner {
     const val MIN_BATCH_SIZE = 5
     const val MAX_BATCH_SIZE = 20
     const val MAX_QUESTIONS_PER_TEST = 300
+    const val DEFAULT_CONCURRENCY_SEQUENTIAL = 1
+    const val DEFAULT_CONCURRENCY_PARALLEL = 2
 
     data class BatchPlan(
         val batchSizes: List<Int>,
         val maxBatchSize: Int,
-        val effectiveMaxOutputTokens: Int
+        val effectiveMaxOutputTokens: Int,
+        val recommendedConcurrency: Int = DEFAULT_CONCURRENCY_SEQUENTIAL
     ) {
         val estimatedCalls: Int get() = batchSizes.size
+    }
+
+    /**
+     * Defaults batch concurrency to 1 for Gemini free tier and Custom/Ollama endpoints
+     * to avoid RPM bursts and local queue saturation, allowing 2 concurrent calls for
+     * OpenAI, Anthropic, and paid-tier Gemini.
+     */
+    fun recommendedConcurrency(
+        provider: AiProvider,
+        model: String = "",
+        isGeminiFreeTier: Boolean = true
+    ): Int {
+        return when (provider) {
+            AiProvider.CUSTOM -> DEFAULT_CONCURRENCY_SEQUENTIAL
+            AiProvider.GEMINI -> if (isGeminiFreeTier) DEFAULT_CONCURRENCY_SEQUENTIAL else DEFAULT_CONCURRENCY_PARALLEL
+            AiProvider.OPENAI, AiProvider.CLAUDE -> DEFAULT_CONCURRENCY_PARALLEL
+        }.coerceIn(DEFAULT_CONCURRENCY_SEQUENTIAL, DEFAULT_CONCURRENCY_PARALLEL)
     }
 
     private val OPEN_AI_REASONING_REGEX = Regex("""(^|[/:_-])o[134]($|[-_])""")
@@ -109,12 +129,14 @@ object MockTestBatchPlanner {
      */
     fun planBatches(
         totalQuestions: Int,
-        maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS
+        maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS,
+        concurrency: Int = DEFAULT_CONCURRENCY_SEQUENTIAL
     ): BatchPlan {
         val effectiveTokens = maxOutputTokens.coerceAtLeast(MIN_OVERRIDE_TOKENS)
         val maxBatch = maxBatchSizeForOutputTokens(effectiveTokens)
+        val boundedConcurrency = concurrency.coerceIn(DEFAULT_CONCURRENCY_SEQUENTIAL, DEFAULT_CONCURRENCY_PARALLEL)
         if (totalQuestions <= 0) {
-            return BatchPlan(emptyList(), maxBatch, effectiveTokens)
+            return BatchPlan(emptyList(), maxBatch, effectiveTokens, boundedConcurrency)
         }
         val clampedTotal = totalQuestions.coerceAtMost(MAX_QUESTIONS_PER_TEST)
         val batches = mutableListOf<Int>()
@@ -127,7 +149,8 @@ object MockTestBatchPlanner {
         return BatchPlan(
             batchSizes = batches,
             maxBatchSize = maxBatch,
-            effectiveMaxOutputTokens = effectiveTokens
+            effectiveMaxOutputTokens = effectiveTokens,
+            recommendedConcurrency = boundedConcurrency
         )
     }
 }

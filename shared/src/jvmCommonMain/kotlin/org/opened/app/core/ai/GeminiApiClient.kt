@@ -24,7 +24,8 @@ class MissingApiKeyException(
 
 class GeminiApiException(
     val statusCode: Int,
-    override val message: String
+    override val message: String,
+    val retryAfterSeconds: Long? = null
 ) : IOException("Gemini API error ($statusCode): $message")
 
 @Singleton
@@ -92,6 +93,7 @@ class GeminiApiClient @Inject constructor(
         var response: okhttp3.Response? = null
         var lastErrorMsg: String? = null
         var lastStatusCode = 0
+        var lastRetryAfterSeconds: Long? = null
 
         for (targetModel in fallbackChain) {
             val currentResponse = executeGenerateCall(targetModel, requestBodyJson, apiKey)
@@ -101,6 +103,9 @@ class GeminiApiClient @Inject constructor(
             }
 
             lastStatusCode = currentResponse.code
+            lastRetryAfterSeconds = org.opened.app.core.ai.provider.BackoffRetry
+                .parseRetryAfterMillis(currentResponse.header("Retry-After"))
+                ?.let { (it + 999L) / 1000L }
             val errorBody = currentResponse.body?.string().orEmpty()
             lastErrorMsg = try {
                 val parsed = json.decodeFromString(GeminiGenerateResponse.serializer(), errorBody)
@@ -112,13 +117,14 @@ class GeminiApiClient @Inject constructor(
 
             // Automatically fall back along active Gemini 3 chain only on 404 or 429
             if (lastStatusCode != 404 && lastStatusCode != 429) {
-                throw GeminiApiException(lastStatusCode, lastErrorMsg)
+                throw GeminiApiException(lastStatusCode, lastErrorMsg, lastRetryAfterSeconds)
             }
         }
 
         val finalResponse = response ?: throw GeminiApiException(
             lastStatusCode.takeIf { it != 0 } ?: 429,
-            lastErrorMsg ?: "Request failed for model $model"
+            lastErrorMsg ?: "Request failed for model $model",
+            lastRetryAfterSeconds
         )
 
         finalResponse.use { resp ->
