@@ -532,13 +532,14 @@ class CourseWorkspaceViewModel @Inject constructor(
         viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
             _uiState.update { it.copy(isExpandingCourse = true, errorMessage = null) }
             try {
+                val syllabusLevel = org.opened.app.core.database.model.resolvePromotedCourseLevel(path.userLevel)
                 val syllabus = aiLearningEngine.generateSyllabus(
                     topic = path.topic,
-                    userLevel = path.userLevel,
+                    userLevel = syllabusLevel,
                     answers = emptyMap()
                 ).getOrThrow()
                 val updatedSyllabus = syllabus.copy(title = path.title, topic = path.topic)
-                aiLearningEngine.persistGeneratedSyllabus(updatedSyllabus)
+                aiLearningEngine.populateExistingCourseFromSyllabus(path.id, updatedSyllabus)
                 _uiState.update {
                     it.copy(
                         isExpandingCourse = false,

@@ -448,6 +448,59 @@ class DesktopCoreTest {
         assertEquals(setOf("p-expanded", "p-course"), visibleIds)
     }
 
+    @Test
+    fun `sqlite resolve promote and orphan cleanup handle EXAM_PREP anchors safely`() = runBlocking {
+        val dbFile = File(tempFolder.root, "test_anchor_lifecycle.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+
+        val realCourse = StudyPathEntity("real-k8s", "Cloud Kubernetes", "Kubernetes", "INTERMEDIATE", "[]")
+        repo.saveStudyPathWithModules(
+            realCourse,
+            listOf(ModuleEntity("m-r", "real-k8s", "Cluster", 0, "") to listOf(ChapterEntity("c-r", "m-r", "real-k8s", "Control Plane", 0)))
+        )
+
+        // Matching by title/topic prioritizes real course
+        assertEquals("real-k8s", repo.resolveOrCreateExamPrepPath("  cloud kubernetes  "))
+        assertEquals("real-k8s", repo.resolveOrCreateExamPrepPath("KUBERNETES"))
+
+        // Unmatched creates 1 EXAM_PREP anchor; repeat resolves same ID cleanly
+        val anchorId = repo.resolveOrCreateExamPrepPath("  Terraform  ")
+        assertEquals(anchorId, repo.resolveOrCreateExamPrepPath("terraform"))
+        assertTrue(repo.getVisibleCoursesFlow().first().none { it.studyPath.id == anchorId })
+
+        // Attach 2 tests, delete 1st (anchor survives), delete 2nd (orphan anchor deleted + tombstoned)
+        repo.upsertMockTestHeader(MockTestEntity("t1", anchorId, "TF 1", ExamCategory.CERTIFICATION, "Terraform", 10, 15))
+        repo.upsertMockTestHeader(MockTestEntity("t2", anchorId, "TF 2", ExamCategory.CERTIFICATION, "Terraform", 10, 15))
+        repo.deleteMockTest("t1")
+        assertNotNull(repo.getStudyPathWithModules(anchorId))
+        repo.deleteMockTest("t2")
+        assertEquals(null, repo.getStudyPathWithModules(anchorId))
+        assertTrue(repo.getAllTombstones().any { it.entityType == "STUDY_PATH" && it.entityId == anchorId })
+
+        // Promote a new EXAM_PREP anchor in place -> becomes visible course and retains mock test
+        val promoId = repo.resolveOrCreateExamPrepPath("eBPF Tracing")
+        repo.upsertMockTestHeader(MockTestEntity("t-ebpf", promoId, "eBPF Quiz", ExamCategory.GENERAL, "eBPF", 5, 10))
+        repo.promoteStudyPathWithModules(
+            pathId = promoId,
+            promotedUserLevel = StudyPathEntity.DEFAULT_USER_LEVEL,
+            learningGoalsJson = """["Verifier"]""",
+            modulesWithChapters = listOf(
+                ModuleEntity("m-ebpf", promoId, "Probes", 0, "Kprobes") to listOf(ChapterEntity("c-ebpf", "m-ebpf", promoId, "Maps", 0))
+            )
+        )
+        val promoted = repo.getStudyPathWithModules(promoId)!!
+        assertEquals(StudyPathEntity.DEFAULT_USER_LEVEL, promoted.studyPath.userLevel)
+        assertFalse(promoted.isExamPrepAnchor)
+        assertTrue(repo.getVisibleCoursesFlow().first().any { it.studyPath.id == promoId })
+
+        // Deleting last test on promoted course or real course spares the course
+        repo.deleteMockTest("t-ebpf")
+        assertNotNull(repo.getStudyPathWithModules(promoId))
+        repo.upsertMockTestHeader(MockTestEntity("t-real", "real-k8s", "K8s Exam", ExamCategory.CERTIFICATION, "CKA", 5, 10))
+        repo.deleteMockTest("t-real")
+        assertNotNull(repo.getStudyPathWithModules("real-k8s"))
+    }
+
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {
         val prefs = InMemoryPrefsStore()
         val keyStore = InMemoryApiKeyStore()

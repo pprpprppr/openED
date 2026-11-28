@@ -30,6 +30,9 @@ import org.opened.app.core.ai.MockTestBatchResponse
 import org.opened.app.core.ai.MockTestQuestionItem
 import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.Prompts
+import org.opened.app.core.ai.SyllabusChapterItem
+import org.opened.app.core.ai.SyllabusModuleItem
+import org.opened.app.core.ai.SyllabusResponse
 import org.opened.app.core.ai.provider.AiCapabilityRegistry
 import org.opened.app.core.ai.provider.AiCompletionResponse
 import org.opened.app.core.ai.provider.AiProviderAdapter
@@ -65,6 +68,8 @@ import org.opened.app.core.database.model.ModuleWithChapters
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.findMatchingPath
+import org.opened.app.core.database.model.resolvePromotedCourseLevel
 import org.opened.app.core.database.model.toSummary
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.core.drive.BackupBundle
@@ -1526,6 +1531,165 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         }
     }
 
+    @Test
+    fun testFindMatchingPath_prioritizesRealCoursesMatchesTitleAndTopicAndTrimsWhitespace() {
+        val anchorK8s = StudyPathSummary(
+            studyPath = StudyPathEntity("anchor-k8s", "Kubernetes", "Kubernetes", "EXAM_PREP", "[]"),
+            totalChapters = 0
+        )
+        val realCourse = StudyPathSummary(
+            studyPath = StudyPathEntity("course-k8s", "Cloud Orchestration", "Kubernetes", "ADVANCED", "[]"),
+            totalChapters = 4
+        )
+        val titleCourse = StudyPathSummary(
+            studyPath = StudyPathEntity("course-ml", "Applied Deep Learning", "PyTorch", "BEGINNER", "[]"),
+            totalChapters = 3
+        )
+
+        // Real course must win over EXAM_PREP anchor when both match topic/title
+        val preferred = findMatchingPath("  kubernetes  ", listOf(anchorK8s, realCourse, titleCourse))
+        assertEquals("course-k8s", preferred?.studyPath?.id)
+
+        // Matches by course title as well as topic (case-insensitive, trimmed)
+        assertEquals("course-ml", findMatchingPath(" applied deep learning ", listOf(anchorK8s, realCourse, titleCourse))?.studyPath?.id)
+        assertEquals("course-ml", findMatchingPath("PYTORCH", listOf(anchorK8s, realCourse, titleCourse))?.studyPath?.id)
+
+        // Falls back to existing anchor only if no real course matches
+        assertEquals("anchor-k8s", findMatchingPath("Kubernetes", listOf(anchorK8s, titleCourse))?.studyPath?.id)
+        assertEquals(null, findMatchingPath("Nonexistent", listOf(anchorK8s, titleCourse)))
+        assertEquals(null, findMatchingPath("   ", listOf(anchorK8s, realCourse)))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testMockTestListViewModel_reusesMatchingCourseAndDeduplicatesAnchors() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            fun makeQ(idx: Int): String =
+                """{"topic":"K8s","question":"Pod scheduling question $idx","options":["A$idx","B$idx","C$idx","D$idx"],"correctIndex":0,"explanation":"Short exp."}"""
+
+            val repo = InMemoryMockTestRepository()
+            val realCourse = StudyPathEntity("course-k8s", "Container Systems", "Kubernetes", "INTERMEDIATE", "[]")
+            repo.saveStudyPathWithModules(
+                realCourse,
+                listOf(ModuleEntity("m1", "course-k8s", "Scheduling", 0, "") to listOf(ChapterEntity("c1", "m1", "course-k8s", "Pods", 0)))
+            )
+
+            val adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { _ ->
+                AiCompletionResponse(text = """{"questions":[${(1..5).joinToString(",") { makeQ(it) }}]}""", finishReason = "stop")
+            }
+            val engine = createEngineWithAdapter(adapter, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+            val vm = MockTestListViewModel(repo, engine)
+            vm.loadMockTests()
+            kotlinx.coroutines.delay(40L)
+
+            // Match existing real course by title (case/whitespace variation) -> no phantom anchor created!
+            vm.createMockTest(
+                examCategory = ExamCategory.CERTIFICATION,
+                targetExamName = "CKA",
+                questionCount = 5,
+                timeLimitMinutes = 10,
+                customTitle = "K8s Test 1",
+                targetPathId = null,
+                customCourseName = "  container systems  "
+            )
+            kotlinx.coroutines.delay(80L)
+            assertEquals(1, repo.studyPaths.size)
+            assertEquals("course-k8s", repo.tests.values.single().pathId)
+
+            // Create brand-new custom topic -> creates 1 EXAM_PREP anchor; resolveOrCreate twice reuses it!
+            vm.createMockTest(
+                examCategory = ExamCategory.GENERAL,
+                targetExamName = "Raft",
+                questionCount = 5,
+                timeLimitMinutes = 10,
+                customTitle = "Raft Test 1",
+                targetPathId = null,
+                customCourseName = "  Raft Consensus  "
+            )
+            kotlinx.coroutines.delay(80L)
+            assertEquals(2, repo.studyPaths.size)
+            val anchorId = repo.tests.values.first { it.title == "Raft Test 1" }.pathId
+            assertEquals(anchorId, repo.resolveOrCreateExamPrepPath("RAFT CONSENSUS"))
+            assertEquals(2, repo.studyPaths.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun testPromoteAnchorAndResolveLevel_promotesInPlaceWithoutHardcodingIntermediate() = runBlocking {
+        // Resolve level preserves wizard choice when valid and defaults away from EXAM_PREP using wizard default (BEGINNER)
+        assertEquals("ADVANCED", resolvePromotedCourseLevel("ADVANCED", "BEGINNER"))
+        assertEquals("INTERMEDIATE", resolvePromotedCourseLevel("INTERMEDIATE", "ADVANCED"))
+        assertEquals("ADVANCED", resolvePromotedCourseLevel("EXAM_PREP", "advanced"))
+        assertEquals(StudyPathEntity.DEFAULT_USER_LEVEL, resolvePromotedCourseLevel("EXAM_PREP", ""))
+
+        val repo = InMemoryMockTestRepository()
+        val anchor = StudyPathEntity("p-promote", "Rust", "Rust", "EXAM_PREP", "[]")
+        repo.saveStudyPath(anchor)
+        repo.upsertMockTestHeader(
+            MockTestEntity("mt-keep", "p-promote", "Ownership Quiz", ExamCategory.GENERAL, "Rust", 10, 15)
+        )
+        assertTrue(repo.getVisibleCoursesFlow().first().isEmpty())
+
+        val engine = createEngineWithAdapter(FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") }, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+        val syllabus = SyllabusResponse(
+            title = "Rust",
+            topic = "Rust",
+            userLevel = "",
+            modules = listOf(
+                SyllabusModuleItem(
+                    title = "Ownership & Borrowing",
+                    summary = "Memory safety",
+                    chapters = listOf(SyllabusChapterItem("Borrow Checker", 20, "Lifetimes"))
+                )
+            )
+        )
+        engine.populateExistingCourseFromSyllabus("p-promote", syllabus)
+
+        val promoted = repo.getStudyPathWithModules("p-promote")!!
+        assertEquals(StudyPathEntity.DEFAULT_USER_LEVEL, promoted.studyPath.userLevel)
+        assertFalse(promoted.isExamPrepAnchor)
+        assertEquals(1, promoted.totalChaptersCount)
+        assertEquals(setOf("p-promote"), repo.getVisibleCoursesFlow().first().map { it.studyPath.id }.toSet())
+        assertEquals("p-promote", repo.getMockTestById("mt-keep")?.pathId)
+    }
+
+    @Test
+    fun testOrphanCleanup_deletesEmptyAnchorOnLastTestDeleteAndSparesRealCourses() = runBlocking {
+        val repo = InMemoryMockTestRepository()
+        val anchor = StudyPathEntity("anchor-tmp", "Docker", "Docker", "EXAM_PREP", "[]")
+        val realCourse = StudyPathEntity("real-empty", "Algebra", "Math", "BEGINNER", "[]")
+        val expandedAnchor = StudyPathEntity("anchor-full", "Go", "Go", "EXAM_PREP", "[]")
+
+        repo.saveStudyPath(anchor)
+        repo.saveStudyPath(realCourse)
+        repo.saveStudyPathWithModules(
+            expandedAnchor,
+            listOf(ModuleEntity("m-go", "anchor-full", "Intro", 0, "") to listOf(ChapterEntity("c-go", "m-go", "anchor-full", "Types", 0)))
+        )
+
+        repo.upsertMockTestHeader(MockTestEntity("a1", "anchor-tmp", "T1", ExamCategory.GENERAL, "Docker", 5, 10))
+        repo.upsertMockTestHeader(MockTestEntity("a2", "anchor-tmp", "T2", ExamCategory.GENERAL, "Docker", 5, 10))
+        repo.upsertMockTestHeader(MockTestEntity("r1", "real-empty", "R1", ExamCategory.GENERAL, "Math", 5, 10))
+        repo.upsertMockTestHeader(MockTestEntity("e1", "anchor-full", "E1", ExamCategory.GENERAL, "Go", 5, 10))
+
+        // Deleting 1 of 2 tests keeps anchor
+        repo.deleteMockTest("a1")
+        assertNotNull(repo.studyPaths["anchor-tmp"])
+
+        // Deleting last test removes anchor
+        repo.deleteMockTest("a2")
+        assertEquals(null, repo.studyPaths["anchor-tmp"])
+
+        // Deleting last test on real course or anchor-with-chapters spares the path
+        repo.deleteMockTest("r1")
+        repo.deleteMockTest("e1")
+        assertNotNull(repo.studyPaths["real-empty"])
+        assertNotNull(repo.studyPaths["anchor-full"])
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
@@ -1646,6 +1810,39 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             studyPathModules[pathId] = existing
             bump()
         }
+        override suspend fun resolveOrCreateExamPrepPath(courseName: String): String {
+            val trimmed = courseName.trim()
+            val existing = findMatchingPath(trimmed, allPathsSnapshot().map { it.toSummary() })
+            if (existing != null) return existing.studyPath.id
+            val newId = "anchor-${studyPaths.size + 1}-${trimmed.lowercase().replace(' ', '_')}"
+            studyPaths[newId] = StudyPathEntity(
+                id = newId,
+                title = trimmed,
+                topic = trimmed,
+                userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
+                learningGoalsJson = "[]"
+            )
+            bump()
+            return newId
+        }
+        override suspend fun promoteStudyPathWithModules(
+            pathId: String,
+            promotedUserLevel: String,
+            learningGoalsJson: String,
+            modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+        ) {
+            val existing = studyPaths[pathId]
+            if (existing != null) {
+                studyPaths[pathId] = existing.copy(
+                    userLevel = promotedUserLevel,
+                    learningGoalsJson = learningGoalsJson
+                )
+            }
+            val current = studyPathModules[pathId].orEmpty().toMutableList()
+            current.addAll(modulesWithChapters.map { (m, chs) -> ModuleWithChapters(m, chs) })
+            studyPathModules[pathId] = current
+            bump()
+        }
         override suspend fun deleteStudyPath(pathId: String) {
             studyPaths.remove(pathId)
             studyPathModules.remove(pathId)
@@ -1745,8 +1942,17 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun resetMockTestQuestions(testId: String) {}
         override suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean) {}
         override suspend fun deleteMockTest(id: String) {
-            tests.remove(id)
+            val existing = tests.remove(id)
             questions.entries.removeIf { it.value.testId == id }
+            if (existing != null) {
+                val path = studyPaths[existing.pathId]
+                val chaptersCount = studyPathModules[existing.pathId]?.sumOf { it.chapters.size } ?: 0
+                val remaining = tests.values.count { it.pathId == existing.pathId }
+                if (path != null && path.isExamPrepAnchor(chaptersCount) && remaining == 0) {
+                    studyPaths.remove(path.id)
+                    studyPathModules.remove(path.id)
+                }
+            }
             bump()
         }
         override suspend fun exportDatabase(): BackupBundle = throw UnsupportedOperationException()

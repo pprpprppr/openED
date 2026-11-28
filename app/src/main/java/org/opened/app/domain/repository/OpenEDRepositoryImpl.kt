@@ -43,6 +43,7 @@ import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.findMatchingPath
 import org.opened.app.core.drive.BackupBundle
 import java.util.UUID
 import javax.inject.Inject
@@ -118,6 +119,64 @@ class OpenEDRepositoryImpl @Inject constructor(
     ) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
+                for ((module, chapters) in modulesWithChapters) {
+                    moduleDao.insert(module)
+                    chapterDao.insertAll(chapters)
+                }
+            }
+            recalculatePathProgress(pathId)
+        }
+    }
+
+    override suspend fun resolveOrCreateExamPrepPath(courseName: String): String {
+        val trimmed = courseName.trim()
+        require(trimmed.isNotBlank()) { "Course name must not be blank" }
+        return withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val existing = findMatchingPath(trimmed, studyPathDao.getStudyPathSummaries())
+                if (existing != null) {
+                    return@withTransaction existing.studyPath.id
+                }
+                val newId = UUID.randomUUID().toString()
+                val now = System.currentTimeMillis()
+                studyPathDao.insertIgnore(
+                    StudyPathEntity(
+                        id = newId,
+                        title = trimmed,
+                        topic = trimmed,
+                        userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
+                        learningGoalsJson = "[]",
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+                newId
+            }
+        }
+    }
+
+    override suspend fun promoteStudyPathWithModules(
+        pathId: String,
+        promotedUserLevel: String,
+        learningGoalsJson: String,
+        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+    ) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val existing = studyPathDao.getById(pathId)
+                if (existing != null) {
+                    studyPathDao.update(
+                        existing.copy(
+                            userLevel = promotedUserLevel,
+                            learningGoalsJson = if (existing.learningGoalsJson == "[]" || existing.learningGoalsJson.isBlank()) {
+                                learningGoalsJson
+                            } else {
+                                existing.learningGoalsJson
+                            },
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
                 for ((module, chapters) in modulesWithChapters) {
                     moduleDao.insert(module)
                     chapterDao.insertAll(chapters)
@@ -868,14 +927,33 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun deleteMockTest(id: String) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
+                val existingTest = mockTestDao.getMockTestById(id)
                 mockTestDao.deleteMockTest(id)
+                val now = System.currentTimeMillis()
                 syncTombstoneDao.insertTombstone(
                     SyncTombstoneEntity(
                         entityType = "MOCK_TEST",
                         entityId = id,
-                        deletedAt = System.currentTimeMillis()
+                        deletedAt = now
                     )
                 )
+                if (existingTest != null) {
+                    val parentPath = studyPathDao.getById(existingTest.pathId)
+                    if (parentPath != null) {
+                        val chapterCount = chapterDao.countChaptersForPath(parentPath.id)
+                        val remainingTests = mockTestDao.countMockTestsForPath(parentPath.id)
+                        if (parentPath.isExamPrepAnchor(chapterCount) && remainingTests == 0) {
+                            studyPathDao.deleteById(parentPath.id)
+                            syncTombstoneDao.insertTombstone(
+                                SyncTombstoneEntity(
+                                    entityType = "STUDY_PATH",
+                                    entityId = parentPath.id,
+                                    deletedAt = now
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }

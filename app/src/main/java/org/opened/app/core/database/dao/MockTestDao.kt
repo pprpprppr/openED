@@ -56,6 +56,9 @@ interface MockTestDao {
     @Query("SELECT * FROM mock_tests WHERE pathId = :pathId ORDER BY createdAt DESC")
     suspend fun getMockTestsForPath(pathId: String): List<MockTestEntity>
 
+    @Query("SELECT COUNT(*) FROM mock_tests WHERE pathId = :pathId")
+    suspend fun countMockTestsForPath(pathId: String): Int
+
     @Query("SELECT * FROM mock_tests ORDER BY createdAt DESC")
     fun getAllMockTestsFlow(): Flow<List<MockTestEntity>>
 

@@ -41,6 +41,13 @@ interface OpenEDRepository {
         pathId: String,
         modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
     )
+    suspend fun resolveOrCreateExamPrepPath(courseName: String): String
+    suspend fun promoteStudyPathWithModules(
+        pathId: String,
+        promotedUserLevel: String,
+        learningGoalsJson: String,
+        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+    )
     suspend fun deleteStudyPath(pathId: String)
 
     fun getChapterWithDetailsFlow(chapterId: String): Flow<ChapterWithDetails?>

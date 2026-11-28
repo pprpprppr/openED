@@ -40,6 +40,7 @@ import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.QuestionType
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.model.ChapterStatus
+import org.opened.app.core.database.model.resolvePromotedCourseLevel
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
 import java.util.UUID
@@ -234,30 +235,20 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
         }
     }
 
-    suspend fun persistGeneratedSyllabus(syllabus: SyllabusResponse, customPrompt: String = ""): String = withContext(Dispatchers.IO) {
-        val pathId = UUID.randomUUID().toString()
-        val studyPath = StudyPathEntity(
-            id = pathId,
-            title = syllabus.title,
-            topic = syllabus.topic,
-            userLevel = syllabus.userLevel.ifBlank { "BEGINNER" },
-            learningGoalsJson = json.encodeToString(syllabus.prerequisites),
-            progress = 0f,
-            customPrompt = customPrompt
-        )
-
-        val modulesWithChapters = mutableListOf<Pair<ModuleEntity, List<ChapterEntity>>>()
-
-        syllabus.modules.forEachIndexed { modIndex, modItem ->
+    private fun buildModulesWithChapters(
+        pathId: String,
+        syllabus: SyllabusResponse,
+        startingModuleIndex: Int = 0
+    ): List<Pair<ModuleEntity, List<ChapterEntity>>> =
+        syllabus.modules.mapIndexed { modIndex, modItem ->
             val moduleId = UUID.randomUUID().toString()
             val moduleEntity = ModuleEntity(
                 id = moduleId,
                 pathId = pathId,
                 title = modItem.title,
-                orderIndex = modIndex,
+                orderIndex = startingModuleIndex + modIndex,
                 summary = modItem.summary
             )
-
             val chapterEntities = modItem.chapters.mapIndexed { chIndex, chItem ->
                 ChapterEntity(
                     id = UUID.randomUUID().toString(),
@@ -270,10 +261,45 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                     status = ChapterStatus.PENDING
                 )
             }
-            modulesWithChapters.add(Pair(moduleEntity, chapterEntities))
+            moduleEntity to chapterEntities
         }
 
+    suspend fun persistGeneratedSyllabus(syllabus: SyllabusResponse, customPrompt: String = ""): String = withContext(Dispatchers.IO) {
+        val pathId = UUID.randomUUID().toString()
+        val studyPath = StudyPathEntity(
+            id = pathId,
+            title = syllabus.title,
+            topic = syllabus.topic,
+            userLevel = resolvePromotedCourseLevel(syllabus.userLevel),
+            learningGoalsJson = json.encodeToString(syllabus.prerequisites),
+            progress = 0f,
+            customPrompt = customPrompt
+        )
+        val modulesWithChapters = buildModulesWithChapters(pathId, syllabus)
         repository.saveStudyPathWithModules(studyPath, modulesWithChapters)
+        pathId
+    }
+
+    /**
+     * Promotes an existing (possibly EXAM_PREP anchor) path into a full course in place
+     * by attaching the generated modules/chapters and clearing any EXAM_PREP userLevel.
+     */
+    suspend fun populateExistingCourseFromSyllabus(pathId: String, syllabus: SyllabusResponse): String = withContext(Dispatchers.IO) {
+        val existingWithModules = requireNotNull(repository.getStudyPathWithModules(pathId)) {
+            "Course not found: $pathId"
+        }
+        val promotedLevel = resolvePromotedCourseLevel(
+            currentLevel = existingWithModules.studyPath.userLevel,
+            suggestedLevel = syllabus.userLevel
+        )
+        val startingModuleIndex = existingWithModules.modules.size
+        val modulesWithChapters = buildModulesWithChapters(pathId, syllabus, startingModuleIndex)
+        repository.promoteStudyPathWithModules(
+            pathId = pathId,
+            promotedUserLevel = promotedLevel,
+            learningGoalsJson = json.encodeToString(syllabus.prerequisites),
+            modulesWithChapters = modulesWithChapters
+        )
         pathId
     }
 

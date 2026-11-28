@@ -17,6 +17,7 @@ import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.model.StudyPathSummary
+import org.opened.app.core.database.model.findMatchingPath
 import org.opened.app.domain.repository.OpenEDRepository
 import java.util.UUID
 import javax.inject.Inject
@@ -220,6 +221,7 @@ class MockTestListViewModel @Inject constructor(
         customCourseName: String = "",
         customPrompt: String = ""
     ) {
+        if (_uiState.value.isGenerating && generationJob?.isActive == true) return
         _uiState.update {
             it.copy(
                 showCreateDialog = false,
@@ -250,28 +252,13 @@ class MockTestListViewModel @Inject constructor(
             try {
                 var effectivePathId = targetPathId
 
-                // Resolve or create custom target course if provided
+                // Resolve or create custom target course atomically using unified title/topic matching
                 if (effectivePathId.isNullOrBlank() && customCourseName.isNotBlank()) {
-                    val trimmedCourse = customCourseName.trim()
-                    val existing = _uiState.value.groupingPaths.find {
-                        it.studyPath.topic.equals(trimmedCourse, ignoreCase = true) ||
-                        it.studyPath.title.equals(trimmedCourse, ignoreCase = true)
-                    }
-                    if (existing != null) {
-                        effectivePathId = existing.studyPath.id
+                    val matchedInUi = findMatchingPath(customCourseName, _uiState.value.groupingPaths)
+                    effectivePathId = if (matchedInUi != null && !matchedInUi.isExamPrepAnchor) {
+                        matchedInUi.studyPath.id
                     } else {
-                        val newId = UUID.randomUUID().toString()
-                        val newPath = StudyPathEntity(
-                            id = newId,
-                            title = trimmedCourse,
-                            topic = trimmedCourse,
-                            userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
-                            learningGoalsJson = "[]",
-                            createdAt = System.currentTimeMillis(),
-                            updatedAt = System.currentTimeMillis()
-                        )
-                        repository.saveStudyPath(newPath)
-                        effectivePathId = newId
+                        repository.resolveOrCreateExamPrepPath(customCourseName)
                     }
                 }
 

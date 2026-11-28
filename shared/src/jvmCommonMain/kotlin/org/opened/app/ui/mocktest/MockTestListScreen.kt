@@ -99,6 +99,7 @@ import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.model.StudyPathSummary
+import org.opened.app.core.database.model.findMatchingPath
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1324,7 +1325,7 @@ private fun CreateMockTestDialog(
                         value = targetCourseText,
                         onValueChange = { input ->
                             targetCourseText = input
-                            val matched = enrolledCourses.find { it.studyPath.topic.equals(input.trim(), ignoreCase = true) }
+                            val matched = findMatchingPath(input, enrolledCourses)
                             selectedCourseId = matched?.studyPath?.id.orEmpty()
                         },
                         placeholder = { Text("e.g. Quantum Computing, Organic Chemistry, AWS Architecture...") },

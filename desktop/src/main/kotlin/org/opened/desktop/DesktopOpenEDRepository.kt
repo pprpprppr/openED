@@ -38,6 +38,7 @@ import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.database.model.findMatchingPath
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.domain.repository.OpenEDRepository
 import java.sql.Connection
@@ -913,6 +914,75 @@ class DesktopOpenEDRepository(
         }
     }
 
+    override suspend fun resolveOrCreateExamPrepPath(courseName: String): String {
+        val trimmed = courseName.trim()
+        require(trimmed.isNotBlank()) { "Course name must not be blank" }
+        var createdNew = false
+        val resolvedId = withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                val existing = findMatchingPath(trimmed, queryStudyPathSummaries(conn))
+                if (existing != null) {
+                    return@withConnection existing.studyPath.id
+                }
+                val newId = UUID.randomUUID().toString()
+                val now = System.currentTimeMillis()
+                conn.prepareStatement(
+                    """INSERT INTO study_paths (id, title, topic, userLevel, learningGoalsJson, createdAt, updatedAt, progress, customPrompt)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(id) DO NOTHING"""
+                ).use { ps ->
+                    ps.setString(1, newId)
+                    ps.setString(2, trimmed)
+                    ps.setString(3, trimmed)
+                    ps.setString(4, StudyPathEntity.LEVEL_EXAM_PREP)
+                    ps.setString(5, "[]")
+                    ps.setLong(6, now)
+                    ps.setLong(7, now)
+                    ps.setFloat(8, 0.0f)
+                    ps.setString(9, "")
+                    createdNew = ps.executeUpdate() > 0
+                }
+                newId
+            }
+        }
+        if (createdNew) notifyChanged()
+        return resolvedId
+    }
+
+    override suspend fun promoteStudyPathWithModules(
+        pathId: String,
+        promotedUserLevel: String,
+        learningGoalsJson: String,
+        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+    ) {
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                val existing = conn.prepareStatement("SELECT * FROM study_paths WHERE id = ?").use { ps ->
+                    ps.setString(1, pathId)
+                    ps.executeQuery().use { rs -> if (rs.next()) rs.toStudyPath() else null }
+                }
+                if (existing != null) {
+                    upsertStudyPath(
+                        conn,
+                        existing.copy(
+                            userLevel = promotedUserLevel,
+                            learningGoalsJson = if (existing.learningGoalsJson == "[]" || existing.learningGoalsJson.isBlank()) {
+                                learningGoalsJson
+                            } else {
+                                existing.learningGoalsJson
+                            },
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                upsertModules(conn, modulesWithChapters.map { it.first })
+                upsertChapters(conn, modulesWithChapters.flatMap { it.second })
+            }
+            recalculatePathProgress(pathId)
+            notifyChanged()
+        }
+    }
+
     override suspend fun deleteStudyPath(pathId: String) {
         withContext(Dispatchers.IO) {
             withConnection(transactional = true) { conn ->
@@ -1697,8 +1767,36 @@ class DesktopOpenEDRepository(
     override suspend fun deleteMockTest(id: String) {
         withContext(Dispatchers.IO) {
             withConnection(transactional = true) { conn ->
+                val pathId = conn.prepareStatement("SELECT pathId FROM mock_tests WHERE id = ? LIMIT 1").use { ps ->
+                    ps.setString(1, id)
+                    ps.executeQuery().use { rs -> if (rs.next()) rs.getString("pathId") else null }
+                }
                 conn.prepareStatement("DELETE FROM mock_tests WHERE id = ?").use { ps -> ps.setString(1, id); ps.executeUpdate() }
-                upsertTombstone(conn, SyncTombstoneEntity(entityType = "MOCK_TEST", entityId = id, deletedAt = System.currentTimeMillis()))
+                val now = System.currentTimeMillis()
+                upsertTombstone(conn, SyncTombstoneEntity(entityType = "MOCK_TEST", entityId = id, deletedAt = now))
+                if (pathId != null) {
+                    val parentPath = conn.prepareStatement("SELECT * FROM study_paths WHERE id = ? LIMIT 1").use { ps ->
+                        ps.setString(1, pathId)
+                        ps.executeQuery().use { rs -> if (rs.next()) rs.toStudyPath() else null }
+                    }
+                    if (parentPath != null) {
+                        val chapterCount = conn.prepareStatement("SELECT COUNT(*) FROM chapters WHERE pathId = ?").use { ps ->
+                            ps.setString(1, pathId)
+                            ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+                        }
+                        val remainingTests = conn.prepareStatement("SELECT COUNT(*) FROM mock_tests WHERE pathId = ?").use { ps ->
+                            ps.setString(1, pathId)
+                            ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+                        }
+                        if (parentPath.isExamPrepAnchor(chapterCount) && remainingTests == 0) {
+                            conn.prepareStatement("DELETE FROM study_paths WHERE id = ?").use { ps ->
+                                ps.setString(1, pathId)
+                                ps.executeUpdate()
+                            }
+                            upsertTombstone(conn, SyncTombstoneEntity(entityType = "STUDY_PATH", entityId = pathId, deletedAt = now))
+                        }
+                    }
+                }
             }
             notifyChanged()
         }

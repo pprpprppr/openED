@@ -18,6 +18,9 @@ interface StudyPathDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(path: StudyPathEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(path: StudyPathEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(paths: List<StudyPathEntity>)
 

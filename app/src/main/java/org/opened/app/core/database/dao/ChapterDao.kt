@@ -50,6 +50,9 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE pathId = :pathId ORDER BY orderIndex ASC")
     suspend fun getChaptersForPath(pathId: String): List<ChapterEntity>
 
+    @Query("SELECT COUNT(*) FROM chapters WHERE pathId = :pathId")
+    suspend fun countChaptersForPath(pathId: String): Int
+
     @Query("UPDATE chapters SET markdownContent = :markdown, status = :status, updatedAt = :updatedAt WHERE id = :chapterId")
     suspend fun updateMarkdown(
         chapterId: String,

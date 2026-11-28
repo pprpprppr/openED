@@ -96,6 +96,7 @@ import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.model.StudyPathSummary
+import org.opened.app.core.database.model.findMatchingPath
 import org.opened.app.ui.components.RichMarkdownRenderer
 import org.opened.app.ui.mocktest.MockTestListViewModel
 import org.opened.app.ui.mocktest.MockTestResultViewModel
@@ -691,7 +692,7 @@ private fun DesktopCreateMockTestDialog(
                     value = targetCourseText,
                     onValueChange = { input ->
                         targetCourseText = input
-                        selectedCourseId = enrolledCourses.find { it.studyPath.topic.equals(input.trim(), ignoreCase = true) }?.studyPath?.id.orEmpty()
+                        selectedCourseId = findMatchingPath(input, enrolledCourses)?.studyPath?.id.orEmpty()
                     },
                     label = { Text("Target Course / Subject") },
                     placeholder = { Text("e.g. Quantum Computing, AWS Architecture, Organic Chemistry") },
