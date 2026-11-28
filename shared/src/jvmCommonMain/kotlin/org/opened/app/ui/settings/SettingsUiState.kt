@@ -41,6 +41,8 @@ data class SettingsUiState(
     val webDavServerUrl: String = "",
     val webDavUsername: String = "",
     val linkedBackupUri: String? = null,
+    val maxOutputTokensOverride: Int = 0,
+    val effectiveModelMaxOutputTokens: Int = org.opened.app.core.ai.MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null

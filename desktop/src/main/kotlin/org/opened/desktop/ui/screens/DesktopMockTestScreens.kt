@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
@@ -341,6 +342,7 @@ fun DesktopMockTestListScreen(
         DesktopCreateMockTestDialog(
             availableCourses = uiState.availableCourses,
             initialCourseId = uiState.preselectedCourseId ?: uiState.pathId.ifBlank { uiState.selectedCourseFilter },
+            maxOutputTokens = uiState.maxOutputTokens,
             isGeneratingPrompt = uiState.isGeneratingPrompt,
             generatedCustomPrompt = uiState.generatedCustomPrompt,
             promptGenerationError = uiState.promptGenerationError,
@@ -558,6 +560,7 @@ private fun DesktopMockTestCard(
 private fun DesktopCreateMockTestDialog(
     availableCourses: List<StudyPathWithModules>,
     initialCourseId: String?,
+    maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     isGeneratingPrompt: Boolean,
     generatedCustomPrompt: String?,
     promptGenerationError: String?,
@@ -711,7 +714,7 @@ private fun DesktopCreateMockTestDialog(
                     Column(modifier = Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("NUMBER OF QUESTIONS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = tokens.textMuted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(5, 10, 15, 20, 30, 50).forEach { count ->
+                            listOf(5, 10, 15, 20, 30, 50, 100, 200).forEach { count ->
                                 FilterChip(
                                     selected = !isCustomCount && questionCount == count,
                                     onClick = { isCustomCount = false; updateCount(count) },
@@ -733,13 +736,24 @@ private fun DesktopCreateMockTestDialog(
                                 value = customCountInput,
                                 onValueChange = { raw ->
                                     customCountInput = raw.filter { it.isDigit() }.take(3)
-                                    customCountInput.toIntOrNull()?.let { if (it > 0) updateCount(it.coerceIn(1, 100)) }
+                                    customCountInput.toIntOrNull()?.let {
+                                        if (it > 0) updateCount(it.coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST))
+                                    }
                                 },
-                                label = { Text("Custom Count (1-100)") },
+                                label = { Text("Custom Count (1-${MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST})") },
+                                placeholder = { Text("e.g. 50, 100, 200, 300") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+                        val batchPlan = remember(questionCount, maxOutputTokens) {
+                            MockTestBatchPlanner.planBatches(questionCount, maxOutputTokens)
+                        }
+                        Text(
+                            text = "Estimated ~${batchPlan.estimatedCalls} AI call(s) (up to ${batchPlan.maxBatchSize} Qs/batch at ${batchPlan.effectiveMaxOutputTokens} output tokens)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.accent
+                        )
                     }
 
                     Column(modifier = Modifier.weight(0.7f), verticalArrangement = Arrangement.spacedBy(6.dp)) {

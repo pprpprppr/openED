@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
@@ -53,6 +54,7 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
         val WEBDAV_SERVER_URL = stringPreferencesKey("webdav_server_url")
         val WEBDAV_USERNAME = stringPreferencesKey("webdav_username")
         val LINKED_BACKUP_URI = stringPreferencesKey("linked_backup_uri")
+        val MAX_OUTPUT_TOKENS_OVERRIDE = intPreferencesKey("max_output_tokens_override")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -80,7 +82,8 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
                 syncProviderId = p[Keys.SYNC_PROVIDER_ID] ?: UserPreferences.DEFAULT_SYNC_PROVIDER,
                 webDavServerUrl = p[Keys.WEBDAV_SERVER_URL] ?: "",
                 webDavUsername = p[Keys.WEBDAV_USERNAME] ?: "",
-                linkedBackupUri = p[Keys.LINKED_BACKUP_URI]
+                linkedBackupUri = p[Keys.LINKED_BACKUP_URI],
+                maxOutputTokensOverride = p[Keys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0
             )
         }
 
@@ -120,5 +123,12 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
 
     override suspend fun setLinkedBackupUri(uri: String?) {
         dataStore.edit { if (uri != null) it[Keys.LINKED_BACKUP_URI] = uri else it.remove(Keys.LINKED_BACKUP_URI) }
+    }
+
+    override suspend fun setMaxOutputTokensOverride(maxTokens: Int) {
+        dataStore.edit {
+            if (maxTokens <= 0) it.remove(Keys.MAX_OUTPUT_TOKENS_OVERRIDE)
+            else it[Keys.MAX_OUTPUT_TOKENS_OVERRIDE] = maxTokens
+        }
     }
 }

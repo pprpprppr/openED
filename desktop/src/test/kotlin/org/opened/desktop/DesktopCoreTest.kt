@@ -386,6 +386,7 @@ class DesktopCoreTest {
         override suspend fun setSyncProviderId(providerId: String) {}
         override suspend fun setWebDavConfig(url: String, username: String) {}
         override suspend fun setLinkedBackupUri(uri: String?) {}
+        override suspend fun setMaxOutputTokensOverride(maxTokens: Int) {}
     }
 
     private class InMemoryApiKeyStore : ApiKeyStore {

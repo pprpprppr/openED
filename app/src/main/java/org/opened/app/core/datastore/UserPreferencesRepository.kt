@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -47,6 +48,7 @@ class UserPreferencesRepository @Inject constructor(
         val WEBDAV_SERVER_URL = stringPreferencesKey("webdav_server_url")
         val WEBDAV_USERNAME = stringPreferencesKey("webdav_username")
         val LINKED_BACKUP_URI = stringPreferencesKey("linked_backup_uri")
+        val MAX_OUTPUT_TOKENS_OVERRIDE = intPreferencesKey("max_output_tokens_override")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -78,7 +80,8 @@ class UserPreferencesRepository @Inject constructor(
                 syncProviderId = preferences[PreferencesKeys.SYNC_PROVIDER_ID] ?: UserPreferences.DEFAULT_SYNC_PROVIDER,
                 webDavServerUrl = preferences[PreferencesKeys.WEBDAV_SERVER_URL] ?: "",
                 webDavUsername = preferences[PreferencesKeys.WEBDAV_USERNAME] ?: "",
-                linkedBackupUri = preferences[PreferencesKeys.LINKED_BACKUP_URI]
+                linkedBackupUri = preferences[PreferencesKeys.LINKED_BACKUP_URI],
+                maxOutputTokensOverride = preferences[PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0
             )
         }
 
@@ -187,6 +190,16 @@ class UserPreferencesRepository @Inject constructor(
                 preferences[PreferencesKeys.LINKED_BACKUP_URI] = uri
             } else {
                 preferences.remove(PreferencesKeys.LINKED_BACKUP_URI)
+            }
+        }
+    }
+
+    override suspend fun setMaxOutputTokensOverride(maxTokens: Int) {
+        context.dataStore.edit { preferences ->
+            if (maxTokens <= 0) {
+                preferences.remove(PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE)
+            } else {
+                preferences[PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE] = maxTokens
             }
         }
     }

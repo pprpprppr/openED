@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -106,6 +108,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.AiProviderModels
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.drive.SyncConflictResolution
 import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.platform.openEdViewModel
@@ -623,6 +626,75 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text("Set")
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        var customTokensInput by remember(uiState.maxOutputTokensOverride) {
+                            mutableStateOf(
+                                if (uiState.maxOutputTokensOverride > 0) uiState.maxOutputTokensOverride.toString() else ""
+                            )
+                        }
+                        val plannedBatchSize = MockTestBatchPlanner.maxBatchSizeForOutputTokens(uiState.effectiveModelMaxOutputTokens)
+                        Text(
+                            text = "Max Output Tokens Override",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Effective: ${uiState.effectiveModelMaxOutputTokens} tokens (~$plannedBatchSize Qs/batch for mock tests)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(0, 4096, 8192, 16384, 32768, 65536).forEach { tokenOption ->
+                                val isSelected = uiState.maxOutputTokensOverride == tokenOption
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { viewModel.setMaxOutputTokensOverride(tokenOption) },
+                                    label = {
+                                        Text(
+                                            text = if (tokenOption == 0) "Auto" else tokenOption.toString(),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = customTokensInput,
+                                onValueChange = { raw -> customTokensInput = raw.filter { it.isDigit() }.take(6) },
+                                label = { Text("Custom Max Output Tokens (blank = Auto)") },
+                                placeholder = { Text("e.g. 4096, 8192, 16384") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    val parsed = customTokensInput.toIntOrNull() ?: 0
+                                    viewModel.setMaxOutputTokensOverride(parsed)
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Apply")
                             }
                         }
                     }

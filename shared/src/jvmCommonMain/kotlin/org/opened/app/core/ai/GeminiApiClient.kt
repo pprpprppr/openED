@@ -74,7 +74,8 @@ class GeminiApiClient @Inject constructor(
             ?: throw MissingApiKeyException()
 
         val effectiveRequest = if (request.generationConfig?.maxOutputTokens == null) {
-            val cfg = (request.generationConfig ?: GeminiGenerationConfig()).copy(maxOutputTokens = 8192)
+            val cfg = (request.generationConfig ?: GeminiGenerationConfig())
+                .copy(maxOutputTokens = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS)
             request.copy(generationConfig = cfg)
         } else {
             request
@@ -136,7 +137,8 @@ class GeminiApiClient @Inject constructor(
             ?: throw MissingApiKeyException()
 
         val effectiveRequest = if (request.generationConfig?.maxOutputTokens == null) {
-            val cfg = (request.generationConfig ?: GeminiGenerationConfig()).copy(maxOutputTokens = 8192)
+            val cfg = (request.generationConfig ?: GeminiGenerationConfig())
+                .copy(maxOutputTokens = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS)
             request.copy(generationConfig = cfg)
         } else {
             request

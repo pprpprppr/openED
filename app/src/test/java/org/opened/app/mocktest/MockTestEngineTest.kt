@@ -1,16 +1,20 @@
 package org.opened.app.mocktest
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.opened.app.core.ai.AiLearningEngine
+import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.JsonRepairer
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.MockTestBatchResponse
 import org.opened.app.core.ai.MockTestQuestionItem
 import org.opened.app.core.ai.Prompts
+import org.opened.app.core.ai.provider.OllamaCompatibleProvider
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
@@ -551,5 +555,108 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         val quantumTests = grouped["Quantum Chromatography"] ?: emptyList()
         val avgScore = quantumTests.map { it.score }.average().toInt()
         assertEquals(70, avgScore)
+    }
+
+    @Test
+    fun testBatchPlanner_4096TokenCap_acrossTotals() {
+        assertEquals(8, MockTestBatchPlanner.maxBatchSizeForOutputTokens(4096))
+
+        val p10 = MockTestBatchPlanner.planBatches(10, 4096)
+        assertEquals(listOf(8, 2), p10.batchSizes)
+        assertEquals(10, p10.batchSizes.sum())
+
+        val p50 = MockTestBatchPlanner.planBatches(50, 4096)
+        assertEquals(listOf(8, 8, 8, 8, 8, 8, 2), p50.batchSizes)
+        assertEquals(50, p50.batchSizes.sum())
+
+        val p100 = MockTestBatchPlanner.planBatches(100, 4096)
+        assertEquals(13, p100.estimatedCalls)
+        assertEquals(100, p100.batchSizes.sum())
+        assertTrue(p100.batchSizes.all { it <= 8 })
+
+        val p200 = MockTestBatchPlanner.planBatches(200, 4096)
+        assertEquals(25, p200.estimatedCalls)
+        assertEquals(200, p200.batchSizes.sum())
+        assertTrue(p200.batchSizes.all { it <= 8 })
+    }
+
+    @Test
+    fun testBatchPlanner_8192TokenCap_acrossTotals() {
+        assertEquals(16, MockTestBatchPlanner.maxBatchSizeForOutputTokens(8192))
+
+        val p10 = MockTestBatchPlanner.planBatches(10, 8192)
+        assertEquals(listOf(10), p10.batchSizes)
+
+        val p50 = MockTestBatchPlanner.planBatches(50, 8192)
+        assertEquals(listOf(16, 16, 16, 2), p50.batchSizes)
+        assertEquals(50, p50.batchSizes.sum())
+
+        val p100 = MockTestBatchPlanner.planBatches(100, 8192)
+        assertEquals(7, p100.estimatedCalls)
+        assertEquals(100, p100.batchSizes.sum())
+        assertTrue(p100.batchSizes.all { it <= 16 })
+
+        val p200 = MockTestBatchPlanner.planBatches(200, 8192)
+        assertEquals(13, p200.estimatedCalls)
+        assertEquals(200, p200.batchSizes.sum())
+        assertTrue(p200.batchSizes.all { it <= 16 })
+    }
+
+    @Test
+    fun testBatchPlanner_65536TokenCap_acrossTotals() {
+        assertEquals(20, MockTestBatchPlanner.maxBatchSizeForOutputTokens(65536))
+
+        val p10 = MockTestBatchPlanner.planBatches(10, 65536)
+        assertEquals(listOf(10), p10.batchSizes)
+
+        val p50 = MockTestBatchPlanner.planBatches(50, 65536)
+        assertEquals(listOf(20, 20, 10), p50.batchSizes)
+
+        val p100 = MockTestBatchPlanner.planBatches(100, 65536)
+        assertEquals(listOf(20, 20, 20, 20, 20), p100.batchSizes)
+
+        val p200 = MockTestBatchPlanner.planBatches(200, 65536)
+        assertEquals(10, p200.estimatedCalls)
+        assertEquals(200, p200.batchSizes.sum())
+        assertTrue(p200.batchSizes.all { it == 20 })
+    }
+
+    @Test
+    fun testBatchPlanner_unknownModelFallbackAndSettingsOverride() {
+        // Unknown models fall back to conservative 8192
+        val unknownResolved = MockTestBatchPlanner.resolveMaxOutputTokens(
+            provider = AiProvider.OPENAI,
+            model = "some-future-unknown-model"
+        )
+        assertEquals(8192, unknownResolved)
+        assertEquals(16, MockTestBatchPlanner.maxBatchSizeForOutputTokens(unknownResolved))
+
+        // Settings override takes precedence over reported and table limits
+        val overridden = MockTestBatchPlanner.resolveMaxOutputTokens(
+            provider = AiProvider.CUSTOM,
+            model = "custom-llama",
+            reportedMaxOutputTokens = 4096,
+            userOverrideMaxOutputTokens = 16384
+        )
+        assertEquals(16384, overridden)
+    }
+
+    @Test
+    fun testBatchPlanner_openRouterMaxCompletionTokensExtractionAndOpenAiReasoning() {
+        val openRouterModel = json.parseToJsonElement(
+            """{"id":"meta-llama/llama-3.3-70b","top_provider":{"max_completion_tokens":4096}}"""
+        ).jsonObject
+        assertEquals(4096, OllamaCompatibleProvider.extractReportedMaxOutputTokens(openRouterModel))
+
+        val noLimitModel = json.parseToJsonElement(
+            """{"id":"local-ollama-model"}"""
+        ).jsonObject
+        assertEquals(null, OllamaCompatibleProvider.extractReportedMaxOutputTokens(noLimitModel))
+
+        assertTrue(MockTestBatchPlanner.isOpenAiReasoningModel("o3-mini"))
+        assertTrue(MockTestBatchPlanner.isOpenAiReasoningModel("o1"))
+        assertTrue(MockTestBatchPlanner.isOpenAiReasoningModel("openai/o4-mini"))
+        assertFalse(MockTestBatchPlanner.isOpenAiReasoningModel("gpt-4o"))
+        assertFalse(MockTestBatchPlanner.isOpenAiReasoningModel("gpt-4.1"))
     }
 }

@@ -92,6 +92,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -394,6 +395,7 @@ fun MockTestListScreen(
                 CreateMockTestDialog(
                     availableCourses = uiState.availableCourses,
                     initialCourseId = uiState.preselectedCourseId ?: uiState.pathId.ifBlank { uiState.selectedCourseFilter },
+                    maxOutputTokens = uiState.maxOutputTokens,
                     isGeneratingPrompt = uiState.isGeneratingPrompt,
                     generatedCustomPrompt = uiState.generatedCustomPrompt,
                     promptGenerationError = uiState.promptGenerationError,
@@ -486,7 +488,7 @@ private fun ExamPrepHeaderBanner(
             }
 
             Text(
-                text = "Generate realistic objective-type mock tests modeled after real test standards (e.g. JEE, NEET, GRE, GATE, UPSC, AWS SAA, CISSP). High question volumes (up to 100 questions) are automatically generated in topic-balanced batches so every module is covered without truncation.",
+                text = "Generate realistic objective-type mock tests modeled after real test standards (e.g. JEE, NEET, GRE, GATE, UPSC, AWS SAA, CISSP). High question volumes (up to 300 questions) are automatically generated in token-budgeted batches so every module is covered without truncation.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1125,6 +1127,7 @@ private fun MockTestCard(
 private fun CreateMockTestDialog(
     availableCourses: List<StudyPathWithModules> = emptyList(),
     initialCourseId: String? = null,
+    maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     isGeneratingPrompt: Boolean = false,
     generatedCustomPrompt: String? = null,
     promptGenerationError: String? = null,
@@ -1373,7 +1376,7 @@ private fun CreateMockTestDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(5, 10, 15, 20, 30, 50).forEach { count ->
+                        listOf(5, 10, 15, 20, 30, 50, 100, 200).forEach { count ->
                             FilterChip(
                                 selected = !isCustomQuestionCount && questionCount == count,
                                 onClick = {
@@ -1405,25 +1408,26 @@ private fun CreateMockTestDialog(
                                 customQuestionCountInput = input.filter { it.isDigit() }.take(3)
                                 val parsed = customQuestionCountInput.toIntOrNull()
                                 if (parsed != null && parsed > 0) {
-                                    val clamped = parsed.coerceIn(1, 100)
+                                    val clamped = parsed.coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST)
                                     updateQuestionCount(clamped)
                                 }
                             },
-                            label = { Text("Custom Question Count (1 - 100)") },
-                            placeholder = { Text("e.g. 25, 45, 75, 100") },
+                            label = { Text("Custom Question Count (1 - ${MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST})") },
+                            placeholder = { Text("e.g. 50, 100, 200, 300") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
 
-                    if (questionCount > 15) {
-                        Text(
-                            text = "Tests with >15 questions are partitioned into batches and automatically combined for comprehensive coverage.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    val batchPlan = remember(questionCount, maxOutputTokens) {
+                        MockTestBatchPlanner.planBatches(questionCount, maxOutputTokens)
                     }
+                    Text(
+                        text = "Estimated ~${batchPlan.estimatedCalls} AI call(s) (up to ${batchPlan.maxBatchSize} Qs/batch at ${batchPlan.effectiveMaxOutputTokens} output tokens).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
 
                 // 5. Time Limit

@@ -19,6 +19,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.MissingApiKeyException
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.platform.ApiKeyStore
 import java.io.IOException
 import javax.inject.Inject
@@ -48,12 +49,22 @@ class OpenAiProvider @Inject constructor(
         systemInstruction: String,
         prompt: String,
         isJson: Boolean
+    ): String = generateContentWithMaxTokens(model, systemInstruction, prompt, isJson, maxOutputTokens = null)
+
+    override suspend fun generateContentWithMaxTokens(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
     ): String = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.OPENAI)
             ?: throw MissingApiKeyException("OpenAI API Key is missing. Please configure it in Settings.")
 
         val capabilities = getCapabilities(model)
+        val effectiveMaxTokens = (maxOutputTokens ?: capabilities.maxOutputTokens)
+            .coerceAtLeast(MockTestBatchPlanner.MIN_OVERRIDE_TOKENS)
 
         val messages = buildJsonArray {
             add(buildJsonObject {
@@ -69,7 +80,11 @@ class OpenAiProvider @Inject constructor(
         val requestPayload = buildJsonObject {
             put("model", model)
             put("messages", messages)
-            put("max_tokens", 8192)
+            if (MockTestBatchPlanner.isOpenAiReasoningModel(model)) {
+                put("max_completion_tokens", effectiveMaxTokens)
+            } else {
+                put("max_tokens", effectiveMaxTokens)
+            }
             if (isJson) {
                 put("response_format", buildJsonObject { put("type", "json_object") })
             }
@@ -144,10 +159,15 @@ class OpenAiProvider @Inject constructor(
             })
         }
 
+        val streamMaxTokens = getCapabilities(model).maxOutputTokens
         val requestPayload = buildJsonObject {
             put("model", model)
             put("messages", messages)
-            put("max_tokens", 8192)
+            if (MockTestBatchPlanner.isOpenAiReasoningModel(model)) {
+                put("max_completion_tokens", streamMaxTokens)
+            } else {
+                put("max_tokens", streamMaxTokens)
+            }
             put("stream", true)
         }
 
@@ -255,6 +275,7 @@ class OpenAiProvider @Inject constructor(
     }
 
     override fun getCapabilities(model: String): ModelCapability {
+        val maxOutput = MockTestBatchPlanner.defaultMaxOutputTokensFor(AiProvider.OPENAI, model)
         return when {
             model.contains("o3") || model.contains("o1") -> ModelCapability(
                 modelId = model,
@@ -266,7 +287,8 @@ class OpenAiProvider @Inject constructor(
                 contextWindowTokens = 200_000,
                 inputCostPerMillion = 1.10,
                 outputCostPerMillion = 4.40,
-                tier = ModelTier.QUALITY
+                tier = ModelTier.QUALITY,
+                maxOutputTokens = maxOutput
             )
             model.contains("4.1") || model.contains("4-turbo") -> ModelCapability(
                 modelId = model,
@@ -278,7 +300,8 @@ class OpenAiProvider @Inject constructor(
                 contextWindowTokens = 128_000,
                 inputCostPerMillion = 2.50,
                 outputCostPerMillion = 10.00,
-                tier = ModelTier.QUALITY
+                tier = ModelTier.QUALITY,
+                maxOutputTokens = maxOutput
             )
             model.contains("mini") -> ModelCapability(
                 modelId = model,
@@ -290,7 +313,8 @@ class OpenAiProvider @Inject constructor(
                 contextWindowTokens = 128_000,
                 inputCostPerMillion = 0.15,
                 outputCostPerMillion = 0.60,
-                tier = ModelTier.ECONOMY
+                tier = ModelTier.ECONOMY,
+                maxOutputTokens = maxOutput
             )
             else -> ModelCapability(
                 modelId = model,
@@ -302,7 +326,8 @@ class OpenAiProvider @Inject constructor(
                 contextWindowTokens = 128_000,
                 inputCostPerMillion = 2.50,
                 outputCostPerMillion = 10.00,
-                tier = ModelTier.BALANCED
+                tier = ModelTier.BALANCED,
+                maxOutputTokens = maxOutput
             )
         }
     }

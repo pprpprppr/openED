@@ -16,7 +16,8 @@ data class ModelCapability(
     val contextWindowTokens: Int = 128_000,
     val inputCostPerMillion: Double = 0.0,
     val outputCostPerMillion: Double = 0.0,
-    val tier: ModelTier = ModelTier.BALANCED
+    val tier: ModelTier = ModelTier.BALANCED,
+    val maxOutputTokens: Int = org.opened.app.core.ai.MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS
 )
 
 data class ConnectionTestResult(

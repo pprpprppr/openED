@@ -23,12 +23,15 @@ class MultiAiClient @Inject constructor(
     private val preferencesRepository: UserPreferencesStore
 ) {
 
-    suspend fun generateContent(
-        systemInstruction: String,
-        prompt: String,
-        isJson: Boolean = false,
+    data class ActiveGenerationTarget(
+        val provider: AiProvider,
+        val model: String,
+        val maxOutputTokens: Int
+    )
+
+    suspend fun resolveActiveGenerationTarget(
         taskType: AiTaskType = AiTaskType.GENERAL
-    ): String = withContext(Dispatchers.IO) {
+    ): ActiveGenerationTarget {
         val prefs = preferencesRepository.userPreferencesFlow.first()
         val provider = AiProvider.fromId(prefs.selectedProvider)
         val selectionMode = ModelSelectionMode.fromId(prefs.selectionMode)
@@ -44,12 +47,51 @@ class MultiAiClient @Inject constructor(
             taskType = taskType
         )
 
-        val adapter = capabilityRegistry.getAdapter(provider)
-        adapter.generateContent(
+        val effectiveMaxOutputTokens = resolveEffectiveMaxOutputTokens(
+            provider = provider,
             model = effectiveModel,
+            userOverrideMaxOutputTokens = prefs.maxOutputTokensOverride
+        )
+
+        return ActiveGenerationTarget(
+            provider = provider,
+            model = effectiveModel,
+            maxOutputTokens = effectiveMaxOutputTokens
+        )
+    }
+
+    fun resolveEffectiveMaxOutputTokens(
+        provider: AiProvider,
+        model: String,
+        userOverrideMaxOutputTokens: Int = 0
+    ): Int {
+        val reportedOrDefault = try {
+            capabilityRegistry.getCapabilities(provider, model).maxOutputTokens
+        } catch (_: Exception) {
+            MockTestBatchPlanner.defaultMaxOutputTokensFor(provider, model)
+        }
+        return MockTestBatchPlanner.resolveMaxOutputTokens(
+            provider = provider,
+            model = model,
+            reportedMaxOutputTokens = reportedOrDefault,
+            userOverrideMaxOutputTokens = userOverrideMaxOutputTokens
+        )
+    }
+
+    suspend fun generateContent(
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean = false,
+        taskType: AiTaskType = AiTaskType.GENERAL
+    ): String = withContext(Dispatchers.IO) {
+        val target = resolveActiveGenerationTarget(taskType)
+        val adapter = capabilityRegistry.getAdapter(target.provider)
+        adapter.generateContentWithMaxTokens(
+            model = target.model,
             systemInstruction = systemInstruction,
             prompt = prompt,
-            isJson = isJson
+            isJson = isJson,
+            maxOutputTokens = target.maxOutputTokens
         )
     }
 

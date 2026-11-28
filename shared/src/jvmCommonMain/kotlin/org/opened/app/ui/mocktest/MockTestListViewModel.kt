@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.opened.app.core.ai.AiLearningEngine
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.StudyPathEntity
@@ -36,6 +37,7 @@ data class MockTestListUiState(
     val isGeneratingPrompt: Boolean = false,
     val generatedCustomPrompt: String? = null,
     val promptGenerationError: String? = null,
+    val maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     val errorMessage: String? = null
 )
 
@@ -51,6 +53,7 @@ class MockTestListViewModel @Inject constructor(
 
     fun loadMockTests(pathId: String = "") {
         _uiState.update { it.copy(pathId = pathId, isLoading = true) }
+        refreshMaxOutputTokensBudget()
         viewModelScope.launch {
             repository.getAllStudyPathsFlow().collectLatest { allCourses ->
                 val specificCourse = if (pathId.isNotBlank()) allCourses.find { it.studyPath.id == pathId } else null
@@ -108,6 +111,7 @@ class MockTestListViewModel @Inject constructor(
     }
 
     fun openCreateDialog(preselectedCourseId: String? = null) {
+        refreshMaxOutputTokensBudget()
         _uiState.update {
             it.copy(
                 showCreateDialog = true,
@@ -116,6 +120,16 @@ class MockTestListViewModel @Inject constructor(
                 generatedCustomPrompt = null,
                 promptGenerationError = null
             )
+        }
+    }
+
+    private fun refreshMaxOutputTokensBudget() {
+        viewModelScope.launch {
+            runCatching {
+                aiLearningEngine.estimateMockTestBatchPlan(100)
+            }.onSuccess { plan ->
+                _uiState.update { it.copy(maxOutputTokens = plan.effectiveMaxOutputTokens) }
+            }
         }
     }
 

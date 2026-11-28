@@ -22,7 +22,9 @@ data class UserPreferences(
     val syncProviderId: String = DEFAULT_SYNC_PROVIDER,
     val webDavServerUrl: String = "",
     val webDavUsername: String = "",
-    val linkedBackupUri: String? = null
+    val linkedBackupUri: String? = null,
+    // Mock Test / AI Output Token Override (0 = Auto/Model Default)
+    val maxOutputTokensOverride: Int = 0
 ) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"

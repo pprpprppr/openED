@@ -20,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.AiProviderModels
 import org.opened.app.core.ai.MissingApiKeyException
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.platform.ApiKeyStore
 import java.io.IOException
 import javax.inject.Inject
@@ -49,12 +50,22 @@ class AnthropicProvider @Inject constructor(
         systemInstruction: String,
         prompt: String,
         isJson: Boolean
+    ): String = generateContentWithMaxTokens(model, systemInstruction, prompt, isJson, maxOutputTokens = null)
+
+    override suspend fun generateContentWithMaxTokens(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
     ): String = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.CLAUDE)
             ?: throw MissingApiKeyException("Anthropic Claude API Key is missing. Please configure it in Settings.")
 
         val capabilities = getCapabilities(model)
+        val effectiveMaxTokens = (maxOutputTokens ?: capabilities.maxOutputTokens)
+            .coerceAtLeast(MockTestBatchPlanner.MIN_OVERRIDE_TOKENS)
 
         val effectiveSystem = if (isJson) {
             "$systemInstruction\n\nCRITICAL: Respond ONLY with a valid raw JSON object. Do not enclose in markdown quotes or preamble."
@@ -64,7 +75,7 @@ class AnthropicProvider @Inject constructor(
 
         val requestPayload = buildJsonObject {
             put("model", model)
-            put("max_tokens", 8192)
+            put("max_tokens", effectiveMaxTokens)
             put("system", effectiveSystem)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -132,7 +143,7 @@ class AnthropicProvider @Inject constructor(
 
         val requestPayload = buildJsonObject {
             put("model", model)
-            put("max_tokens", 8192)
+            put("max_tokens", getCapabilities(model).maxOutputTokens)
             put("stream", true)
             put("system", systemInstruction)
             put("messages", buildJsonArray {
@@ -255,6 +266,7 @@ class AnthropicProvider @Inject constructor(
     }
 
     override fun getCapabilities(model: String): ModelCapability {
+        val maxOutput = MockTestBatchPlanner.defaultMaxOutputTokensFor(AiProvider.CLAUDE, model)
         return when {
             model.contains("opus") -> ModelCapability(
                 modelId = model,
@@ -266,7 +278,8 @@ class AnthropicProvider @Inject constructor(
                 contextWindowTokens = 200_000,
                 inputCostPerMillion = 15.00,
                 outputCostPerMillion = 75.00,
-                tier = ModelTier.QUALITY
+                tier = ModelTier.QUALITY,
+                maxOutputTokens = maxOutput
             )
             model.contains("haiku") -> ModelCapability(
                 modelId = model,
@@ -278,7 +291,8 @@ class AnthropicProvider @Inject constructor(
                 contextWindowTokens = 200_000,
                 inputCostPerMillion = 0.80,
                 outputCostPerMillion = 4.00,
-                tier = ModelTier.ECONOMY
+                tier = ModelTier.ECONOMY,
+                maxOutputTokens = maxOutput
             )
             else -> ModelCapability(
                 modelId = model,
@@ -290,7 +304,8 @@ class AnthropicProvider @Inject constructor(
                 contextWindowTokens = 200_000,
                 inputCostPerMillion = 3.00,
                 outputCostPerMillion = 15.00,
-                tier = ModelTier.BALANCED
+                tier = ModelTier.BALANCED,
+                maxOutputTokens = maxOutput
             )
         }
     }

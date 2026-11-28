@@ -6,9 +6,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -18,9 +20,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.opened.app.core.ai.AiProvider
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.platform.ApiKeyStorageHelper
 import org.opened.app.core.platform.ApiKeyStore
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +36,14 @@ class OllamaCompatibleProvider @Inject constructor(
 ) : AiProviderAdapter {
 
     override val provider: AiProvider = AiProvider.CUSTOM
+
+    private val liveMaxOutputTokens = ConcurrentHashMap<String, Int>()
+
+    fun recordDiscoveredModelLimit(modelId: String, maxCompletionTokens: Int) {
+        if (modelId.isNotBlank() && maxCompletionTokens > 0) {
+            liveMaxOutputTokens[modelId] = maxCompletionTokens
+        }
+    }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
@@ -52,10 +64,20 @@ class OllamaCompatibleProvider @Inject constructor(
         systemInstruction: String,
         prompt: String,
         isJson: Boolean
+    ): String = generateContentWithMaxTokens(model, systemInstruction, prompt, isJson, maxOutputTokens = null)
+
+    override suspend fun generateContentWithMaxTokens(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
     ): String = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.CUSTOM).orEmpty()
         val url = "${getBaseUrl()}/chat/completions"
+        val effectiveMaxTokens = (maxOutputTokens ?: getCapabilities(model).maxOutputTokens)
+            .coerceAtLeast(MockTestBatchPlanner.MIN_OVERRIDE_TOKENS)
 
         val effectiveSystem = if (isJson) {
             "$systemInstruction\n\nCRITICAL: Respond ONLY with a valid JSON object. No preamble, no markdown backticks."
@@ -77,7 +99,7 @@ class OllamaCompatibleProvider @Inject constructor(
         val requestPayload = buildJsonObject {
             put("model", model)
             put("messages", messages)
-            put("max_tokens", 8192)
+            put("max_tokens", effectiveMaxTokens)
             if (isJson) {
                 put("response_format", buildJsonObject { put("type", "json_object") })
             }
@@ -154,7 +176,7 @@ class OllamaCompatibleProvider @Inject constructor(
         val requestPayload = buildJsonObject {
             put("model", model)
             put("messages", messages)
-            put("max_tokens", 8192)
+            put("max_tokens", getCapabilities(model).maxOutputTokens)
             put("stream", true)
         }
 
@@ -256,8 +278,12 @@ class OllamaCompatibleProvider @Inject constructor(
                 val jsonElement = json.parseToJsonElement(body).jsonObject
                 val dataArray = jsonElement["data"]?.jsonArray.orEmpty()
                 dataArray.mapNotNull { item ->
-                    val id = item.jsonObject["id"]?.jsonPrimitive?.content
+                    val obj = item.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.content
                     if (!id.isNullOrBlank() && !id.contains("embedding") && !id.contains("whisper")) {
+                        extractReportedMaxOutputTokens(obj)?.let { limit ->
+                            recordDiscoveredModelLimit(id, limit)
+                        }
                         id
                     } else null
                 }
@@ -266,6 +292,7 @@ class OllamaCompatibleProvider @Inject constructor(
     }
 
     override fun getCapabilities(model: String): ModelCapability {
+        val maxOutput = liveMaxOutputTokens[model] ?: MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS
         return ModelCapability(
             modelId = model,
             displayName = model,
@@ -276,7 +303,29 @@ class OllamaCompatibleProvider @Inject constructor(
             contextWindowTokens = 32_000,
             inputCostPerMillion = 0.0,
             outputCostPerMillion = 0.0,
-            tier = ModelTier.BALANCED
+            tier = ModelTier.BALANCED,
+            maxOutputTokens = maxOutput
         )
+    }
+
+    companion object {
+        /**
+         * Extracts reported max completion tokens from OpenRouter (`/models` ->
+         * `top_provider.max_completion_tokens` or top-level `max_completion_tokens`)
+         * or compatible endpoints.
+         */
+        fun extractReportedMaxOutputTokens(modelObj: JsonObject): Int? {
+            val fromTopProvider = (modelObj["top_provider"] as? JsonObject)
+                ?.get("max_completion_tokens")?.jsonPrimitive?.intOrNull
+            if (fromTopProvider != null && fromTopProvider > 0) return fromTopProvider
+
+            val directCompletion = modelObj["max_completion_tokens"]?.jsonPrimitive?.intOrNull
+            if (directCompletion != null && directCompletion > 0) return directCompletion
+
+            val directOutput = modelObj["max_output_tokens"]?.jsonPrimitive?.intOrNull
+            if (directOutput != null && directOutput > 0) return directOutput
+
+            return null
+        }
     }
 }

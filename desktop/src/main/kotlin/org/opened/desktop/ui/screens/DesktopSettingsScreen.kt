@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -76,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +86,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.AiProviderModels
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.TutorPersonaCategory
 import org.opened.app.core.ai.TutorPersonaRegistry
 import org.opened.app.core.ai.provider.ModelSelectionMode
@@ -575,6 +578,49 @@ private fun DesktopAiEngineSettings(
                 enabled = uiState.customModelInput.isNotBlank(),
                 shape = RoundedCornerShape(9.dp)
             ) { Text("Set Model") }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        HorizontalDivider(color = tokens.border)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        var customTokensInput by remember(uiState.maxOutputTokensOverride) {
+            mutableStateOf(
+                if (uiState.maxOutputTokensOverride > 0) uiState.maxOutputTokensOverride.toString() else ""
+            )
+        }
+        val plannedBatchSize = MockTestBatchPlanner.maxBatchSizeForOutputTokens(uiState.effectiveModelMaxOutputTokens)
+        Text("Max Output Tokens Override", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+        Text(
+            text = "Effective: ${uiState.effectiveModelMaxOutputTokens} tokens (~$plannedBatchSize Qs/batch for mock tests)",
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.accent
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0, 4096, 8192, 16384, 32768, 65536).forEach { tokenOption ->
+                FilterChip(
+                    selected = uiState.maxOutputTokensOverride == tokenOption,
+                    onClick = { viewModel.setMaxOutputTokensOverride(tokenOption) },
+                    label = { Text(if (tokenOption == 0) "Auto" else tokenOption.toString()) }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = customTokensInput,
+                onValueChange = { raw -> customTokensInput = raw.filter { it.isDigit() }.take(6) },
+                label = { Text("Custom Max Output Tokens (blank = Auto)") },
+                placeholder = { Text("e.g. 4096, 8192, 16384") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = { viewModel.setMaxOutputTokensOverride(customTokensInput.toIntOrNull() ?: 0) },
+                shape = RoundedCornerShape(9.dp)
+            ) { Text("Apply") }
         }
     }
 }

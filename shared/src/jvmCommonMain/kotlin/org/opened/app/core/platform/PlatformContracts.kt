@@ -89,6 +89,7 @@ interface UserPreferencesStore {
     suspend fun setSyncProviderId(providerId: String)
     suspend fun setWebDavConfig(url: String, username: String)
     suspend fun setLinkedBackupUri(uri: String?)
+    suspend fun setMaxOutputTokensOverride(maxTokens: Int)
 }
 
 /**

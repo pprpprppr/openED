@@ -799,6 +799,16 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         }.trim()
     }
 
+    suspend fun estimateMockTestBatchPlan(totalQuestions: Int): MockTestBatchPlanner.BatchPlan {
+        val target = multiAiClient.resolveActiveGenerationTarget(
+            taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
+        )
+        return MockTestBatchPlanner.planBatches(
+            totalQuestions = totalQuestions,
+            maxOutputTokens = target.maxOutputTokens
+        )
+    }
+
     suspend fun generateFullMockTest(
         pathId: String,
         title: String,
@@ -831,23 +841,18 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 topicList.add("Core Syllabus & Domain Topics: $courseTitle ($courseTopic)")
             }
 
-            // Calculate optimal batches: 1 batch for up to 15 questions, 15-20 per batch for larger tests
-            val batchSize = when {
-                totalQuestions <= 15 -> totalQuestions
-                totalQuestions <= 30 -> 15
-                else -> 20
-            }
-            val totalBatches = ((totalQuestions + batchSize - 1) / batchSize).coerceAtLeast(1)
+            // Plan batch sizes around the active provider/model's output token limit
+            val targetPlan = estimateMockTestBatchPlan(totalQuestions)
+            val plannedBatches = targetPlan.batchSizes
+            val totalBatches = plannedBatches.size
 
             val allQuestions = mutableListOf<MockTestQuestionEntity>()
             val testId = UUID.randomUUID().toString()
 
-            var remainingQuestions = totalQuestions
             var currentStartIndex = 1
 
-            for (batchIdx in 0 until totalBatches) {
-                val currentBatchCount = if (remainingQuestions >= batchSize) batchSize else remainingQuestions
-                if (currentBatchCount <= 0) break
+            for ((batchIdx, currentBatchCount) in plannedBatches.withIndex()) {
+                if (currentBatchCount <= 0) continue
 
                 // Determine topics slice for this batch
                 val batchTopics = if (topicList.size <= 1) {
@@ -905,7 +910,6 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 }
 
                 currentStartIndex += currentBatchCount
-                remainingQuestions -= currentBatchCount
             }
 
             if (allQuestions.isEmpty()) {
@@ -971,20 +975,15 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             }
 
             val targetCount = if (test.totalQuestions > 0) test.totalQuestions else 10
-            val batchSize = when {
-                targetCount <= 15 -> targetCount
-                targetCount <= 30 -> 15
-                else -> 20
-            }
-            val totalBatches = ((targetCount + batchSize - 1) / batchSize).coerceAtLeast(1)
+            val targetPlan = estimateMockTestBatchPlan(targetCount)
+            val plannedBatches = targetPlan.batchSizes
+            val totalBatches = plannedBatches.size
 
             val allQuestions = mutableListOf<MockTestQuestionEntity>()
-            var remainingQuestions = targetCount
             var currentStartIndex = 1
 
-            for (batchIdx in 0 until totalBatches) {
-                val currentBatchCount = if (remainingQuestions >= batchSize) batchSize else remainingQuestions
-                if (currentBatchCount <= 0) break
+            for ((batchIdx, currentBatchCount) in plannedBatches.withIndex()) {
+                if (currentBatchCount <= 0) continue
 
                 val batchTopics = if (topicList.size <= 1) {
                     val baseTopic = topicList.firstOrNull() ?: "$courseTitle ($courseTopic)"
@@ -1041,7 +1040,6 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 }
 
                 currentStartIndex += currentBatchCount
-                remainingQuestions -= currentBatchCount
             }
 
             if (allQuestions.isEmpty()) {

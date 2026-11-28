@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,9 +18,11 @@ import org.opened.app.core.ai.GeminiGenerateRequest
 import org.opened.app.core.ai.GeminiGenerationConfig
 import org.opened.app.core.ai.GeminiPart
 import org.opened.app.core.ai.MissingApiKeyException
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.platform.ApiKeyStorageHelper
 import org.opened.app.core.platform.ApiKeyStore
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +35,8 @@ class GeminiProvider @Inject constructor(
 ) : AiProviderAdapter {
 
     override val provider: AiProvider = AiProvider.GEMINI
+
+    private val liveMaxOutputTokens = ConcurrentHashMap<String, Int>()
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
@@ -46,9 +51,19 @@ class GeminiProvider @Inject constructor(
         systemInstruction: String,
         prompt: String,
         isJson: Boolean
+    ): String = generateContentWithMaxTokens(model, systemInstruction, prompt, isJson, maxOutputTokens = null)
+
+    override suspend fun generateContentWithMaxTokens(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
     ): String = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val capabilities = getCapabilities(model)
+        val effectiveMaxOutputTokens = (maxOutputTokens ?: capabilities.maxOutputTokens)
+            .coerceAtLeast(MockTestBatchPlanner.MIN_OVERRIDE_TOKENS)
 
         val request = GeminiGenerateRequest(
             contents = listOf(
@@ -58,9 +73,9 @@ class GeminiProvider @Inject constructor(
                 parts = listOf(GeminiPart(text = systemInstruction))
             ),
             generationConfig = if (isJson) {
-                GeminiGenerationConfig(responseMimeType = "application/json", temperature = 0.4f, maxOutputTokens = 8192)
+                GeminiGenerationConfig(responseMimeType = "application/json", temperature = 0.4f, maxOutputTokens = effectiveMaxOutputTokens)
             } else {
-                GeminiGenerationConfig(temperature = 0.5f, maxOutputTokens = 8192)
+                GeminiGenerationConfig(temperature = 0.5f, maxOutputTokens = effectiveMaxOutputTokens)
             }
         )
 
@@ -100,7 +115,7 @@ class GeminiProvider @Inject constructor(
             systemInstruction = GeminiContent(
                 parts = listOf(GeminiPart(text = systemInstruction))
             ),
-            generationConfig = GeminiGenerationConfig(temperature = 0.5f, maxOutputTokens = 8192)
+            generationConfig = GeminiGenerationConfig(temperature = 0.5f, maxOutputTokens = getCapabilities(model).maxOutputTokens)
         )
         return geminiApiClient.streamGenerateContent(model, request).flowOn(Dispatchers.IO)
     }
@@ -172,6 +187,10 @@ class GeminiProvider @Inject constructor(
                     if (methods.contains("generateContent")) {
                         val name = obj["name"]?.jsonPrimitive?.content?.removePrefix("models/").orEmpty()
                         if (name.isNotBlank() && !ApiKeyStorageHelper.isDeprecatedGeminiModel(name)) {
+                            val reportedOutLimit = obj["outputTokenLimit"]?.jsonPrimitive?.intOrNull
+                            if (reportedOutLimit != null && reportedOutLimit > 0) {
+                                liveMaxOutputTokens[name] = reportedOutLimit
+                            }
                             name
                         } else null
                     } else null
@@ -181,6 +200,8 @@ class GeminiProvider @Inject constructor(
     }
 
     override fun getCapabilities(model: String): ModelCapability {
+        val maxOutput = liveMaxOutputTokens[model]
+            ?: MockTestBatchPlanner.defaultMaxOutputTokensFor(AiProvider.GEMINI, model)
         return when (model) {
             "gemini-3.1-pro-preview" -> ModelCapability(
                 modelId = model,
@@ -192,7 +213,8 @@ class GeminiProvider @Inject constructor(
                 contextWindowTokens = 2_000_000,
                 inputCostPerMillion = 1.25,
                 outputCostPerMillion = 5.00,
-                tier = ModelTier.QUALITY
+                tier = ModelTier.QUALITY,
+                maxOutputTokens = maxOutput
             )
             "gemini-3.5-flash-lite", "gemini-3.1-flash-lite" -> ModelCapability(
                 modelId = model,
@@ -204,7 +226,8 @@ class GeminiProvider @Inject constructor(
                 contextWindowTokens = 1_000_000,
                 inputCostPerMillion = 0.0375,
                 outputCostPerMillion = 0.15,
-                tier = ModelTier.ECONOMY
+                tier = ModelTier.ECONOMY,
+                maxOutputTokens = maxOutput
             )
             else -> ModelCapability(
                 modelId = model,
@@ -216,7 +239,8 @@ class GeminiProvider @Inject constructor(
                 contextWindowTokens = 1_000_000,
                 inputCostPerMillion = 0.075,
                 outputCostPerMillion = 0.30,
-                tier = ModelTier.BALANCED
+                tier = ModelTier.BALANCED,
+                maxOutputTokens = maxOutput
             )
         }
     }

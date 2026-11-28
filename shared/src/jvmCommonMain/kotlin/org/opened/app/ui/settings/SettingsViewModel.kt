@@ -15,8 +15,11 @@ import kotlinx.coroutines.withContext
 import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.AiProviderModels
+import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.formatUserFriendlyAiError
+import org.opened.app.core.ai.provider.AiTaskType
+import org.opened.app.core.ai.provider.ModelSelectionMode
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.core.drive.SyncConflictResolution
 import org.opened.app.core.platform.ApiKeyStorageHelper
@@ -100,7 +103,18 @@ class SettingsViewModel @Inject constructor(
                     }
                     val presets = AiProviderModels.getModelsForProvider(provider)
 
-                    val selectionMode = org.opened.app.core.ai.provider.ModelSelectionMode.fromId(prefs.selectionMode)
+                    val selectionMode = ModelSelectionMode.fromId(prefs.selectionMode)
+                    val resolvedQuizModel = multiAiClient.capabilityRegistry.resolveModel(
+                        provider = provider,
+                        mode = selectionMode,
+                        userSelectedModel = currentModel,
+                        taskType = AiTaskType.FLASHCARDS_QUIZ
+                    )
+                    val effectiveMaxTokens = multiAiClient.resolveEffectiveMaxOutputTokens(
+                        provider = provider,
+                        model = resolvedQuizModel,
+                        userOverrideMaxOutputTokens = prefs.maxOutputTokensOverride
+                    )
 
                     _uiState.update {
                         it.copy(
@@ -127,7 +141,9 @@ class SettingsViewModel @Inject constructor(
                             syncProviderId = prefs.syncProviderId,
                             webDavServerUrl = prefs.webDavServerUrl,
                             webDavUsername = prefs.webDavUsername,
-                            linkedBackupUri = prefs.linkedBackupUri
+                            linkedBackupUri = prefs.linkedBackupUri,
+                            maxOutputTokensOverride = prefs.maxOutputTokensOverride,
+                            effectiveModelMaxOutputTokens = effectiveMaxTokens
                         )
                     }
                 }
@@ -259,10 +275,16 @@ class SettingsViewModel @Inject constructor(
                     } else {
                         it.availableModels
                     }
+                    val updatedMaxTokens = multiAiClient.resolveEffectiveMaxOutputTokens(
+                        provider = provider,
+                        model = cleanModel,
+                        userOverrideMaxOutputTokens = _uiState.value.maxOutputTokensOverride
+                    )
                     it.copy(
                         selectedModel = cleanModel,
                         availableModels = updatedModels,
                         selectionMode = org.opened.app.core.ai.provider.ModelSelectionMode.MANUAL,
+                        effectiveModelMaxOutputTokens = updatedMaxTokens,
                         statusMessage = "Active model set to '$cleanModel' (Manual mode)"
                     )
                 }
@@ -299,10 +321,16 @@ class SettingsViewModel @Inject constructor(
                     }
                     val presets = AiProviderModels.getModelsForProvider(provider)
                     val combined = (filteredLiveModels + presets).distinct().filter { it.isNotBlank() }
+                    val updatedMaxTokens = multiAiClient.resolveEffectiveMaxOutputTokens(
+                        provider = provider,
+                        model = _uiState.value.selectedModel,
+                        userOverrideMaxOutputTokens = _uiState.value.maxOutputTokensOverride
+                    )
                     _uiState.update {
                         it.copy(
                             isSyncingModels = false,
                             availableModels = combined,
+                            effectiveModelMaxOutputTokens = updatedMaxTokens,
                             statusMessage = "Synced ${filteredLiveModels.size} live models from ${provider.displayName} API!"
                         )
                     }
@@ -336,10 +364,22 @@ class SettingsViewModel @Inject constructor(
                     preferencesRepository.setSelectedModel(targetModel)
                     apiKeyStorage.saveModelForProvider(provider, targetModel)
                 }
+                val resolvedModel = multiAiClient.capabilityRegistry.resolveModel(
+                    provider = provider,
+                    mode = mode,
+                    userSelectedModel = updatedModel,
+                    taskType = AiTaskType.FLASHCARDS_QUIZ
+                )
+                val updatedMaxTokens = multiAiClient.resolveEffectiveMaxOutputTokens(
+                    provider = provider,
+                    model = resolvedModel,
+                    userOverrideMaxOutputTokens = _uiState.value.maxOutputTokensOverride
+                )
                 _uiState.update {
                     it.copy(
                         selectionMode = mode,
                         selectedModel = updatedModel,
+                        effectiveModelMaxOutputTokens = updatedMaxTokens,
                         statusMessage = "AI selection mode set to ${mode.displayName}"
                     )
                 }
@@ -444,6 +484,38 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleCustomInstructionsExpanded() {
         _uiState.update { it.copy(isCustomInstructionsExpanded = !it.isCustomInstructionsExpanded) }
+    }
+
+    fun setMaxOutputTokensOverride(rawTokens: Int) {
+        val sanitized = if (rawTokens <= 0) 0 else rawTokens.coerceIn(
+            MockTestBatchPlanner.MIN_OVERRIDE_TOKENS,
+            MockTestBatchPlanner.MAX_OVERRIDE_TOKENS
+        )
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            try {
+                preferencesRepository.setMaxOutputTokensOverride(sanitized)
+                val updatedEffective = multiAiClient.resolveEffectiveMaxOutputTokens(
+                    provider = _uiState.value.selectedProvider,
+                    model = _uiState.value.selectedModel,
+                    userOverrideMaxOutputTokens = sanitized
+                )
+                _uiState.update {
+                    it.copy(
+                        maxOutputTokensOverride = sanitized,
+                        effectiveModelMaxOutputTokens = updatedEffective,
+                        statusMessage = if (sanitized == 0) {
+                            "Max output tokens reset to Auto (model default: $updatedEffective)."
+                        } else {
+                            "Max output tokens overridden to $sanitized."
+                        }
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Failed to update token limit.") }
+            }
+        }
     }
 
     fun openGeneratePromptDialog(initialNotes: String = "") {

@@ -22,6 +22,17 @@ interface AiProviderAdapter {
     ): String
 
     /**
+     * Executes a non-streaming completion request with an optional explicit output-token cap.
+     */
+    suspend fun generateContentWithMaxTokens(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean = false,
+        maxOutputTokens: Int? = null
+    ): String = generateContent(model, systemInstruction, prompt, isJson)
+
+    /**
      * Executes a streaming SSE completion request.
      */
     fun streamGenerateContent(
