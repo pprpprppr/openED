@@ -7,9 +7,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,12 +46,21 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class GenerationProgress(
+    val done: Int = 0,
+    val total: Int = 0,
+    val attempt: Int = 1,
+    val status: String = ""
+)
+
 @Singleton
 class AiLearningEngine @Inject constructor(
     private val multiAiClient: MultiAiClient,
     private val repository: OpenEDRepository,
     private val preferencesRepository: UserPreferencesStore
 ) {
+    private val _generationProgress = MutableStateFlow(GenerationProgress())
+    val generationProgress: StateFlow<GenerationProgress> = _generationProgress.asStateFlow()
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
         ignoreUnknownKeys = true
@@ -973,6 +986,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                 delay(TOPUP_RETRY_DELAY_MS * (attempt - 1))
                             }
 
+                            val attemptStatus = if (attempt == 1) {
+                                "Generating batch ${batchIdx + 1} of $totalBatches..."
+                            } else {
+                                "Topping up batch ${batchIdx + 1} of $totalBatches (attempt $attempt)..."
+                            }
+                            _generationProgress.value = GenerationProgress(
+                                done = progressCountSnapshot,
+                                total = targetTotalCount,
+                                attempt = attempt,
+                                status = attemptStatus
+                            )
                             onProgress(batchIdx + 1, totalBatches, progressCountSnapshot)
 
                             val batchAttemptResult = generateMockTestBatchDetailed(
@@ -995,11 +1019,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                 if (isNonRetryableClientError(error)) throw error
                                 lastError = error
                                 askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
+                                _generationProgress.update { prev ->
+                                    prev.copy(
+                                        attempt = attempt,
+                                        status = "Retrying batch ${batchIdx + 1} of $totalBatches (attempt ${attempt + 1})..."
+                                    )
+                                }
                                 continue
                             }
                             val parsed = batchAttemptResult.getOrNull() ?: continue
 
-                            val newlyAdded = stateMutex.withLock {
+                            val (newlyAdded, totalSavedNow) = stateMutex.withLock {
                                 val added = mutableListOf<MockTestQuestionEntity>()
                                 for (item in parsed.questions) {
                                     if (collectedInBatch >= plannedCount || allQuestions.size >= targetTotalCount) break
@@ -1016,7 +1046,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                         collectedInBatch++
                                     }
                                 }
-                                added
+                                added to allQuestions.size
                             }
 
                             if (newlyAdded.isNotEmpty()) {
@@ -1025,6 +1055,18 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                         onBatchQuestionsAdded(newlyAdded)
                                     }
                                 }
+                                val savedStatus = if (totalSavedNow >= targetTotalCount) {
+                                    "Completed $totalSavedNow/$targetTotalCount questions"
+                                } else {
+                                    "Saved $totalSavedNow/$targetTotalCount questions"
+                                }
+                                _generationProgress.value = GenerationProgress(
+                                    done = totalSavedNow,
+                                    total = targetTotalCount,
+                                    attempt = attempt,
+                                    status = savedStatus
+                                )
+                                onProgress(batchIdx + 1, totalBatches, totalSavedNow)
                             }
 
                             if (collectedInBatch < plannedCount && parsed.wasTruncated) {
@@ -1108,6 +1150,12 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 createdAt = System.currentTimeMillis()
             )
             repository.upsertMockTestHeader(headerTest)
+            _generationProgress.value = GenerationProgress(
+                done = 0,
+                total = targetTotal,
+                attempt = 1,
+                status = "Preparing outline ($targetTotal questions)..."
+            )
 
             val allQuestions = mutableListOf<MockTestQuestionEntity>()
             val seenNormalizedStems = hashSetOf<String>()
@@ -1138,6 +1186,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                     } else {
                         repository.deleteMockTest(testId)
                     }
+                    val statusMsg = if (t is kotlinx.coroutines.CancellationException) {
+                        "Cancelled (${allQuestions.size}/$targetTotal saved)"
+                    } else {
+                        "Stopped: ${t.message ?: "Generation failed"}"
+                    }
+                    _generationProgress.value = GenerationProgress(
+                        done = allQuestions.size,
+                        total = targetTotal,
+                        attempt = _generationProgress.value.attempt,
+                        status = statusMsg
+                    )
                 }
                 throw t
             }
@@ -1164,6 +1223,12 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 status = finalStatus
             )
             repository.upsertMockTestHeader(finalizedTest)
+            _generationProgress.value = GenerationProgress(
+                done = allQuestions.size,
+                total = finalizedTest.totalQuestions,
+                attempt = _generationProgress.value.attempt,
+                status = if (isComplete) "Completed" else "Saved partial (${allQuestions.size}/${finalizedTest.totalQuestions})"
+            )
             finalizedTest
         }
         val err = result.exceptionOrNull()
@@ -1225,6 +1290,16 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 status = MockTestStatus.GENERATING
             )
             repository.upsertMockTestHeader(generatingHeader)
+            _generationProgress.value = GenerationProgress(
+                done = allQuestions.size,
+                total = targetCount,
+                attempt = 1,
+                status = if (resetExisting) {
+                    "Regenerating exam (${allQuestions.size}/$targetCount)..."
+                } else {
+                    "Resuming from ${allQuestions.size}/$targetCount saved..."
+                }
+            )
 
             val remainingCount = (targetCount - allQuestions.size).coerceAtLeast(0)
             try {
@@ -1254,6 +1329,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                     repository.upsertMockTestHeader(
                         generatingHeader.copy(status = savedStatus)
                     )
+                    val statusMsg = if (t is kotlinx.coroutines.CancellationException) {
+                        "Cancelled (${allQuestions.size}/$targetCount saved)"
+                    } else {
+                        "Stopped: ${t.message ?: "Generation failed"}"
+                    }
+                    _generationProgress.value = GenerationProgress(
+                        done = allQuestions.size,
+                        total = targetCount,
+                        attempt = _generationProgress.value.attempt,
+                        status = statusMsg
+                    )
                 }
                 throw t
             }
@@ -1275,6 +1361,12 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 totalAnswered = if (resetExisting) 0 else test.totalAnswered
             )
             repository.upsertMockTestHeader(updatedTest)
+            _generationProgress.value = GenerationProgress(
+                done = allQuestions.size,
+                total = updatedTest.totalQuestions,
+                attempt = _generationProgress.value.attempt,
+                status = if (isComplete) "Completed" else "Saved partial (${allQuestions.size}/${updatedTest.totalQuestions})"
+            )
             allQuestions
         }
         val err = result.exceptionOrNull()

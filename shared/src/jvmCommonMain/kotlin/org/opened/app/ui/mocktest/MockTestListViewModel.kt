@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.opened.app.core.ai.AiLearningEngine
+import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
@@ -50,6 +51,9 @@ class MockTestListViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(MockTestListUiState())
     val uiState: StateFlow<MockTestListUiState> = _uiState.asStateFlow()
+
+    private val _generationProgress = MutableStateFlow(GenerationProgress())
+    val generationProgress: StateFlow<GenerationProgress> = _generationProgress.asStateFlow()
 
     private var generationJob: Job? = null
 
@@ -216,9 +220,23 @@ class MockTestListViewModel @Inject constructor(
                 errorMessage = null
             )
         }
+        val initialTarget = questionCount.coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST)
+        _generationProgress.value = GenerationProgress(
+            done = 0,
+            total = initialTarget,
+            attempt = 1,
+            status = "Analyzing course topics & preparing test outline..."
+        )
 
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
+            val progressCollector = launch {
+                aiLearningEngine.generationProgress.collect { progress ->
+                    if (progress.total > 0 || progress.status.isNotBlank()) {
+                        _generationProgress.value = progress
+                    }
+                }
+            }
             try {
                 var effectivePathId = targetPathId
 
@@ -323,6 +341,8 @@ class MockTestListViewModel @Inject constructor(
                         errorMessage = e.localizedMessage ?: "Failed to generate mock test"
                     )
                 }
+            } finally {
+                progressCollector.cancel()
             }
         }
     }
@@ -342,17 +362,33 @@ class MockTestListViewModel @Inject constructor(
     }
 
     private fun launchExistingTestGeneration(testId: String, resetExisting: Boolean) {
+        val statusMsg = if (resetExisting) "Regenerating exam questions..." else "Resuming question generation..."
         _uiState.update {
             it.copy(
                 isGenerating = true,
-                generationProgressText = if (resetExisting) "Regenerating exam questions..." else "Resuming question generation...",
+                generationProgressText = statusMsg,
                 currentBatch = 0,
                 totalBatches = 0,
                 errorMessage = null
             )
         }
+        val existingTotal = _uiState.value.allMockTests.find { it.id == testId }?.totalQuestions ?: 0
+        val savedAlready = if (resetExisting) 0 else (_uiState.value.savedQuestionCounts[testId] ?: 0)
+        _generationProgress.value = GenerationProgress(
+            done = savedAlready,
+            total = existingTotal,
+            attempt = 1,
+            status = statusMsg
+        )
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
+            val progressCollector = launch {
+                aiLearningEngine.generationProgress.collect { progress ->
+                    if (progress.total > 0 || progress.status.isNotBlank()) {
+                        _generationProgress.value = progress
+                    }
+                }
+            }
             try {
                 val result = aiLearningEngine.resumeOrRegenerateExistingTest(
                     testId = testId,
@@ -400,6 +436,8 @@ class MockTestListViewModel @Inject constructor(
                         errorMessage = e.localizedMessage ?: "Failed to generate questions."
                     )
                 }
+            } finally {
+                progressCollector.cancel()
             }
         }
     }
@@ -407,6 +445,7 @@ class MockTestListViewModel @Inject constructor(
     fun cancelGeneration() {
         generationJob?.cancel()
         generationJob = null
+        _generationProgress.update { it.copy(status = "Cancelled") }
         _uiState.update {
             it.copy(
                 isGenerating = false,

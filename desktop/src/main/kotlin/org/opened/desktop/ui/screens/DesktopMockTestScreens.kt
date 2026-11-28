@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
@@ -134,6 +135,7 @@ fun DesktopMockTestListScreen(
 ) {
     val tokens = LocalDesktopTokens.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var testPendingDelete by remember { mutableStateOf<MockTestEntity?>(null) }
 
@@ -368,6 +370,7 @@ fun DesktopMockTestListScreen(
             progressText = uiState.generationProgressText,
             currentBatch = uiState.currentBatch,
             totalBatches = uiState.totalBatches,
+            generationProgress = generationProgress,
             onCancel = viewModel::cancelGeneration
         )
     }
@@ -879,6 +882,7 @@ private fun DesktopGenerationProgressDialog(
     progressText: String,
     currentBatch: Int,
     totalBatches: Int,
+    generationProgress: GenerationProgress = GenerationProgress(),
     onCancel: () -> Unit
 ) {
     val tokens = LocalDesktopTokens.current
@@ -891,13 +895,30 @@ private fun DesktopGenerationProgressDialog(
             ) {
                 CircularProgressIndicator()
                 Text("Generating Exam Questions...", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
-                Text(progressText.ifBlank { "Synthesizing questions and explanations..." }, style = MaterialTheme.typography.bodySmall, color = tokens.textMuted)
-                if (totalBatches > 0) {
+                if (generationProgress.total > 0) {
+                    val countLabel = if (generationProgress.attempt > 1) {
+                        "Generated ${generationProgress.done}/${generationProgress.total} • Attempt ${generationProgress.attempt}"
+                    } else {
+                        "Generated ${generationProgress.done}/${generationProgress.total}"
+                    }
+                    Text(countLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = tokens.accent)
+                    LinearProgressIndicator(
+                        progress = {
+                            (generationProgress.done.toFloat() / generationProgress.total.toFloat()).coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (totalBatches > 0) {
                     LinearProgressIndicator(
                         progress = { currentBatch.toFloat() / totalBatches.toFloat() },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                Text(
+                    generationProgress.status.ifBlank { progressText.ifBlank { "Synthesizing questions and explanations..." } },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted
+                )
                 OutlinedButton(onClick = onCancel, colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.danger)) {
                     Text("Cancel")
                 }
@@ -919,6 +940,7 @@ fun DesktopTakeMockTestScreen(
 ) {
     val tokens = LocalDesktopTokens.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(testId) {
@@ -980,6 +1002,7 @@ fun DesktopTakeMockTestScreen(
                     DesktopGenerationStateBox(
                         title = "Generating Exam Questions...",
                         subtitle = uiState.generationProgressText.ifBlank { "Synthesizing questions and detailed solutions..." },
+                        generationProgress = generationProgress,
                         onCancel = { viewModel.cancelGeneration(); onNavigateBack() }
                     )
                 }
@@ -1212,7 +1235,12 @@ fun DesktopTakeMockTestScreen(
 }
 
 @Composable
-private fun DesktopGenerationStateBox(title: String, subtitle: String, onCancel: () -> Unit) {
+private fun DesktopGenerationStateBox(
+    title: String,
+    subtitle: String,
+    generationProgress: GenerationProgress = GenerationProgress(),
+    onCancel: () -> Unit
+) {
     val tokens = LocalDesktopTokens.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         DesktopCard(modifier = Modifier.width(440.dp), contentPadding = 26.dp) {
@@ -1223,7 +1251,25 @@ private fun DesktopGenerationStateBox(title: String, subtitle: String, onCancel:
             ) {
                 CircularProgressIndicator()
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.textPrimary)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.textMuted)
+                if (generationProgress.total > 0) {
+                    val countLabel = if (generationProgress.attempt > 1) {
+                        "Generated ${generationProgress.done}/${generationProgress.total} • Attempt ${generationProgress.attempt}"
+                    } else {
+                        "Generated ${generationProgress.done}/${generationProgress.total}"
+                    }
+                    Text(countLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = tokens.accent)
+                    LinearProgressIndicator(
+                        progress = {
+                            (generationProgress.done.toFloat() / generationProgress.total.toFloat()).coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    generationProgress.status.ifBlank { subtitle },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted
+                )
                 OutlinedButton(onClick = onCancel) { Text("Cancel") }
             }
         }

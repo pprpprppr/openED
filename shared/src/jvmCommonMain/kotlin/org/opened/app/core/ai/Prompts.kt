@@ -1164,7 +1164,7 @@ CRITICAL PEDAGOGICAL REQUIREMENTS:
    - For "SINGLE_CHOICE": Exactly ONE option is correct. Set "type": "SINGLE_CHOICE", "correctIndex": <int 0-3>, and "correctAnswers": [<exact text of correct option>].
    - For "MULTI_SELECT": Genuinely provide 2 or MORE valid answers (e.g. 2 or 3 correct options). Clearly indicate in the question text (e.g., "Select all that apply"). Set "type": "MULTI_SELECT", "correctIndex": <int index of first correct option>, and "correctAnswers": [<exact text of first correct option>, <exact text of second correct option>, ...].
 5. For all math formulas, chemical reactions, or code snippets, use appropriate LaTeX math (${'$'}...${'$'} or $${'$'}...$${'$'}) or Markdown code blocks.
-6. In the "explanation", provide a concise, high-yield explanation (2-3 crisp sentences): clearly justify why each correct option is right with the core formula or logic, and dissect why the incorrect alternatives are false.
+6. Keep "explanation" strictly concise (maximum 2 short sentences, under 40 words total): justify why the correct option(s) hold with the core formula or rule, and briefly note why distractors fail.
 7. Clean Plain Text Options & No Watermarks: Do NOT wrap options or question text in wiki-link brackets [[...]], and do NOT include star symbols (✦, ★, *), bullet icons, or watermarks. Always output standard percentage symbols (e.g. "80%", never "80\%").
 
 RESPOND ONLY WITH A VALID JSON OBJECT MATCHING THIS EXACT SCHEMA:
@@ -1184,7 +1184,7 @@ RESPOND ONLY WITH A VALID JSON OBJECT MATCHING THIS EXACT SCHEMA:
       "correctAnswers": [
         "First option text"
       ],
-      "explanation": "Detailed step-by-step reasoning explaining why the correct choice is right and dissecting each incorrect alternative."
+      "explanation": "Correct because [core rule/formula]; B, C, and D fail due to [brief reason]."
     },
     {
       "topic": "Another Topic Name",

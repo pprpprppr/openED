@@ -49,6 +49,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.ui.components.RichMarkdownRenderer
 import java.util.Locale
@@ -102,6 +104,7 @@ fun TakeMockTestScreen(
     viewModel: TakeMockTestViewModel = openEdViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(testId) {
@@ -227,8 +230,29 @@ fun TakeMockTestScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
+                                if (generationProgress.total > 0) {
+                                    val countLabel = if (generationProgress.attempt > 1) {
+                                        "Generated ${generationProgress.done}/${generationProgress.total} (Attempt ${generationProgress.attempt})"
+                                    } else {
+                                        "Generated ${generationProgress.done}/${generationProgress.total}"
+                                    }
+                                    Text(
+                                        text = countLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = {
+                                            (generationProgress.done.toFloat() / generationProgress.total.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 Text(
-                                    text = uiState.generationProgressText.ifBlank { "Synthesizing authentic questions, latex formulas, and detailed solutions..." },
+                                    text = generationProgress.status.ifBlank {
+                                        uiState.generationProgressText.ifBlank { "Synthesizing authentic questions, latex formulas, and detailed solutions..." }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center

@@ -93,6 +93,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
@@ -113,6 +114,7 @@ fun MockTestListScreen(
     viewModel: MockTestListViewModel = openEdViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(pathId) {
@@ -435,6 +437,7 @@ fun MockTestListScreen(
                     progressText = uiState.generationProgressText,
                     currentBatch = uiState.currentBatch,
                     totalBatches = uiState.totalBatches,
+                    generationProgress = generationProgress,
                     onCancel = { viewModel.cancelGeneration() }
                 )
             }
@@ -1692,6 +1695,7 @@ private fun GenerationProgressDialog(
     progressText: String,
     currentBatch: Int,
     totalBatches: Int,
+    generationProgress: GenerationProgress = GenerationProgress(),
     onCancel: () -> Unit
 ) {
     Dialog(onDismissRequest = onCancel) {
@@ -1721,7 +1725,25 @@ private fun GenerationProgressDialog(
                     fontWeight = FontWeight.Bold
                 )
 
-                if (totalBatches > 1) {
+                if (generationProgress.total > 0) {
+                    val countLabel = if (generationProgress.attempt > 1) {
+                        "Generated ${generationProgress.done}/${generationProgress.total} (Attempt ${generationProgress.attempt})"
+                    } else {
+                        "Generated ${generationProgress.done}/${generationProgress.total}"
+                    }
+                    Text(
+                        text = countLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    LinearProgressIndicator(
+                        progress = {
+                            (generationProgress.done.toFloat() / generationProgress.total.toFloat()).coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (totalBatches > 1) {
                     val progressFloat = if (totalBatches > 0) currentBatch.toFloat() / totalBatches.toFloat() else 0f
                     LinearProgressIndicator(
                         progress = { progressFloat },
@@ -1730,7 +1752,9 @@ private fun GenerationProgressDialog(
                 }
 
                 Text(
-                    text = progressText.ifBlank { "Synthesizing authentic questions..." },
+                    text = generationProgress.status.ifBlank {
+                        progressText.ifBlank { "Synthesizing authentic questions..." }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

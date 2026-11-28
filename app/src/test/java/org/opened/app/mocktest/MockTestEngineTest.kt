@@ -21,6 +21,7 @@ import org.junit.Test
 import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.GeminiApiException
+import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.JsonRepairer
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.MockTestBatchResponse
@@ -1310,6 +1311,95 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         val stemLines = summary.lines().filter { it.startsWith("- (") || it.startsWith("- [PREVIOUSLY MISSED") }
         assertTrue("Total stems must be <= 40, was ${stemLines.size}", stemLines.size <= 40)
         assertTrue(stemLines.all { line -> line.substringAfter("): ").length <= AiLearningEngine.MAX_CONTINUITY_STEM_CHARS })
+    }
+
+    @Test
+    fun testExamMockTestBatchPrompt_enforcesConciseExplanationsWhileKeepingAssertedStrings() {
+        val prompt = Prompts.examMockTestBatchPrompt(
+            courseTitle = "Quantum Chemistry",
+            courseTopic = "Spectroscopy",
+            examCategory = ExamCategory.ENTRANCE.name,
+            targetExamName = "JEE Advanced",
+            batchTopicsSummary = "UV-Vis & IR",
+            batchNumber = 1,
+            totalBatches = 3,
+            questionCount = 10,
+            startQuestionNumber = 1,
+            customPrompt = "",
+            previouslyTestedQuestionsSummary = ""
+        )
+        assertTrue("Should instruct short explanation sentence cap", prompt.contains("maximum 2 short sentences"))
+        assertTrue("Should instruct word budget cap", prompt.contains("under 40 words total"))
+        assertTrue(prompt.contains("ENTRANCE EXAM RIGOR"))
+        assertTrue(prompt.contains("LaTeX"))
+        assertTrue(prompt.contains("BATCH 1 OF 3"))
+        assertTrue(prompt.contains("EXACTLY 10 multiple-choice"))
+        assertTrue(prompt.contains("Question 1 to 10"))
+    }
+
+    @Test
+    fun testGenerationProgressStateFlow_emitsDoneTotalAttemptAndStatusTransitions() = runBlocking {
+        fun makeQ(idx: Int): String =
+            """{"topic":"Networking","question":"Transport question $idx with unique premise","options":["A$idx","B$idx","C$idx","D$idx"],"correctIndex":0,"explanation":"Short explanation $idx."}"""
+
+        var batch1Calls = 0
+        val repo = InMemoryMockTestRepository()
+        val adapter = FakeBatchMockAdapter(AiProvider.CUSTOM) { prompt ->
+            kotlinx.coroutines.delay(30L)
+            val batchNum = Regex("""BATCH (\d+) OF (\d+)""").find(prompt)?.groupValues?.get(1)?.toInt() ?: 1
+            if (batchNum == 1) {
+                batch1Calls++
+                if (batch1Calls == 1) {
+                    // Truncated on attempt 1: 11 returned -> drop trailing 11th -> keep 10, forcing attempt 2
+                    AiCompletionResponse(
+                        text = """{"questions":[${(1..11).joinToString(",") { makeQ(it) }}]}""",
+                        finishReason = "length"
+                    )
+                } else {
+                    // Top-up returns remaining 6
+                    AiCompletionResponse(
+                        text = """{"questions":[${(11..16).joinToString(",") { makeQ(it) }}]}""",
+                        finishReason = "stop"
+                    )
+                }
+            } else {
+                // Batch 2 (4 remaining for total 20)
+                AiCompletionResponse(
+                    text = """{"questions":[${(17..20).joinToString(",") { makeQ(it) }}]}""",
+                    finishReason = "stop"
+                )
+            }
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.CUSTOM, "unknown-8k")
+        val observed = mutableListOf<GenerationProgress>()
+        val collector = launch {
+            engine.generationProgress.collect { p ->
+                observed.add(p)
+            }
+        }
+
+        val testEntity = engine.generateFullMockTest(
+            pathId = "path-prog",
+            title = "Progress Test",
+            examCategory = ExamCategory.CERTIFICATION,
+            targetExamName = "CCNA",
+            totalQuestions = 20,
+            timeLimitMinutes = 30
+        ).getOrThrow()
+
+        kotlinx.coroutines.delay(50L)
+        collector.cancel()
+
+        assertEquals(20, testEntity.totalQuestions)
+        assertTrue("Expected multiple progress emissions", observed.size >= 4)
+        assertTrue("Expected total=20 emission", observed.any { it.total == 20 })
+        assertTrue("Expected intermediate done count (10) after truncated batch", observed.any { it.done == 10 && it.total == 20 })
+        assertTrue("Expected attempt >= 2 on top-up", observed.any { it.attempt >= 2 && it.status.isNotBlank() })
+        val finalProgress = observed.last()
+        val (done, total, _, status) = finalProgress
+        assertEquals(20, done)
+        assertEquals(20, total)
+        assertEquals("Completed", status)
     }
 
     private fun createEngineWithAdapter(

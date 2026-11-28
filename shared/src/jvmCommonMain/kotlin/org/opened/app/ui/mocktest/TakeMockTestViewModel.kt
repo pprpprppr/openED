@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.opened.app.core.ai.AiLearningEngine
+import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -66,6 +67,9 @@ class TakeMockTestViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(TakeMockTestUiState())
     val uiState: StateFlow<TakeMockTestUiState> = _uiState.asStateFlow()
+
+    private val _generationProgress = MutableStateFlow(GenerationProgress())
+    val generationProgress: StateFlow<GenerationProgress> = _generationProgress.asStateFlow()
 
     private var timerJob: Job? = null
     private var questionGenJob: Job? = null
@@ -150,9 +154,23 @@ class TakeMockTestViewModel @Inject constructor(
                 errorMessage = null
             )
         }
+        val twq = _uiState.value.testWithQuestions
+        _generationProgress.value = GenerationProgress(
+            done = twq?.questions?.size ?: 0,
+            total = twq?.test?.totalQuestions ?: 0,
+            attempt = 1,
+            status = "Preparing exam questions..."
+        )
 
         questionGenJob?.cancel()
         questionGenJob = viewModelScope.launch {
+            val progressCollector = launch {
+                aiLearningEngine.generationProgress.collect { progress ->
+                    if (progress.total > 0 || progress.status.isNotBlank()) {
+                        _generationProgress.value = progress
+                    }
+                }
+            }
             try {
                 val result = aiLearningEngine.generateQuestionsForExistingTest(
                     testId = testId,
@@ -169,8 +187,8 @@ class TakeMockTestViewModel @Inject constructor(
                     onSuccess = { questions ->
                         val test = repository.getMockTestById(testId)
                         if (test != null) {
-                            val twq = MockTestWithQuestions(test, questions)
-                            applyTestLoaded(twq)
+                            val loadedTwq = MockTestWithQuestions(test, questions)
+                            applyTestLoaded(loadedTwq)
                         }
                         _uiState.update {
                             it.copy(
@@ -206,6 +224,8 @@ class TakeMockTestViewModel @Inject constructor(
                         errorMessage = e.localizedMessage ?: "Failed to generate questions. Please try again."
                     )
                 }
+            } finally {
+                progressCollector.cancel()
             }
         }
     }
@@ -213,6 +233,7 @@ class TakeMockTestViewModel @Inject constructor(
     fun cancelGeneration() {
         questionGenJob?.cancel()
         questionGenJob = null
+        _generationProgress.update { it.copy(status = "Cancelled") }
         _uiState.update {
             it.copy(
                 isGeneratingQuestions = false,
