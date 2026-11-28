@@ -11,20 +11,43 @@ import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.model.MockTestWithQuestions
 
+data class MockTestQuestionCountTuple(
+    val testId: String,
+    val questionCount: Int
+)
+
 @Dao
 interface MockTestDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMockTest(test: MockTestEntity)
+    /**
+     * Inserts a new parent test row ignoring conflicts. Never uses OnConflictStrategy.REPLACE
+     * so existing child questions are never wiped via ON DELETE CASCADE.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMockTest(test: MockTestEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertQuestions(questions: List<MockTestQuestionEntity>)
 
     @Update
     suspend fun updateMockTest(test: MockTestEntity)
 
+    @Transaction
+    suspend fun upsertMockTestHeaderSafe(test: MockTestEntity) {
+        val rowId = insertMockTest(test)
+        if (rowId == -1L) {
+            updateMockTest(test)
+        }
+    }
+
     @Update
     suspend fun updateQuestion(question: MockTestQuestionEntity)
+
+    @Query("SELECT testId, COUNT(*) AS questionCount FROM mock_test_questions GROUP BY testId")
+    fun getQuestionCountsByTestFlow(): Flow<List<MockTestQuestionCountTuple>>
+
+    @Query("DELETE FROM mock_test_questions WHERE testId = :testId")
+    suspend fun deleteQuestionsForTest(testId: String)
 
     @Query("SELECT * FROM mock_tests WHERE pathId = :pathId ORDER BY createdAt DESC")
     fun getMockTestsForPathFlow(pathId: String): Flow<List<MockTestEntity>>

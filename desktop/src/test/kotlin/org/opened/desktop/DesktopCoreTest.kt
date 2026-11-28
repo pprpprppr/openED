@@ -113,6 +113,28 @@ class DesktopCoreTest {
         assertNotNull(withQ)
         assertTrue(withQ!!.questions.first().isCorrect)
 
+        // Incremental header update & append must preserve existing questions under FK CASCADE
+        repo.upsertMockTestHeader(test.copy(status = MockTestStatus.PARTIAL))
+        repo.appendMockTestQuestions(
+            listOf(
+                MockTestQuestionEntity(
+                    id = "q-inc-2",
+                    testId = "test-1",
+                    questionIndex = 1,
+                    topic = "Operators",
+                    questionText = "Second?",
+                    optionsJson = """["A","B","C","D"]""",
+                    correctOptionIndex = 0,
+                    explanation = "Exp."
+                )
+            )
+        )
+        assertEquals(2, repo.getQuestionsForTest("test-1").size)
+        // Reset back to 1 question so subsequent export assertions stay exact
+        repo.deleteQuestionsForTest("test-1")
+        repo.appendMockTestQuestions(listOf(q))
+        repo.answerMockTestQuestion("q-1", 0, listOf("Hamiltonian", "Momentum", "Position"))
+
         val bundle = repo.exportDatabase()
         assertEquals(1, bundle.studyPaths.size)
         assertEquals(1, bundle.mockTests.size)

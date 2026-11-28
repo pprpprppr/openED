@@ -46,6 +46,17 @@ data class TakeMockTestUiState(
 
     val flaggedCount: Int
         get() = testWithQuestions?.questions?.count { it.isFlagged } ?: 0
+
+    val targetQuestionCount: Int
+        get() = testWithQuestions?.test?.totalQuestions ?: 0
+
+    val isIncompleteGeneration: Boolean
+        get() {
+            val twq = testWithQuestions ?: return false
+            return twq.test.status == MockTestStatus.GENERATING ||
+                twq.test.status == MockTestStatus.PARTIAL ||
+                (twq.test.status != MockTestStatus.COMPLETED && twq.questions.size < twq.test.totalQuestions)
+        }
 }
 
 class TakeMockTestViewModel @Inject constructor(
@@ -211,6 +222,9 @@ class TakeMockTestViewModel @Inject constructor(
 
         val test = twq.test
         val sortedQuestions = twq.questions.sortedBy { it.questionIndex }
+        val isIncomplete = test.status == MockTestStatus.GENERATING ||
+            test.status == MockTestStatus.PARTIAL ||
+            (test.status != MockTestStatus.COMPLETED && sortedQuestions.size < test.totalQuestions)
         val timeLimitSec = (test.timeLimitMinutes.coerceAtLeast(1)) * 60
         val initialRemaining = if (test.timeSpentSeconds > 0) {
             (timeLimitSec - test.timeSpentSeconds).coerceAtLeast(0)
@@ -218,7 +232,7 @@ class TakeMockTestViewModel @Inject constructor(
             timeLimitSec
         }
 
-        val shouldMarkInProgress = sortedQuestions.isNotEmpty() && test.status == MockTestStatus.NOT_STARTED
+        val shouldMarkInProgress = !isIncomplete && sortedQuestions.isNotEmpty() && test.status == MockTestStatus.NOT_STARTED
         val effectiveTest = if (shouldMarkInProgress) test.copy(status = MockTestStatus.IN_PROGRESS) else test
 
         _uiState.update { state ->
@@ -227,7 +241,7 @@ class TakeMockTestViewModel @Inject constructor(
                 testWithQuestions = twq.copy(test = effectiveTest, questions = sortedQuestions),
                 remainingSeconds = curRemaining,
                 isLoading = false,
-                errorMessage = if (sortedQuestions.isEmpty()) "This mock exam has no questions generated yet." else null
+                errorMessage = if (sortedQuestions.isEmpty() && !isIncomplete) "This mock exam has no questions generated yet." else null
             )
         }
 
@@ -237,7 +251,7 @@ class TakeMockTestViewModel @Inject constructor(
             }
         }
 
-        if (timerJob == null && effectiveTest.status != MockTestStatus.COMPLETED && sortedQuestions.isNotEmpty()) {
+        if (timerJob == null && !isIncomplete && effectiveTest.status != MockTestStatus.COMPLETED && sortedQuestions.isNotEmpty()) {
             startTimer()
         }
     }

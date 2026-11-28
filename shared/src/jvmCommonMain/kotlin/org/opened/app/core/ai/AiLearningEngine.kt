@@ -894,7 +894,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
     private suspend fun executePlannedMockTestBatches(
         testId: String,
-        targetCount: Int,
+        questionsToGenerate: Int,
+        targetTotalCount: Int,
         courseTitle: String,
         courseTopic: String,
         examCategory: ExamCategory,
@@ -904,15 +905,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         priorPathQuestions: List<MockTestQuestionEntity>,
         seenNormalizedStems: MutableSet<String>,
         allQuestions: MutableList<MockTestQuestionEntity>,
+        onBatchQuestionsAdded: suspend (List<MockTestQuestionEntity>) -> Unit = {},
         onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit
     ) {
-        val targetPlan = estimateMockTestBatchPlan(targetCount)
+        if (questionsToGenerate <= 0 || allQuestions.size >= targetTotalCount) return
+        val targetPlan = estimateMockTestBatchPlan(questionsToGenerate)
         val plannedBatches = targetPlan.batchSizes
         val totalBatches = plannedBatches.size
         var currentStartIndex = allQuestions.size + 1
 
         for ((batchIdx, plannedCount) in plannedBatches.withIndex()) {
-            if (plannedCount <= 0 || allQuestions.size >= targetCount) break
+            if (plannedCount <= 0 || allQuestions.size >= targetTotalCount) break
 
             val batchTopics = buildBatchTopicsSummary(topicList, batchIdx, totalBatches, courseTitle, courseTopic)
             var collectedInBatch = 0
@@ -921,11 +924,11 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             var lastError: Throwable? = null
 
             while (collectedInBatch < plannedCount &&
-                allQuestions.size < targetCount &&
+                allQuestions.size < targetTotalCount &&
                 attempt < MAX_BATCH_TOPUP_ATTEMPTS
             ) {
                 currentCoroutineContext().ensureActive()
-                val missingInBatch = minOf(plannedCount - collectedInBatch, targetCount - allQuestions.size)
+                val missingInBatch = minOf(plannedCount - collectedInBatch, targetTotalCount - allQuestions.size)
                 if (missingInBatch <= 0) break
 
                 val askCount = minOf(missingInBatch, askSizeCap).coerceAtLeast(1)
@@ -965,29 +968,33 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 }
                 val parsed = batchAttemptResult.getOrNull() ?: continue
 
-                var addedThisAttempt = 0
+                val newlyAdded = mutableListOf<MockTestQuestionEntity>()
                 for (item in parsed.questions) {
-                    if (collectedInBatch >= plannedCount || allQuestions.size >= targetCount) break
+                    if (collectedInBatch >= plannedCount || allQuestions.size >= targetTotalCount) break
                     val normStem = normalizeQuestionStem(item.question)
                     if (normStem.isNotBlank() && seenNormalizedStems.add(normStem)) {
-                        allQuestions.add(
-                            toMockTestQuestionEntity(
-                                testId = testId,
-                                questionIndex = allQuestions.size,
-                                courseTopic = courseTopic,
-                                item = item
-                            )
+                        val entity = toMockTestQuestionEntity(
+                            testId = testId,
+                            questionIndex = allQuestions.size,
+                            courseTopic = courseTopic,
+                            item = item
                         )
+                        allQuestions.add(entity)
+                        newlyAdded.add(entity)
                         collectedInBatch++
                         currentStartIndex++
-                        addedThisAttempt++
+                    }
+                }
+
+                if (newlyAdded.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        onBatchQuestionsAdded(newlyAdded)
                     }
                 }
 
                 if (collectedInBatch < plannedCount && parsed.wasTruncated) {
                     askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
-                } else if (collectedInBatch < plannedCount && addedThisAttempt == 0) {
-                    // Nothing new passed validation/dedup; nudge ask cap within floor 5
+                } else if (collectedInBatch < plannedCount && newlyAdded.isEmpty()) {
                     askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, minOf(askSizeCap, missingInBatch))
                 }
             }
@@ -1008,17 +1015,15 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         customPrompt: String = "",
         onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit = { _, _, _ -> }
     ): Result<MockTestEntity> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             val pathWithModules = repository.getStudyPathWithModules(pathId)
             val courseTitle = pathWithModules?.studyPath?.title ?: title
             val courseTopic = pathWithModules?.studyPath?.topic ?: targetExamName.ifBlank { title }
             val effectiveCustomPrompt = customPrompt.ifBlank { pathWithModules?.studyPath?.customPrompt.orEmpty() }
             val modulesWithChapters = pathWithModules?.modules ?: emptyList()
 
-            // Fetch prior questions for this topic/course to maintain continuity and prevent duplication
             val previousQuestions = repository.getQuestionsForPath(pathId)
 
-            // Collect all topics/chapters for syllabus distribution
             val topicList = mutableListOf<String>()
             for (moduleWithChapters in modulesWithChapters) {
                 val mod = moduleWithChapters.module
@@ -1029,48 +1034,26 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 topicList.add("Core Syllabus & Domain Topics: $courseTitle ($courseTopic)")
             }
 
-            val allQuestions = mutableListOf<MockTestQuestionEntity>()
-            val testId = UUID.randomUUID().toString()
-            val seenNormalizedStems = hashSetOf<String>()
-
-            executePlannedMockTestBatches(
-                testId = testId,
-                targetCount = totalQuestions.coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST),
-                courseTitle = courseTitle,
-                courseTopic = courseTopic,
-                examCategory = examCategory,
-                targetExamName = targetExamName,
-                topicList = topicList,
-                customPrompt = effectiveCustomPrompt,
-                priorPathQuestions = previousQuestions,
-                seenNormalizedStems = seenNormalizedStems,
-                allQuestions = allQuestions,
-                onProgress = onProgress
-            )
-
-            if (allQuestions.isEmpty()) {
-                throw IllegalStateException("Failed to generate questions for this mock test. No questions could be created.")
-            }
-
-            val finalTimeLimit = if (timeLimitMinutes > 0) {
+            val targetTotal = totalQuestions.coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST)
+            val initialTimeLimit = if (timeLimitMinutes > 0) {
                 timeLimitMinutes
             } else {
-                (allQuestions.size * examCategory.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
+                (targetTotal * examCategory.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
             }
-
             val finalTitle = title.ifBlank {
                 if (targetExamName.isNotBlank()) "$targetExamName Mock Test" else "${examCategory.displayName} Mock Test"
             }
 
-            val finalTestEntity = MockTestEntity(
+            val testId = UUID.randomUUID().toString()
+            val headerTest = MockTestEntity(
                 id = testId,
                 pathId = pathId,
                 title = finalTitle,
                 examCategory = examCategory,
                 targetExamName = targetExamName,
-                totalQuestions = allQuestions.size,
-                timeLimitMinutes = finalTimeLimit,
-                status = MockTestStatus.NOT_STARTED,
+                totalQuestions = targetTotal,
+                timeLimitMinutes = initialTimeLimit,
+                status = MockTestStatus.GENERATING,
                 score = 0,
                 totalCorrect = 0,
                 totalAnswered = 0,
@@ -1078,17 +1061,85 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 completedAt = 0L,
                 createdAt = System.currentTimeMillis()
             )
+            repository.upsertMockTestHeader(headerTest)
 
-            repository.saveMockTestWithQuestions(finalTestEntity, allQuestions)
-            finalTestEntity
+            val allQuestions = mutableListOf<MockTestQuestionEntity>()
+            val seenNormalizedStems = hashSetOf<String>()
+
+            try {
+                executePlannedMockTestBatches(
+                    testId = testId,
+                    questionsToGenerate = targetTotal,
+                    targetTotalCount = targetTotal,
+                    courseTitle = courseTitle,
+                    courseTopic = courseTopic,
+                    examCategory = examCategory,
+                    targetExamName = targetExamName,
+                    topicList = topicList,
+                    customPrompt = effectiveCustomPrompt,
+                    priorPathQuestions = previousQuestions,
+                    seenNormalizedStems = seenNormalizedStems,
+                    allQuestions = allQuestions,
+                    onBatchQuestionsAdded = { batchEntities ->
+                        repository.appendMockTestQuestions(batchEntities)
+                    },
+                    onProgress = onProgress
+                )
+            } catch (t: Throwable) {
+                withContext(NonCancellable) {
+                    if (allQuestions.isNotEmpty()) {
+                        repository.upsertMockTestHeader(headerTest.copy(status = MockTestStatus.PARTIAL))
+                    } else {
+                        repository.deleteMockTest(testId)
+                    }
+                }
+                throw t
+            }
+
+            if (allQuestions.isEmpty()) {
+                withContext(NonCancellable) {
+                    repository.deleteMockTest(testId)
+                }
+                throw IllegalStateException("Failed to generate questions for this mock test. No questions could be created.")
+            }
+
+            val isComplete = allQuestions.size >= targetTotal
+            val finalStatus = if (isComplete) MockTestStatus.NOT_STARTED else MockTestStatus.PARTIAL
+            val finalTimeLimit = if (timeLimitMinutes > 0) {
+                timeLimitMinutes
+            } else {
+                val baseCount = if (isComplete) allQuestions.size else targetTotal
+                (baseCount * examCategory.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
+            }
+
+            val finalizedTest = headerTest.copy(
+                totalQuestions = if (isComplete) allQuestions.size else targetTotal,
+                timeLimitMinutes = finalTimeLimit,
+                status = finalStatus
+            )
+            repository.upsertMockTestHeader(finalizedTest)
+            finalizedTest
         }
+        val err = result.exceptionOrNull()
+        if (err is kotlinx.coroutines.CancellationException) throw err
+        result
     }
 
     suspend fun generateQuestionsForExistingTest(
         testId: String,
         onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit = { _, _, _ -> }
+    ): Result<List<MockTestQuestionEntity>> = resumeOrRegenerateExistingTest(
+        testId = testId,
+        resetExisting = false,
+        onProgress = onProgress
+    )
+
+    suspend fun resumeOrRegenerateExistingTest(
+        testId: String,
+        resetExisting: Boolean = false,
+        onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit = { _, _, _ -> }
     ): Result<List<MockTestQuestionEntity>> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             val test = requireNotNull(repository.getMockTestById(testId)) { "Mock test not found: $testId" }
             val pathWithModules = repository.getStudyPathWithModules(test.pathId)
             val courseTitle = pathWithModules?.studyPath?.title ?: test.title
@@ -1096,7 +1147,6 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             val effectiveCustomPrompt = pathWithModules?.studyPath?.customPrompt.orEmpty()
             val modulesWithChapters = pathWithModules?.modules ?: emptyList()
 
-            // Fetch prior questions for this path excluding current test
             val previousQuestions = repository.getQuestionsForPath(test.pathId).filter { it.testId != testId }
 
             val topicList = mutableListOf<String>()
@@ -1111,39 +1161,79 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             val targetCount = (if (test.totalQuestions > 0) test.totalQuestions else 10)
                 .coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST)
-            val allQuestions = mutableListOf<MockTestQuestionEntity>()
-            val seenNormalizedStems = hashSetOf<String>()
 
-            executePlannedMockTestBatches(
-                testId = test.id,
-                targetCount = targetCount,
-                courseTitle = courseTitle,
-                courseTopic = courseTopic,
-                examCategory = test.examCategory,
-                targetExamName = test.targetExamName,
-                topicList = topicList,
-                customPrompt = effectiveCustomPrompt,
-                priorPathQuestions = previousQuestions,
-                seenNormalizedStems = seenNormalizedStems,
-                allQuestions = allQuestions,
-                onProgress = onProgress
+            if (resetExisting) {
+                repository.deleteQuestionsForTest(testId)
+            }
+
+            val existingQuestions = if (resetExisting) emptyList() else repository.getQuestionsForTest(testId)
+            val allQuestions = existingQuestions.toMutableList()
+            val seenNormalizedStems = hashSetOf<String>()
+            existingQuestions.forEach { existing ->
+                val norm = normalizeQuestionStem(existing.questionText)
+                if (norm.isNotBlank()) seenNormalizedStems.add(norm)
+            }
+
+            val generatingHeader = test.copy(
+                totalQuestions = targetCount,
+                status = MockTestStatus.GENERATING
             )
+            repository.upsertMockTestHeader(generatingHeader)
+
+            val remainingCount = (targetCount - allQuestions.size).coerceAtLeast(0)
+            try {
+                if (remainingCount > 0) {
+                    executePlannedMockTestBatches(
+                        testId = test.id,
+                        questionsToGenerate = remainingCount,
+                        targetTotalCount = targetCount,
+                        courseTitle = courseTitle,
+                        courseTopic = courseTopic,
+                        examCategory = test.examCategory,
+                        targetExamName = test.targetExamName,
+                        topicList = topicList,
+                        customPrompt = effectiveCustomPrompt,
+                        priorPathQuestions = previousQuestions,
+                        seenNormalizedStems = seenNormalizedStems,
+                        allQuestions = allQuestions,
+                        onBatchQuestionsAdded = { batchEntities ->
+                            repository.appendMockTestQuestions(batchEntities)
+                        },
+                        onProgress = onProgress
+                    )
+                }
+            } catch (t: Throwable) {
+                withContext(NonCancellable) {
+                    val savedStatus = if (allQuestions.isNotEmpty()) MockTestStatus.PARTIAL else MockTestStatus.NOT_STARTED
+                    repository.upsertMockTestHeader(
+                        generatingHeader.copy(status = savedStatus)
+                    )
+                }
+                throw t
+            }
 
             if (allQuestions.isEmpty()) {
+                withContext(NonCancellable) {
+                    repository.upsertMockTestHeader(generatingHeader.copy(status = MockTestStatus.NOT_STARTED))
+                }
                 throw IllegalStateException("Failed to generate questions. Model returned no questions.")
             }
 
-            val updatedTest = test.copy(
-                totalQuestions = allQuestions.size,
-                status = MockTestStatus.NOT_STARTED,
-                timeSpentSeconds = 0,
-                score = 0,
-                totalCorrect = 0,
-                totalAnswered = 0
+            val isComplete = allQuestions.size >= targetCount
+            val updatedTest = generatingHeader.copy(
+                totalQuestions = if (isComplete) allQuestions.size else targetCount,
+                status = if (isComplete) MockTestStatus.NOT_STARTED else MockTestStatus.PARTIAL,
+                timeSpentSeconds = if (resetExisting) 0 else test.timeSpentSeconds,
+                score = if (resetExisting) 0 else test.score,
+                totalCorrect = if (resetExisting) 0 else test.totalCorrect,
+                totalAnswered = if (resetExisting) 0 else test.totalAnswered
             )
-            repository.saveMockTestWithQuestions(updatedTest, allQuestions)
+            repository.upsertMockTestHeader(updatedTest)
             allQuestions
         }
+        val err = result.exceptionOrNull()
+        if (err is kotlinx.coroutines.CancellationException) throw err
+        result
     }
 
     companion object {

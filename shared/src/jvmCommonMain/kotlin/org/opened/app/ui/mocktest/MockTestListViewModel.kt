@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.opened.app.core.ai.AiLearningEngine
@@ -38,6 +39,7 @@ data class MockTestListUiState(
     val generatedCustomPrompt: String? = null,
     val promptGenerationError: String? = null,
     val maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
+    val savedQuestionCounts: Map<String, Int> = emptyMap(),
     val errorMessage: String? = null
 )
 
@@ -51,30 +53,36 @@ class MockTestListViewModel @Inject constructor(
 
     private var generationJob: Job? = null
 
+    private var loadTestsJob: Job? = null
+
     fun loadMockTests(pathId: String = "") {
         _uiState.update { it.copy(pathId = pathId, isLoading = true) }
         refreshMaxOutputTokensBudget()
-        viewModelScope.launch {
-            repository.getAllStudyPathsFlow().collectLatest { allCourses ->
+        loadTestsJob?.cancel()
+        loadTestsJob = viewModelScope.launch {
+            val testsFlow = if (pathId.isNotBlank()) {
+                repository.getMockTestsForPathFlow(pathId)
+            } else {
+                repository.getAllMockTestsFlow()
+            }
+            combine(
+                repository.getAllStudyPathsFlow(),
+                testsFlow,
+                repository.getMockTestQuestionCountsFlow()
+            ) { allCourses, tests, counts ->
+                Triple(allCourses, tests, counts)
+            }.collectLatest { (allCourses, tests, counts) ->
                 val specificCourse = if (pathId.isNotBlank()) allCourses.find { it.studyPath.id == pathId } else null
-
-                val testsFlow = if (pathId.isNotBlank()) {
-                    repository.getMockTestsForPathFlow(pathId)
-                } else {
-                    repository.getAllMockTestsFlow()
-                }
-
-                testsFlow.collectLatest { tests ->
-                    _uiState.update { state ->
-                        val filtered = applyFilters(tests, state.selectedCategory, state.selectedCourseFilter)
-                        state.copy(
-                            course = specificCourse,
-                            availableCourses = allCourses,
-                            allMockTests = tests,
-                            mockTests = filtered,
-                            isLoading = false
-                        )
-                    }
+                _uiState.update { state ->
+                    val filtered = applyFilters(tests, state.selectedCategory, state.selectedCourseFilter)
+                    state.copy(
+                        course = specificCourse,
+                        availableCourses = allCourses,
+                        allMockTests = tests,
+                        mockTests = filtered,
+                        savedQuestionCounts = counts,
+                        isLoading = false
+                    )
                 }
             }
         }
@@ -318,21 +326,34 @@ class MockTestListViewModel @Inject constructor(
     }
 
     fun regenerateMockTestQuestions(testId: String) {
+        launchExistingTestGeneration(testId = testId, resetExisting = true)
+    }
+
+    fun resumeMockTest(testId: String) {
+        launchExistingTestGeneration(testId = testId, resetExisting = false)
+    }
+
+    private fun launchExistingTestGeneration(testId: String, resetExisting: Boolean) {
         _uiState.update {
             it.copy(
                 isGenerating = true,
-                generationProgressText = "Preparing exam questions...",
+                generationProgressText = if (resetExisting) "Regenerating exam questions..." else "Resuming question generation...",
+                currentBatch = 0,
+                totalBatches = 0,
                 errorMessage = null
             )
         }
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
             try {
-                val result = aiLearningEngine.generateQuestionsForExistingTest(
+                val result = aiLearningEngine.resumeOrRegenerateExistingTest(
                     testId = testId,
+                    resetExisting = resetExisting,
                     onProgress = { currentBatch, totalBatches, questionsGenerated ->
                         _uiState.update {
                             it.copy(
+                                currentBatch = currentBatch,
+                                totalBatches = totalBatches,
                                 generationProgressText = "Generating Part $currentBatch of $totalBatches ($questionsGenerated questions ready)..."
                             )
                         }
@@ -358,6 +379,11 @@ class MockTestListViewModel @Inject constructor(
                         }
                     }
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _uiState.update {
+                    it.copy(isGenerating = false, generationProgressText = "")
+                }
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(

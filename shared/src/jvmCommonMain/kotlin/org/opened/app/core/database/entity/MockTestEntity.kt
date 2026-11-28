@@ -18,6 +18,8 @@ enum class ExamCategory(val displayName: String, val defaultTimePerQuestionMinut
 @Serializable
 enum class MockTestStatus {
     NOT_STARTED,
+    GENERATING,
+    PARTIAL,
     IN_PROGRESS,
     COMPLETED
 }

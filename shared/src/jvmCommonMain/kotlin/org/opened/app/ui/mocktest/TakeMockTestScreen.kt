@@ -158,7 +158,7 @@ fun TakeMockTestScreen(
                     }
                 },
                 actions = {
-                    if (uiState.currentQuestion != null) {
+                    if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
                         // Timer Chip
                         ExamTimerChip(remainingSeconds = uiState.remainingSeconds)
 
@@ -179,7 +179,7 @@ fun TakeMockTestScreen(
             )
         },
         bottomBar = {
-            if (uiState.currentQuestion != null) {
+            if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
                 ExamBottomNavigation(
                     currentIndex = uiState.currentQuestionIndex,
                     totalQuestions = uiState.totalQuestions,
@@ -271,7 +271,10 @@ fun TakeMockTestScreen(
                     }
                 }
 
-                uiState.errorMessage != null || (uiState.testWithQuestions != null && uiState.totalQuestions == 0) -> {
+                uiState.errorMessage != null || uiState.isIncompleteGeneration || (uiState.testWithQuestions != null && uiState.totalQuestions == 0) -> {
+                    val savedCount = uiState.totalQuestions
+                    val targetCount = uiState.targetQuestionCount.coerceAtLeast(savedCount)
+                    val isPartial = uiState.isIncompleteGeneration && savedCount > 0
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -292,12 +295,16 @@ fun TakeMockTestScreen(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "Mock Exam Setup",
+                                    text = if (isPartial) "Incomplete Mock Exam ($savedCount/$targetCount saved)" else "Mock Exam Setup",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = uiState.errorMessage ?: "This mock exam has no questions generated yet. Tap below to generate them with AI and begin your exam.",
+                                    text = uiState.errorMessage ?: if (isPartial) {
+                                        "$savedCount of $targetCount questions are saved on device. Resume generation for the remaining ${targetCount - savedCount} questions before starting the exam."
+                                    } else {
+                                        "This mock exam has no questions generated yet. Tap below to generate them with AI and begin your exam."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -313,7 +320,10 @@ fun TakeMockTestScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Generate Questions Now", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isPartial) "Resume Generation (${targetCount - savedCount} left)" else "Generate Questions Now",
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = onNavigateBack,

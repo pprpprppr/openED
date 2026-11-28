@@ -107,6 +107,10 @@ interface OpenEDRepository {
     suspend fun getQuestionsForPath(pathId: String): List<MockTestQuestionEntity>
     suspend fun getMockTestWithQuestions(id: String): MockTestWithQuestions?
     fun getMockTestWithQuestionsFlow(id: String): Flow<MockTestWithQuestions?>
+    fun getMockTestQuestionCountsFlow(): Flow<Map<String, Int>>
+    suspend fun upsertMockTestHeader(test: MockTestEntity)
+    suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>)
+    suspend fun deleteQuestionsForTest(testId: String)
     suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>)
     suspend fun updateMockTest(test: MockTestEntity)
     suspend fun answerMockTestQuestion(

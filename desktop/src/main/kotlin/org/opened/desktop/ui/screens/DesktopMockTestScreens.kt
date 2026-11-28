@@ -316,11 +316,14 @@ fun DesktopMockTestListScreen(
                                 ) {
                                     rowItems.forEach { test ->
                                         val course = uiState.availableCourses.find { it.studyPath.id == test.pathId }
+                                        val savedCount = uiState.savedQuestionCounts[test.id] ?: test.totalQuestions
                                         DesktopMockTestCard(
                                             test = test,
+                                            savedCount = savedCount,
                                             courseName = course?.studyPath?.topic,
                                             onTakeTest = { onTakeTest(test.id) },
                                             onViewResult = { onViewResult(test.id) },
+                                            onResumeGeneration = { viewModel.resumeMockTest(test.id) },
                                             onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
                                             onDelete = { testPendingDelete = test },
                                             modifier = Modifier.weight(1f)
@@ -456,9 +459,11 @@ private fun DesktopTopicHeader(
 @Composable
 private fun DesktopMockTestCard(
     test: MockTestEntity,
+    savedCount: Int = test.totalQuestions,
     courseName: String?,
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
+    onResumeGeneration: () -> Unit = {},
     onRegenerate: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -468,11 +473,14 @@ private fun DesktopMockTestCard(
     val statusColor = when (test.status) {
         MockTestStatus.COMPLETED -> tokens.success
         MockTestStatus.IN_PROGRESS -> tokens.warning
+        MockTestStatus.GENERATING, MockTestStatus.PARTIAL -> tokens.secondaryAccent
         MockTestStatus.NOT_STARTED -> tokens.accent
     }
     val statusLabel = when (test.status) {
         MockTestStatus.COMPLETED -> "Completed • ${test.score}%"
         MockTestStatus.IN_PROGRESS -> "In Progress (${test.totalAnswered}/${test.totalQuestions})"
+        MockTestStatus.GENERATING -> "Generating ($savedCount/${test.totalQuestions})"
+        MockTestStatus.PARTIAL -> "Partial ($savedCount/${test.totalQuestions} saved)"
         MockTestStatus.NOT_STARTED -> "Ready to Start"
     }
 
@@ -535,6 +543,16 @@ private fun DesktopMockTestCard(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Text("View Score & Solutions", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            } else if (test.status == MockTestStatus.GENERATING || test.status == MockTestStatus.PARTIAL) {
+                Button(
+                    onClick = onResumeGeneration,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Resume Generation", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
@@ -925,7 +943,7 @@ fun DesktopTakeMockTestScreen(
                 } else "Exam Runner",
                 onBack = handleBack,
                 actions = {
-                    if (uiState.currentQuestion != null) {
+                    if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
                         val timerColor = if (uiState.remainingSeconds < 120) tokens.danger else tokens.accent
                         DesktopPillBadge(
                             text = "⏱ ${formatRemainingClock(uiState.remainingSeconds)}",
@@ -959,15 +977,22 @@ fun DesktopTakeMockTestScreen(
                     }
                 }
 
-                question == null -> {
+                question == null || uiState.isIncompleteGeneration -> {
+                    val savedCount = uiState.totalQuestions
+                    val targetCount = uiState.targetQuestionCount.coerceAtLeast(savedCount)
+                    val isPartial = uiState.isIncompleteGeneration && savedCount > 0
                     DesktopEmptyState(
                         icon = Icons.Default.AutoAwesome,
-                        title = "Questions Not Generated Yet",
-                        description = uiState.errorMessage ?: "Generate the question bank for this mock exam now.",
+                        title = if (isPartial) "Incomplete Mock Exam ($savedCount/$targetCount saved)" else "Questions Not Generated Yet",
+                        description = uiState.errorMessage ?: if (isPartial) {
+                            "$savedCount of $targetCount questions are saved on device. Generate the remaining ${targetCount - savedCount} questions before starting the exam."
+                        } else {
+                            "Generate the question bank for this mock exam now."
+                        },
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Button(onClick = { viewModel.generateMissingQuestions() }, shape = RoundedCornerShape(10.dp)) {
-                            Text("Generate Exam Questions")
+                            Text(if (isPartial) "Resume Generation (${targetCount - savedCount} left)" else "Generate Exam Questions")
                         }
                     }
                 }

@@ -1,11 +1,15 @@
 package org.opened.app.mocktest
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -58,6 +62,8 @@ import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
 import org.opened.app.ui.mocktest.MockTestResultUiState
 import org.opened.app.ui.mocktest.ResultFilter
+import org.opened.app.ui.mocktest.TakeMockTestViewModel
+import org.opened.app.core.database.Converters
 
 class MockTestEngineTest {
 
@@ -927,7 +933,173 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
 
         // Planned batch = [10]; Attempt 1 asks 10 (keeps 1, halves 10->5); Attempt 2 asks min(9,5)=5 (keeps 1, halves->floor 5); Attempt 3 asks min(8,5)=5 (keeps 1); stops!
         assertEquals(listOf(10, 5, 5), askedCapTest)
-        assertEquals(3, resB.totalQuestions)
+        assertEquals(MockTestStatus.PARTIAL, resB.status)
+        assertEquals(10, resB.totalQuestions)
+        assertEquals(3, repoB.getQuestionsForTest(resB.id).size)
+    }
+
+    @Test
+    fun testMockTestStatusConverters_roundTripGeneratingAndPartial() {
+        val converters = Converters()
+        assertEquals("GENERATING", converters.fromMockTestStatus(MockTestStatus.GENERATING))
+        assertEquals(MockTestStatus.GENERATING, converters.toMockTestStatus("GENERATING"))
+        assertEquals("PARTIAL", converters.fromMockTestStatus(MockTestStatus.PARTIAL))
+        assertEquals(MockTestStatus.PARTIAL, converters.toMockTestStatus("PARTIAL"))
+    }
+
+    @Test
+    fun testIncrementalPersistence_savesEachBatchAndMarksPartialOnLaterFailure() = runBlocking {
+        fun makeQ(idx: Int): String =
+            """{"topic":"Distributed","question":"Consensus question number $idx","options":["A$idx","B$idx","C$idx","D$idx"],"correctIndex":0,"explanation":"Exp $idx."}"""
+
+        // 8192 cap => maxBatch = 16; 24 questions => batches [16, 8].
+        // Batch 1 returns 16 valid; Batch 2 fails with 401 unauthorized (non-retryable).
+        var callCount = 0
+        val repo = InMemoryMockTestRepository()
+        val adapter = FakeBatchMockAdapter(AiProvider.OPENAI) { _ ->
+            callCount++
+            if (callCount == 1) {
+                AiCompletionResponse(
+                    text = """{"questions":[${(1..16).joinToString(",") { makeQ(it) }}]}""",
+                    finishReason = "stop"
+                )
+            } else {
+                throw java.io.IOException("OpenAI API error (401): unauthorized")
+            }
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.OPENAI, "unknown-8k")
+
+        val genResult = engine.generateFullMockTest(
+            pathId = "path-inc",
+            title = "Incremental Exam",
+            examCategory = ExamCategory.CERTIFICATION,
+            targetExamName = "CKA",
+            totalQuestions = 24,
+            timeLimitMinutes = 40
+        )
+
+        assertTrue("Generation should fail on 401 batch 2", genResult.isFailure)
+        val savedTest = repo.tests.values.single()
+        assertEquals(MockTestStatus.PARTIAL, savedTest.status)
+        assertEquals(24, savedTest.totalQuestions)
+        assertEquals(16, repo.getQuestionsForTest(savedTest.id).size)
+    }
+
+    @Test
+    fun testResumePartialTest_countsSavedQuestionsDedupsAndGeneratesOnlyRemainder() = runBlocking {
+        fun makeQ(idx: Int, stemOverride: String? = null): String {
+            val stem = stemOverride ?: "Resumed cloud question $idx"
+            return """{"topic":"Cloud","question":"$stem","options":["A$idx","B$idx","C$idx","D$idx"],"correctIndex":0,"explanation":"Exp $idx."}"""
+        }
+
+        val repo = InMemoryMockTestRepository()
+        val testId = "partial-test-1"
+        val partialTest = MockTestEntity(
+            id = testId,
+            pathId = "path-res",
+            title = "Partial Exam",
+            examCategory = ExamCategory.CERTIFICATION,
+            targetExamName = "AWS",
+            totalQuestions = 16,
+            timeLimitMinutes = 30,
+            status = MockTestStatus.PARTIAL
+        )
+        val savedQuestions = (1..10).map { i ->
+            MockTestQuestionEntity(
+                id = "saved-$i",
+                testId = testId,
+                questionIndex = i - 1,
+                topic = "Cloud",
+                questionText = "Saved cloud question $i?",
+                optionsJson = """["A","B","C","D"]""",
+                correctOptionIndex = 0,
+                explanation = "Saved explanation $i."
+            )
+        }
+        repo.upsertMockTestHeader(partialTest)
+        repo.appendMockTestQuestions(savedQuestions)
+
+        val askedCounts = mutableListOf<Int>()
+        var responseCall = 0
+        val adapter = FakeBatchMockAdapter(AiProvider.OPENAI) { prompt ->
+            val match = Regex("""EXACTLY (\d+) multiple-choice""").find(prompt)
+            askedCounts.add(match?.groupValues?.get(1)?.toInt() ?: -1)
+            responseCall++
+            if (responseCall == 1) {
+                // Attempt 1 asks for remainder 6 -> includes 1 duplicate of saved Q1 + 5 new (11..15)
+                val items = listOf(makeQ(1, "  saved cloud question 1 ")) + (11..15).map { makeQ(it) }
+                AiCompletionResponse(text = """{"questions":[${items.joinToString(",")}]}""", finishReason = "stop")
+            } else {
+                // Top-up asks for 1 missing -> 16
+                AiCompletionResponse(text = """{"questions":[${makeQ(16)}]}""", finishReason = "stop")
+            }
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.OPENAI, "unknown-8k")
+
+        val resumedList = engine.resumeOrRegenerateExistingTest(testId, resetExisting = false).getOrThrow()
+
+        assertEquals(listOf(6, 1), askedCounts)
+        assertEquals(16, resumedList.size)
+        assertEquals(16, repo.getQuestionsForTest(testId).size)
+        val updatedHeader = repo.getMockTestById(testId)!!
+        assertEquals(MockTestStatus.NOT_STARTED, updatedHeader.status)
+        assertEquals(16, updatedHeader.totalQuestions)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testTakeMockTestViewModel_blocksPartialOrGeneratingTestFromStarting() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repo = InMemoryMockTestRepository()
+            val testId = "partial-vm-1"
+            val partialTest = MockTestEntity(
+                id = testId,
+                pathId = "path-vm",
+                title = "Blocked Partial Exam",
+                examCategory = ExamCategory.GENERAL,
+                targetExamName = "Exam",
+                totalQuestions = 10,
+                timeLimitMinutes = 20,
+                status = MockTestStatus.PARTIAL
+            )
+            val partialQuestions = (1..4).map { i ->
+                MockTestQuestionEntity(
+                    id = "pv-$i",
+                    testId = testId,
+                    questionIndex = i - 1,
+                    topic = "Topic",
+                    questionText = "Question $i?",
+                    optionsJson = """["A","B","C","D"]""",
+                    correctOptionIndex = 0,
+                    explanation = "Exp $i."
+                )
+            }
+            repo.upsertMockTestHeader(partialTest)
+            repo.appendMockTestQuestions(partialQuestions)
+
+            val engine = createEngineWithAdapter(
+                adapter = FakeBatchMockAdapter(AiProvider.OPENAI) { AiCompletionResponse("""{"questions":[]}""") },
+                repo = repo,
+                provider = AiProvider.OPENAI,
+                model = "unknown-8k"
+            )
+            val vm = TakeMockTestViewModel(repo, engine)
+            vm.loadTest(testId)
+
+            var tries = 0
+            while (vm.uiState.value.isLoading && tries < 30) {
+                kotlinx.coroutines.delay(25)
+                tries++
+            }
+
+            val state = vm.uiState.value
+            assertTrue("Partial test must report isIncompleteGeneration", state.isIncompleteGeneration)
+            assertFalse("Partial test must NOT start exam timer", state.isTimerRunning)
+            assertEquals(MockTestStatus.PARTIAL, repo.getMockTestById(testId)?.status)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
@@ -1136,10 +1308,18 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             tests[id]?.let { MockTestWithQuestions(it, getQuestionsForTest(id)) }
         override fun getMockTestWithQuestionsFlow(id: String): Flow<MockTestWithQuestions?> =
             flowOf(tests[id]?.let { MockTestWithQuestions(it, questions.values.filter { q -> q.testId == id }) })
+        override fun getMockTestQuestionCountsFlow(): Flow<Map<String, Int>> =
+            flowOf(questions.values.groupingBy { it.testId }.eachCount())
+        override suspend fun upsertMockTestHeader(test: MockTestEntity) { tests[test.id] = test }
+        override suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>) {
+            for (q in questions) this.questions.putIfAbsent(q.id, q)
+        }
+        override suspend fun deleteQuestionsForTest(testId: String) {
+            this.questions.entries.removeIf { it.value.testId == testId }
+        }
         override suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>) {
             tests[test.id] = test
-            this.questions.entries.removeIf { it.value.testId == test.id }
-            for (q in questions) this.questions[q.id] = q
+            for (q in questions) this.questions.putIfAbsent(q.id, q)
         }
         override suspend fun updateMockTest(test: MockTestEntity) { tests[test.id] = test }
         override suspend fun answerMockTestQuestion(questionId: String, selectedOptionIndex: Int, userSelectedAnswers: List<String>) {}

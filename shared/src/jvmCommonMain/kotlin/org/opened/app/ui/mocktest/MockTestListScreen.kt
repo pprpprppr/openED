@@ -376,11 +376,14 @@ fun MockTestListScreen(
                         if (isExpanded) {
                             items(group.tests, key = { it.id }) { test ->
                                 val matchedCourse = uiState.availableCourses.find { it.studyPath.id == test.pathId }
+                                val savedCount = uiState.savedQuestionCounts[test.id] ?: test.totalQuestions
                                 MockTestCard(
                                     test = test,
+                                    savedCount = savedCount,
                                     courseName = matchedCourse?.studyPath?.topic,
                                     onTakeTest = { onTakeTest(test.id) },
                                     onViewResult = { onViewResult(test.id) },
+                                    onResumeGeneration = { viewModel.resumeMockTest(test.id) },
                                     onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
                                     onDelete = { viewModel.deleteMockTest(test.id) }
                                 )
@@ -766,9 +769,11 @@ private fun TopicSectionHeaderCard(
 @Composable
 private fun MockTestCard(
     test: MockTestEntity,
+    savedCount: Int = test.totalQuestions,
     courseName: String? = null,
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
+    onResumeGeneration: () -> Unit = {},
     onRegenerate: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1069,6 +1074,51 @@ private fun MockTestCard(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Resume Exam",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    MockTestStatus.GENERATING, MockTestStatus.PARTIAL -> {
+                        val isCurrentlyGenerating = test.status == MockTestStatus.GENERATING
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Text(
+                                    text = if (isCurrentlyGenerating) {
+                                        "Generating ($savedCount/${test.totalQuestions})"
+                                    } else {
+                                        "Partial ($savedCount/${test.totalQuestions} saved)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Button(
+                                onClick = onResumeGeneration,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Resume Generation",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

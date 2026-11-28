@@ -1515,6 +1515,49 @@ class DesktopOpenEDRepository(
         withConnection { queryMockTestWithQuestions(it, id) }
     }
 
+    override fun getMockTestQuestionCountsFlow(): Flow<Map<String, Int>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT testId, COUNT(*) AS cnt FROM mock_test_questions GROUP BY testId").use { ps ->
+                ps.executeQuery().use { rs ->
+                    buildMap {
+                        while (rs.next()) {
+                            put(rs.getString("testId"), rs.getInt("cnt"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun upsertMockTestHeader(test: MockTestEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { upsertMockTest(it, test) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>) {
+        if (questions.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                upsertMockTestQuestions(conn, questions)
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun deleteQuestionsForTest(testId: String) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement("DELETE FROM mock_test_questions WHERE testId = ?").use { ps ->
+                    ps.setString(1, testId)
+                    ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
     override suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>) {
         withContext(Dispatchers.IO) {
             withConnection(transactional = true) { conn ->

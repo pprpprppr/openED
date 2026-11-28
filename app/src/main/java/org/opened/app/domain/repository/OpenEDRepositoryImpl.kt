@@ -3,6 +3,7 @@ package org.opened.app.domain.repository
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.opened.app.core.database.OpenEDDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
@@ -487,7 +488,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                     if (bundle.documentChunks.isNotEmpty()) documentDao.insertChunks(bundle.documentChunks)
                     if (bundle.tombstones.isNotEmpty()) syncTombstoneDao.insertTombstones(bundle.tombstones)
                     if (bundle.mockTests.isNotEmpty()) {
-                        bundle.mockTests.forEach { mockTestDao.insertMockTest(it) }
+                        bundle.mockTests.forEach { mockTestDao.upsertMockTestHeaderSafe(it) }
                     }
                     if (bundle.mockTestQuestions.isNotEmpty()) {
                         mockTestDao.insertQuestions(bundle.mockTestQuestions)
@@ -580,7 +581,7 @@ class OpenEDRepositoryImpl @Inject constructor(
 
                     // 8. Merge mock tests & questions
                     if (bundle.mockTests.isNotEmpty()) {
-                        bundle.mockTests.forEach { mockTestDao.insertMockTest(it) }
+                        bundle.mockTests.forEach { mockTestDao.upsertMockTestHeaderSafe(it) }
                     }
                     if (bundle.mockTestQuestions.isNotEmpty()) {
                         mockTestDao.insertQuestions(bundle.mockTestQuestions)
@@ -770,10 +771,35 @@ class OpenEDRepositoryImpl @Inject constructor(
         return mockTestDao.getMockTestWithQuestionsFlow(id)
     }
 
+    override fun getMockTestQuestionCountsFlow(): Flow<Map<String, Int>> {
+        return mockTestDao.getQuestionCountsByTestFlow().map { tuples ->
+            tuples.associate { it.testId to it.questionCount }
+        }
+    }
+
+    override suspend fun upsertMockTestHeader(test: MockTestEntity) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.upsertMockTestHeaderSafe(test)
+        }
+    }
+
+    override suspend fun appendMockTestQuestions(questions: List<MockTestQuestionEntity>) {
+        if (questions.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            mockTestDao.insertQuestions(questions)
+        }
+    }
+
+    override suspend fun deleteQuestionsForTest(testId: String) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.deleteQuestionsForTest(testId)
+        }
+    }
+
     override suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                mockTestDao.insertMockTest(test)
+                mockTestDao.upsertMockTestHeaderSafe(test)
                 if (questions.isNotEmpty()) {
                     mockTestDao.insertQuestions(questions)
                 }
