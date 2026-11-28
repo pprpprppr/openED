@@ -2,6 +2,9 @@ package org.opened.app.core.ai
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -15,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import org.opened.app.core.ai.provider.AiCompletionResponse
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
@@ -710,6 +714,12 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
     // Exam Prep & Mock Test Generator
     // -------------------------------------------------------------------------
 
+    data class ParsedMockTestBatch(
+        val questions: List<MockTestQuestionItem>,
+        val discardedTrailingOrInvalidCount: Int,
+        val wasTruncated: Boolean
+    )
+
     suspend fun generateMockTestBatch(
         courseTitle: String,
         courseTopic: String,
@@ -722,7 +732,38 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
         startQuestionNumber: Int,
         customPrompt: String = "",
         previouslyTestedQuestionsSummary: String = ""
-    ): Result<List<MockTestQuestionItem>> = withContext(Dispatchers.IO) {
+    ): Result<List<MockTestQuestionItem>> = generateMockTestBatchDetailed(
+        courseTitle = courseTitle,
+        courseTopic = courseTopic,
+        examCategory = examCategory,
+        targetExamName = targetExamName,
+        batchTopicsSummary = batchTopicsSummary,
+        batchNumber = batchNumber,
+        totalBatches = totalBatches,
+        questionCount = questionCount,
+        startQuestionNumber = startQuestionNumber,
+        customPrompt = customPrompt,
+        previouslyTestedQuestionsSummary = previouslyTestedQuestionsSummary
+    ).map { batch ->
+        if (batch.questions.isEmpty()) {
+            throw IllegalStateException("The AI response did not contain any valid multiple-choice questions.")
+        }
+        batch.questions
+    }
+
+    suspend fun generateMockTestBatchDetailed(
+        courseTitle: String,
+        courseTopic: String,
+        examCategory: ExamCategory,
+        targetExamName: String,
+        batchTopicsSummary: String,
+        batchNumber: Int,
+        totalBatches: Int,
+        questionCount: Int,
+        startQuestionNumber: Int,
+        customPrompt: String = "",
+        previouslyTestedQuestionsSummary: String = ""
+    ): Result<ParsedMockTestBatch> = withContext(Dispatchers.IO) {
         runCatching {
             val prefs = preferencesRepository.userPreferencesFlow.first()
             val prompt = Prompts.examMockTestBatchPrompt(
@@ -738,14 +779,16 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
                 customPrompt = customPrompt,
                 previouslyTestedQuestionsSummary = previouslyTestedQuestionsSummary
             )
-            val raw = multiAiClient.generateContent(
+            val completion: AiCompletionResponse = multiAiClient.generateContentDetailed(
                 systemInstruction = prefs.customSystemInstructions,
                 prompt = prompt,
                 isJson = true,
                 taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
             )
-            val cleaned = cleanJsonOutput(raw)
-            parseMockTestBatchFlexible(cleaned)
+            parseMockTestBatchDetailed(
+                rawOutput = completion.text,
+                wasTruncated = completion.wasTruncated
+            )
         }
     }
 
@@ -809,6 +852,164 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         )
     }
 
+    private fun isNonRetryableClientError(error: Throwable): Boolean {
+        if (error is MissingApiKeyException) return true
+        if (error is GeminiApiException && error.statusCode in listOf(400, 401, 403)) return true
+        val msg = error.message.orEmpty()
+        return msg.contains("(400)") || msg.contains("(401)") || msg.contains("(403)")
+    }
+
+    private fun buildBatchTopicsSummary(
+        topicList: List<String>,
+        batchIdx: Int,
+        totalBatches: Int,
+        courseTitle: String,
+        courseTopic: String
+    ): String {
+        return if (topicList.size <= 1) {
+            val baseTopic = topicList.firstOrNull() ?: "$courseTitle ($courseTopic)"
+            "- $baseTopic (Comprehensive High-Yield Focus - Part ${batchIdx + 1} of $totalBatches)"
+        } else {
+            val startTopicIdx = (batchIdx * topicList.size) / totalBatches
+            val endTopicIdx = (((batchIdx + 1) * topicList.size) / totalBatches)
+                .coerceAtLeast(startTopicIdx + 1)
+                .coerceAtMost(topicList.size)
+            topicList.subList(startTopicIdx, endTopicIdx).joinToString("\n- ", prefix = "- ")
+        }
+    }
+
+    private fun toMockTestQuestionEntity(
+        testId: String,
+        questionIndex: Int,
+        courseTopic: String,
+        item: MockTestQuestionItem
+    ): MockTestQuestionEntity {
+        val isMulti = item.type.equals("MULTI_SELECT", ignoreCase = true) || item.correctAnswers.size > 1
+        val qType = if (isMulti) QuestionType.MULTI_SELECT else QuestionType.SINGLE_CHOICE
+        val primaryCorrectIndex = item.correctIndex.coerceIn(0, item.options.size - 1)
+        val finalCorrectAnswers = if (item.correctAnswers.isNotEmpty()) {
+            item.correctAnswers
+        } else {
+            listOf(item.options[primaryCorrectIndex])
+        }
+        return MockTestQuestionEntity(
+            id = UUID.randomUUID().toString(),
+            testId = testId,
+            questionIndex = questionIndex,
+            topic = item.topic.ifBlank { "General $courseTopic" },
+            questionText = item.question,
+            optionsJson = MockTestQuestionEntity.createOptionsJson(item.options),
+            correctOptionIndex = primaryCorrectIndex,
+            explanation = item.explanation,
+            userSelectedOption = -1,
+            isFlagged = false,
+            questionType = qType,
+            correctAnswers = finalCorrectAnswers,
+            userSelectedAnswers = emptyList()
+        )
+    }
+
+    private suspend fun executePlannedMockTestBatches(
+        testId: String,
+        targetCount: Int,
+        courseTitle: String,
+        courseTopic: String,
+        examCategory: ExamCategory,
+        targetExamName: String,
+        topicList: List<String>,
+        customPrompt: String,
+        continuitySummary: String,
+        seenNormalizedStems: MutableSet<String>,
+        allQuestions: MutableList<MockTestQuestionEntity>,
+        onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit
+    ) {
+        val targetPlan = estimateMockTestBatchPlan(targetCount)
+        val plannedBatches = targetPlan.batchSizes
+        val totalBatches = plannedBatches.size
+        var currentStartIndex = allQuestions.size + 1
+
+        for ((batchIdx, plannedCount) in plannedBatches.withIndex()) {
+            if (plannedCount <= 0 || allQuestions.size >= targetCount) break
+
+            val batchTopics = buildBatchTopicsSummary(topicList, batchIdx, totalBatches, courseTitle, courseTopic)
+            var collectedInBatch = 0
+            var attempt = 0
+            var askSizeCap = plannedCount
+            var lastError: Throwable? = null
+
+            while (collectedInBatch < plannedCount &&
+                allQuestions.size < targetCount &&
+                attempt < MAX_BATCH_TOPUP_ATTEMPTS
+            ) {
+                currentCoroutineContext().ensureActive()
+                val missingInBatch = minOf(plannedCount - collectedInBatch, targetCount - allQuestions.size)
+                if (missingInBatch <= 0) break
+
+                val askCount = minOf(missingInBatch, askSizeCap).coerceAtLeast(1)
+                attempt++
+                if (attempt > 1) {
+                    delay(TOPUP_RETRY_DELAY_MS * (attempt - 1))
+                }
+
+                onProgress(batchIdx + 1, totalBatches, allQuestions.size)
+
+                val batchAttemptResult = generateMockTestBatchDetailed(
+                    courseTitle = courseTitle,
+                    courseTopic = courseTopic,
+                    examCategory = examCategory,
+                    targetExamName = targetExamName,
+                    batchTopicsSummary = batchTopics,
+                    batchNumber = batchIdx + 1,
+                    totalBatches = totalBatches,
+                    questionCount = askCount,
+                    startQuestionNumber = currentStartIndex,
+                    customPrompt = customPrompt,
+                    previouslyTestedQuestionsSummary = continuitySummary
+                )
+
+                val error = batchAttemptResult.exceptionOrNull()
+                if (error != null) {
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    if (isNonRetryableClientError(error)) throw error
+                    lastError = error
+                    askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
+                    continue
+                }
+                val parsed = batchAttemptResult.getOrNull() ?: continue
+
+                var addedThisAttempt = 0
+                for (item in parsed.questions) {
+                    if (collectedInBatch >= plannedCount || allQuestions.size >= targetCount) break
+                    val normStem = normalizeQuestionStem(item.question)
+                    if (normStem.isNotBlank() && seenNormalizedStems.add(normStem)) {
+                        allQuestions.add(
+                            toMockTestQuestionEntity(
+                                testId = testId,
+                                questionIndex = allQuestions.size,
+                                courseTopic = courseTopic,
+                                item = item
+                            )
+                        )
+                        collectedInBatch++
+                        currentStartIndex++
+                        addedThisAttempt++
+                    }
+                }
+
+                if (collectedInBatch < plannedCount && parsed.wasTruncated) {
+                    askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, askCount / 2)
+                } else if (collectedInBatch < plannedCount && addedThisAttempt == 0) {
+                    // Nothing new passed validation/dedup; nudge ask cap within floor 5
+                    askSizeCap = maxOf(MockTestBatchPlanner.MIN_BATCH_SIZE, minOf(askSizeCap, missingInBatch))
+                }
+            }
+
+            if (collectedInBatch == 0 && allQuestions.isEmpty() && lastError != null) {
+                throw lastError
+            }
+        }
+    }
+
     suspend fun generateFullMockTest(
         pathId: String,
         title: String,
@@ -841,76 +1042,24 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 topicList.add("Core Syllabus & Domain Topics: $courseTitle ($courseTopic)")
             }
 
-            // Plan batch sizes around the active provider/model's output token limit
-            val targetPlan = estimateMockTestBatchPlan(totalQuestions)
-            val plannedBatches = targetPlan.batchSizes
-            val totalBatches = plannedBatches.size
-
             val allQuestions = mutableListOf<MockTestQuestionEntity>()
             val testId = UUID.randomUUID().toString()
+            val seenNormalizedStems = hashSetOf<String>()
 
-            var currentStartIndex = 1
-
-            for ((batchIdx, currentBatchCount) in plannedBatches.withIndex()) {
-                if (currentBatchCount <= 0) continue
-
-                // Determine topics slice for this batch
-                val batchTopics = if (topicList.size <= 1) {
-                    val baseTopic = topicList.firstOrNull() ?: "$courseTitle ($courseTopic)"
-                    "- $baseTopic (Comprehensive High-Yield Focus - Part ${batchIdx + 1} of $totalBatches)"
-                } else {
-                    val startTopicIdx = (batchIdx * topicList.size) / totalBatches
-                    val endTopicIdx = (((batchIdx + 1) * topicList.size) / totalBatches).coerceAtLeast(startTopicIdx + 1).coerceAtMost(topicList.size)
-                    topicList.subList(startTopicIdx, endTopicIdx).joinToString("\n- ", prefix = "- ")
-                }
-
-                onProgress(batchIdx + 1, totalBatches, allQuestions.size)
-
-                val batchResult = generateMockTestBatch(
-                    courseTitle = courseTitle,
-                    courseTopic = courseTopic,
-                    examCategory = examCategory,
-                    targetExamName = targetExamName,
-                    batchTopicsSummary = batchTopics,
-                    batchNumber = batchIdx + 1,
-                    totalBatches = totalBatches,
-                    questionCount = currentBatchCount,
-                    startQuestionNumber = currentStartIndex,
-                    customPrompt = effectiveCustomPrompt,
-                    previouslyTestedQuestionsSummary = continuitySummary
-                ).getOrThrow()
-
-                for (item in batchResult) {
-                    val validOptions = if (item.options.size >= 2) item.options else listOf("Option A", "Option B", "Option C", "Option D")
-                    val isMulti = item.type.equals("MULTI_SELECT", ignoreCase = true) || item.correctAnswers.size > 1
-                    val qType = if (isMulti) QuestionType.MULTI_SELECT else QuestionType.SINGLE_CHOICE
-                    val primaryCorrectIndex = item.correctIndex.coerceIn(0, validOptions.size - 1)
-                    val finalCorrectAnswers = if (item.correctAnswers.isNotEmpty()) {
-                        item.correctAnswers
-                    } else {
-                        listOf(validOptions[primaryCorrectIndex])
-                    }
-
-                    val qEntity = MockTestQuestionEntity(
-                        id = UUID.randomUUID().toString(),
-                        testId = testId,
-                        questionIndex = allQuestions.size,
-                        topic = item.topic.ifBlank { "General $courseTopic" },
-                        questionText = item.question,
-                        optionsJson = MockTestQuestionEntity.createOptionsJson(validOptions),
-                        correctOptionIndex = primaryCorrectIndex,
-                        explanation = item.explanation,
-                        userSelectedOption = -1,
-                        isFlagged = false,
-                        questionType = qType,
-                        correctAnswers = finalCorrectAnswers,
-                        userSelectedAnswers = emptyList()
-                    )
-                    allQuestions.add(qEntity)
-                }
-
-                currentStartIndex += currentBatchCount
-            }
+            executePlannedMockTestBatches(
+                testId = testId,
+                targetCount = totalQuestions.coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST),
+                courseTitle = courseTitle,
+                courseTopic = courseTopic,
+                examCategory = examCategory,
+                targetExamName = targetExamName,
+                topicList = topicList,
+                customPrompt = effectiveCustomPrompt,
+                continuitySummary = continuitySummary,
+                seenNormalizedStems = seenNormalizedStems,
+                allQuestions = allQuestions,
+                onProgress = onProgress
+            )
 
             if (allQuestions.isEmpty()) {
                 throw IllegalStateException("Failed to generate questions for this mock test. No questions could be created.")
@@ -974,73 +1123,25 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 topicList.add("Core Syllabus & Domain Topics: $courseTitle ($courseTopic)")
             }
 
-            val targetCount = if (test.totalQuestions > 0) test.totalQuestions else 10
-            val targetPlan = estimateMockTestBatchPlan(targetCount)
-            val plannedBatches = targetPlan.batchSizes
-            val totalBatches = plannedBatches.size
-
+            val targetCount = (if (test.totalQuestions > 0) test.totalQuestions else 10)
+                .coerceIn(1, MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST)
             val allQuestions = mutableListOf<MockTestQuestionEntity>()
-            var currentStartIndex = 1
+            val seenNormalizedStems = hashSetOf<String>()
 
-            for ((batchIdx, currentBatchCount) in plannedBatches.withIndex()) {
-                if (currentBatchCount <= 0) continue
-
-                val batchTopics = if (topicList.size <= 1) {
-                    val baseTopic = topicList.firstOrNull() ?: "$courseTitle ($courseTopic)"
-                    "- $baseTopic (Comprehensive High-Yield Focus - Part ${batchIdx + 1} of $totalBatches)"
-                } else {
-                    val startTopicIdx = (batchIdx * topicList.size) / totalBatches
-                    val endTopicIdx = (((batchIdx + 1) * topicList.size) / totalBatches).coerceAtLeast(startTopicIdx + 1).coerceAtMost(topicList.size)
-                    topicList.subList(startTopicIdx, endTopicIdx).joinToString("\n- ", prefix = "- ")
-                }
-
-                onProgress(batchIdx + 1, totalBatches, allQuestions.size)
-
-                val batchResult = generateMockTestBatch(
-                    courseTitle = courseTitle,
-                    courseTopic = courseTopic,
-                    examCategory = test.examCategory,
-                    targetExamName = test.targetExamName,
-                    batchTopicsSummary = batchTopics,
-                    batchNumber = batchIdx + 1,
-                    totalBatches = totalBatches,
-                    questionCount = currentBatchCount,
-                    startQuestionNumber = currentStartIndex,
-                    customPrompt = effectiveCustomPrompt,
-                    previouslyTestedQuestionsSummary = continuitySummary
-                ).getOrThrow()
-
-                for (item in batchResult) {
-                    val validOptions = if (item.options.size >= 2) item.options else listOf("Option A", "Option B", "Option C", "Option D")
-                    val isMulti = item.type.equals("MULTI_SELECT", ignoreCase = true) || item.correctAnswers.size > 1
-                    val qType = if (isMulti) QuestionType.MULTI_SELECT else QuestionType.SINGLE_CHOICE
-                    val primaryCorrectIndex = item.correctIndex.coerceIn(0, validOptions.size - 1)
-                    val finalCorrectAnswers = if (item.correctAnswers.isNotEmpty()) {
-                        item.correctAnswers
-                    } else {
-                        listOf(validOptions[primaryCorrectIndex])
-                    }
-
-                    val qEntity = MockTestQuestionEntity(
-                        id = UUID.randomUUID().toString(),
-                        testId = test.id,
-                        questionIndex = allQuestions.size,
-                        topic = item.topic.ifBlank { "General $courseTopic" },
-                        questionText = item.question,
-                        optionsJson = MockTestQuestionEntity.createOptionsJson(validOptions),
-                        correctOptionIndex = primaryCorrectIndex,
-                        explanation = item.explanation,
-                        userSelectedOption = -1,
-                        isFlagged = false,
-                        questionType = qType,
-                        correctAnswers = finalCorrectAnswers,
-                        userSelectedAnswers = emptyList()
-                    )
-                    allQuestions.add(qEntity)
-                }
-
-                currentStartIndex += currentBatchCount
-            }
+            executePlannedMockTestBatches(
+                testId = test.id,
+                targetCount = targetCount,
+                courseTitle = courseTitle,
+                courseTopic = courseTopic,
+                examCategory = test.examCategory,
+                targetExamName = test.targetExamName,
+                topicList = topicList,
+                customPrompt = effectiveCustomPrompt,
+                continuitySummary = continuitySummary,
+                seenNormalizedStems = seenNormalizedStems,
+                allQuestions = allQuestions,
+                onProgress = onProgress
+            )
 
             if (allQuestions.isEmpty()) {
                 throw IllegalStateException("Failed to generate questions. Model returned no questions.")
@@ -1060,6 +1161,26 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
     }
 
     companion object {
+        const val MAX_BATCH_TOPUP_ATTEMPTS = 3
+        private const val TOPUP_RETRY_DELAY_MS = 750L
+
+        private val LATEX_DELIM_REGEX = Regex("""\$\$|\$|\\\(|\\\)|\\\[|\\\]|`""")
+        private val PUNCT_REGEX = Regex("""[^\p{L}\p{N}\s]""")
+        private val WHITESPACE_REGEX = Regex("""\s+""")
+
+        /**
+         * Normalizes a question stem for near-duplicate detection across batches:
+         * lowercase, strip LaTeX delimiters and punctuation, collapse whitespace.
+         */
+        fun normalizeQuestionStem(stem: String): String {
+            val cleaned = sanitizeMockTestText(stem)
+                .replace(LATEX_DELIM_REGEX, " ")
+                .lowercase()
+                .replace(PUNCT_REGEX, " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+            return cleaned
+        }
         /**
          * Sanitizes exam question text, options, and explanations by unescaping LaTeX percentages/symbols,
          * removing Obsidian wiki-link syntax [[...]], and stripping unwanted watermark symbols (✦, ★).
@@ -1077,11 +1198,14 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         }
 
         /**
-         * Resilient and flexible parser for LLM-generated mock test question batches.
-         * Decodes questions from diverse JSON formats (objects, arrays, wrapper keys) and handles
-         * alternative field names (e.g. choices, answer letters 'A'-'D', prompt, stem, etc.).
+         * Parses and strictly validates raw LLM JSON output, handling optional truncation
+         * by discarding the last element when [wasTruncated] is true (even if it parses).
          */
-        fun parseMockTestBatchFlexible(cleanedJson: String): List<MockTestQuestionItem> {
+        fun parseMockTestBatchDetailed(
+            rawOutput: String,
+            wasTruncated: Boolean = false
+        ): ParsedMockTestBatch {
+            val cleanedJson = JsonRepairer.cleanAndRepairJson(rawOutput)
             val rootElement = try {
                 JsonRepairer.lenientJson.parseToJsonElement(cleanedJson)
             } catch (e: Exception) {
@@ -1091,53 +1215,122 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             val questionsArray = findQuestionsArray(rootElement)
                 ?: throw IllegalStateException("Could not find a list of questions in the AI response.")
 
-            val result = mutableListOf<MockTestQuestionItem>()
-
-            for (itemElem in questionsArray) {
-                if (itemElem !is JsonObject) continue
-
-                val rawQuestionText = itemElem.findFirstString(
-                    "question", "questionText", "question_text", "text", "prompt", "problem", "stem", "title"
-                )?.trim().orEmpty()
-
-                if (rawQuestionText.isBlank()) continue
-                val questionText = sanitizeMockTestText(rawQuestionText)
-
-                val rawTopic = itemElem.findFirstString(
-                    "topic", "subject", "category", "domain", "concept", "chapter", "section"
-                )?.trim().orEmpty()
-                val topic = sanitizeMockTestText(rawTopic)
-
-                val options = extractOptions(itemElem)
-                val correctIndex = extractCorrectIndex(itemElem, options)
-                val rawExplanation = itemElem.findFirstString(
-                    "explanation", "rationale", "reason", "solution", "analysis", "detail"
-                )?.trim() ?: "The correct option is Option ${('A' + correctIndex)}."
-                val explanation = sanitizeMockTestText(rawExplanation)
-
-                val rawType = itemElem.findFirstString("type", "questionType", "question_type", "kind")?.trim().orEmpty()
-                val extractedAnswers = extractCorrectAnswers(itemElem, options, correctIndex).map { sanitizeMockTestText(it) }
-                val isMulti = rawType.contains("MULTI", ignoreCase = true) || extractedAnswers.size > 1
-                val questionTypeStr = if (isMulti) "MULTI_SELECT" else "SINGLE_CHOICE"
-
-                result.add(
-                    MockTestQuestionItem(
-                        topic = topic,
-                        question = questionText,
-                        options = options,
-                        correctIndex = correctIndex,
-                        explanation = explanation,
-                        type = questionTypeStr,
-                        correctAnswers = extractedAnswers
-                    )
-                )
+            var discardedCount = 0
+            val candidateElements = if (wasTruncated && questionsArray.isNotEmpty()) {
+                discardedCount++
+                questionsArray.dropLast(1)
+            } else {
+                questionsArray.toList()
             }
 
-            if (result.isEmpty()) {
+            val validQuestions = mutableListOf<MockTestQuestionItem>()
+            for (itemElem in candidateElements) {
+                if (itemElem !is JsonObject) {
+                    discardedCount++
+                    continue
+                }
+                val validated = parseAndValidateQuestion(itemElem)
+                if (validated != null) {
+                    validQuestions.add(validated)
+                } else {
+                    discardedCount++
+                }
+            }
+
+            return ParsedMockTestBatch(
+                questions = validQuestions,
+                discardedTrailingOrInvalidCount = discardedCount,
+                wasTruncated = wasTruncated
+            )
+        }
+
+        /**
+         * Resilient and flexible parser for LLM-generated mock test question batches.
+         * Decodes and validates questions from diverse JSON formats; throws on empty result.
+         */
+        fun parseMockTestBatchFlexible(cleanedJson: String): List<MockTestQuestionItem> {
+            val parsed = parseMockTestBatchDetailed(cleanedJson, wasTruncated = false)
+            if (parsed.questions.isEmpty()) {
                 throw IllegalStateException("The AI response did not contain any valid multiple-choice questions.")
             }
+            return parsed.questions
+        }
 
-            return result
+        private fun parseAndValidateQuestion(itemElem: JsonObject): MockTestQuestionItem? {
+            val rawQuestionText = itemElem.findFirstString(
+                "question", "questionText", "question_text", "text", "prompt", "problem", "stem", "title"
+            )?.trim().orEmpty()
+            val questionText = sanitizeMockTestText(rawQuestionText)
+            if (questionText.isBlank() || normalizeQuestionStem(questionText).isBlank()) return null
+
+            val rawTopic = itemElem.findFirstString(
+                "topic", "subject", "category", "domain", "concept", "chapter", "section"
+            )?.trim().orEmpty()
+            val topic = sanitizeMockTestText(rawTopic)
+
+            val options = extractOptionsStrict(itemElem) ?: return null
+            if (options.any { it.isBlank() }) return null
+
+            val rawType = itemElem.findFirstString("type", "questionType", "question_type", "kind")?.trim().orEmpty()
+            val explicitAnswers = extractExplicitCorrectAnswers(itemElem, options)
+            if (explicitAnswers.hasInvalidEntries) return null
+
+            val isMulti = rawType.contains("MULTI", ignoreCase = true) || explicitAnswers.answers.size > 1
+            val requiredMinOptions = if (isMulti) 2 else 4
+            if (options.size < requiredMinOptions) return null
+
+            val explicitCorrectIdx = extractExplicitCorrectIndex(itemElem, options)
+            if (explicitCorrectIdx == INVALID_EXPLICIT_INDEX) return null
+
+            val finalCorrectIndex: Int
+            val finalCorrectAnswers: List<String>
+
+            if (isMulti) {
+                if (explicitAnswers.answers.isEmpty()) return null
+                finalCorrectAnswers = explicitAnswers.answers
+                finalCorrectIndex = if (explicitCorrectIdx != null) {
+                    if (explicitCorrectIdx !in options.indices) return null
+                    explicitCorrectIdx
+                } else {
+                    val firstIdx = options.indexOfFirst { it.equals(finalCorrectAnswers.first(), ignoreCase = true) }
+                    if (firstIdx !in options.indices) return null
+                    firstIdx
+                }
+            } else {
+                finalCorrectIndex = when {
+                    explicitCorrectIdx != null -> {
+                        if (explicitCorrectIdx !in options.indices) return null
+                        explicitCorrectIdx
+                    }
+                    explicitAnswers.answers.size == 1 -> {
+                        val idx = options.indexOfFirst { it.equals(explicitAnswers.answers[0], ignoreCase = true) }
+                        if (idx !in options.indices) return null
+                        idx
+                    }
+                    else -> return null
+                }
+                finalCorrectAnswers = if (explicitAnswers.answers.isNotEmpty()) {
+                    explicitAnswers.answers
+                } else {
+                    listOf(options[finalCorrectIndex])
+                }
+            }
+
+            val rawExplanation = itemElem.findFirstString(
+                "explanation", "rationale", "reason", "solution", "analysis", "detail"
+            )?.trim().orEmpty()
+            val explanation = sanitizeMockTestText(rawExplanation)
+            if (explanation.isBlank()) return null
+
+            return MockTestQuestionItem(
+                topic = topic,
+                question = questionText,
+                options = options,
+                correctIndex = finalCorrectIndex,
+                explanation = explanation,
+                type = if (isMulti) "MULTI_SELECT" else "SINGLE_CHOICE",
+                correctAnswers = finalCorrectAnswers
+            )
         }
 
         private fun findQuestionsArray(element: JsonElement): JsonArray? {
@@ -1190,11 +1383,25 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             return null
         }
 
-        private fun extractOptions(questionObj: JsonObject): List<String> {
+        private const val INVALID_EXPLICIT_INDEX = Int.MIN_VALUE
+
+        private data class ExtractedAnswersResult(
+            val answers: List<String>,
+            val hasInvalidEntries: Boolean
+        )
+
+        private fun extractOptionsStrict(questionObj: JsonObject): List<String>? {
             val optionKeys = listOf(
-                "options", "choices", "answers", "alternatives", "distractors", "optionsList", "options_list"
+                "options", "choices", "alternatives", "distractors", "optionsList", "options_list", "answers"
             )
             for (key in optionKeys) {
+                // Skip ambiguous "answers" key when the object has explicit "options" missing unless used for choices
+                if (key == "answers" && questionObj.keys.any {
+                        it.equals("correctAnswers", true) || it.equals("correct_answers", true)
+                    }
+                ) {
+                    continue
+                }
                 val candidate = questionObj[key]
                     ?: questionObj.entries.find { it.key.equals(key, ignoreCase = true) }?.value
                 if (candidate is JsonArray) {
@@ -1206,11 +1413,12 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                 val text = opt.findFirstString("text", "option", "value", "content", "choice")
                                     ?: opt.values.filterIsInstance<JsonPrimitive>().firstOrNull()?.content
                                 if (!text.isNullOrBlank()) list.add(sanitizeMockTestText(text))
+                                else return null
                             }
-                            else -> {}
+                            else -> return null
                         }
                     }
-                    if (list.size >= 2) return list
+                    if (list.isNotEmpty()) return list
                 } else if (candidate is JsonObject) {
                     val sortedValues = candidate.entries
                         .sortedBy { it.key }
@@ -1218,13 +1426,13 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                             val raw = (it.value as? JsonPrimitive)?.content?.trim()
                             if (!raw.isNullOrBlank()) sanitizeMockTestText(raw) else null
                         }
-                    if (sortedValues.size >= 2) return sortedValues
+                    if (sortedValues.isNotEmpty()) return sortedValues
                 }
             }
-            return listOf("Option A", "Option B", "Option C", "Option D")
+            return null
         }
 
-        private fun extractCorrectIndex(questionObj: JsonObject, options: List<String>): Int {
+        private fun extractExplicitCorrectIndex(questionObj: JsonObject, options: List<String>): Int? {
             val indexKeys = listOf(
                 "correctIndex", "correct_index", "answerIndex", "answer_index",
                 "correctAnswerIndex", "correctAnswer", "correct_answer", "correct", "answer", "key"
@@ -1234,98 +1442,79 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                     ?: questionObj.entries.find { it.key.equals(key, ignoreCase = true) }?.value
                 if (candidate is JsonPrimitive) {
                     val intVal = candidate.intOrNull
-                    if (intVal != null && intVal in options.indices) {
-                        return intVal
+                    if (intVal != null) {
+                        return if (intVal in options.indices) intVal else INVALID_EXPLICIT_INDEX
                     }
                     val str = candidate.content.trim()
+                    if (str.isBlank()) return INVALID_EXPLICIT_INDEX
                     val digitVal = str.toIntOrNull()
-                    if (digitVal != null && digitVal in options.indices) {
-                        return digitVal
+                    if (digitVal != null) {
+                        return if (digitVal in options.indices) digitVal else INVALID_EXPLICIT_INDEX
                     }
-                    val letterMatch = when (str.uppercase().take(1)) {
-                        "A" -> 0
-                        "B" -> 1
-                        "C" -> 2
-                        "D" -> 3
-                        else -> -1
-                    }
-                    if (letterMatch in options.indices) {
-                        return letterMatch
+                    if (str.length == 1 && str[0].uppercaseChar() in 'A'..'Z') {
+                        val letterIdx = str[0].uppercaseChar() - 'A'
+                        return if (letterIdx in options.indices) letterIdx else INVALID_EXPLICIT_INDEX
                     }
                     val matchIdx = options.indexOfFirst { opt ->
-                        opt.equals(str, ignoreCase = true) || opt.contains(str, ignoreCase = true) || str.contains(opt, ignoreCase = true)
+                        opt.trim().equals(str, ignoreCase = true)
                     }
-                    if (matchIdx >= 0) {
-                        return matchIdx
-                    }
+                    return if (matchIdx >= 0) matchIdx else INVALID_EXPLICIT_INDEX
                 }
             }
-            return 0
+            return null
         }
 
-        private fun extractCorrectAnswers(
+        private fun resolveAnswerTokenInOptions(token: String, options: List<String>): String? {
+            val trimmed = sanitizeMockTestText(token).trim()
+            if (trimmed.isBlank()) return null
+            val parsedInt = trimmed.toIntOrNull()
+            if (parsedInt != null) {
+                return if (parsedInt in options.indices) options[parsedInt] else null
+            }
+            if (trimmed.length == 1 && trimmed[0].uppercaseChar() in 'A'..'Z') {
+                val letterIdx = trimmed[0].uppercaseChar() - 'A'
+                return if (letterIdx in options.indices) options[letterIdx] else null
+            }
+            return options.firstOrNull { it.trim().equals(trimmed, ignoreCase = true) }
+        }
+
+        private fun extractExplicitCorrectAnswers(
             questionObj: JsonObject,
-            options: List<String>,
-            fallbackIndex: Int
-        ): List<String> {
+            options: List<String>
+        ): ExtractedAnswersResult {
             val answerKeys = listOf(
-                "correctAnswers", "correct_answers", "answers", "correctOptions", "correct_options", "correct_answer_list"
+                "correctAnswers", "correct_answers", "correctOptions", "correct_options", "correct_answer_list"
             )
             for (key in answerKeys) {
                 val candidate = questionObj[key]
                     ?: questionObj.entries.find { it.key.equals(key, ignoreCase = true) }?.value
                 if (candidate is JsonArray) {
-                    val list = mutableListOf<String>()
+                    val matched = mutableListOf<String>()
                     for (item in candidate) {
-                        when (item) {
-                            is JsonPrimitive -> {
-                                val str = item.content.trim()
-                                val intVal = item.intOrNull ?: str.toIntOrNull()
-                                if (intVal != null && intVal in options.indices) {
-                                    list.add(options[intVal])
-                                } else if (str.length == 1 && str[0].uppercaseChar() in 'A'..'Z') {
-                                    val letterIdx = str[0].uppercaseChar() - 'A'
-                                    if (letterIdx in options.indices) list.add(options[letterIdx]) else list.add(str)
-                                } else {
-                                    val match = options.firstOrNull { it.trim().equals(str, ignoreCase = true) }
-                                    list.add(match ?: str)
-                                }
-                            }
-                            is JsonObject -> {
-                                val text = item.findFirstString("text", "option", "value", "content", "choice")
-                                if (!text.isNullOrBlank()) list.add(text.trim())
-                            }
-                            else -> {}
+                        val rawToken = when (item) {
+                            is JsonPrimitive -> item.content.trim()
+                            is JsonObject -> item.findFirstString("text", "option", "value", "content", "choice").orEmpty()
+                            else -> ""
                         }
+                        val resolved = resolveAnswerTokenInOptions(rawToken, options)
+                            ?: return ExtractedAnswersResult(emptyList(), hasInvalidEntries = true)
+                        matched.add(resolved)
                     }
-                    if (list.isNotEmpty()) return list.distinct()
+                    return ExtractedAnswersResult(matched.distinct(), hasInvalidEntries = false)
                 } else if (candidate is JsonPrimitive) {
                     val str = candidate.content.trim()
-                    if (str.contains(",")) {
-                        val parts = str.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                        val matched = parts.map { part ->
-                            val parsedInt = part.toIntOrNull()
-                            if (parsedInt != null && parsedInt in options.indices) {
-                                options[parsedInt]
-                            } else if (part.length == 1 && part[0].uppercaseChar() in 'A'..'Z') {
-                                val letterIdx = part[0].uppercaseChar() - 'A'
-                                if (letterIdx in options.indices) options[letterIdx] else part
-                            } else {
-                                options.firstOrNull { it.trim().equals(part, ignoreCase = true) } ?: part
-                            }
-                        }
-                        if (matched.isNotEmpty()) return matched.distinct()
-                    } else {
-                        val parsedInt = str.toIntOrNull()
-                        if (parsedInt != null && parsedInt in options.indices) {
-                            return listOf(options[parsedInt])
-                        }
+                    if (str.isBlank()) return ExtractedAnswersResult(emptyList(), hasInvalidEntries = true)
+                    val parts = if (str.contains(",")) str.split(",") else listOf(str)
+                    val matched = mutableListOf<String>()
+                    for (part in parts) {
+                        val resolved = resolveAnswerTokenInOptions(part, options)
+                            ?: return ExtractedAnswersResult(emptyList(), hasInvalidEntries = true)
+                        matched.add(resolved)
                     }
+                    return ExtractedAnswersResult(matched.distinct(), hasInvalidEntries = false)
                 }
             }
-
-            val fallbackOption = options.getOrNull(fallbackIndex)
-            return if (!fallbackOption.isNullOrBlank()) listOf(fallbackOption) else emptyList()
+            return ExtractedAnswersResult(emptyList(), hasInvalidEntries = false)
         }
     }
 }

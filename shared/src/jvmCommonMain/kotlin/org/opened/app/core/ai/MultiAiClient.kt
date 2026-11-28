@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import org.opened.app.core.ai.provider.AiCapabilityRegistry
+import org.opened.app.core.ai.provider.AiCompletionResponse
 import org.opened.app.core.ai.provider.AiTaskType
 import org.opened.app.core.ai.provider.ConnectionTestResult
 import org.opened.app.core.ai.provider.ModelSelectionMode
@@ -83,10 +84,17 @@ class MultiAiClient @Inject constructor(
         prompt: String,
         isJson: Boolean = false,
         taskType: AiTaskType = AiTaskType.GENERAL
-    ): String = withContext(Dispatchers.IO) {
+    ): String = generateContentDetailed(systemInstruction, prompt, isJson, taskType).text
+
+    suspend fun generateContentDetailed(
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean = false,
+        taskType: AiTaskType = AiTaskType.GENERAL
+    ): AiCompletionResponse = withContext(Dispatchers.IO) {
         val target = resolveActiveGenerationTarget(taskType)
         val adapter = capabilityRegistry.getAdapter(target.provider)
-        adapter.generateContentWithMaxTokens(
+        adapter.generateContentDetailed(
             model = target.model,
             systemInstruction = systemInstruction,
             prompt = prompt,

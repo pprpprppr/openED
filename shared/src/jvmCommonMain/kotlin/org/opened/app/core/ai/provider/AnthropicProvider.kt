@@ -58,7 +58,15 @@ class AnthropicProvider @Inject constructor(
         prompt: String,
         isJson: Boolean,
         maxOutputTokens: Int?
-    ): String = withContext(Dispatchers.IO) {
+    ): String = generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
+
+    override suspend fun generateContentDetailed(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
+    ): AiCompletionResponse = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.CLAUDE)
             ?: throw MissingApiKeyException("Anthropic Claude API Key is missing. Please configure it in Settings.")
@@ -86,7 +94,7 @@ class AnthropicProvider @Inject constructor(
         }
 
         try {
-            val responseText = BackoffRetry.executeWithBackoff {
+            val completion = BackoffRetry.executeWithBackoff {
                 val httpRequest = Request.Builder()
                     .url("https://api.anthropic.com/v1/messages")
                     .header("x-api-key", apiKey)
@@ -104,6 +112,7 @@ class AnthropicProvider @Inject constructor(
                     val parsed = json.parseToJsonElement(responseBody).jsonObject
                     val contentArr = parsed["content"]?.jsonArray
                     val textPart = contentArr?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.content.orEmpty()
+                    val stopReason = parsed["stop_reason"]?.jsonPrimitive?.content
 
                     // Extract usage if available
                     val usage = parsed["usage"]?.jsonObject
@@ -123,10 +132,14 @@ class AnthropicProvider @Inject constructor(
                         latencyMs = latency
                     )
 
-                    textPart
+                    AiCompletionResponse(
+                        text = textPart,
+                        finishReason = stopReason,
+                        wasTruncated = AiCompletionResponse.isTruncatedStopReason(stopReason)
+                    )
                 }
             }
-            responseText
+            completion
         } catch (e: Exception) {
             tokenUsageTracker.recordFailure(isRateLimit = e is RateLimitException)
             throw e

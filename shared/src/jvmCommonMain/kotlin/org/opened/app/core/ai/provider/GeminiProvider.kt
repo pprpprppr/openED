@@ -59,7 +59,15 @@ class GeminiProvider @Inject constructor(
         prompt: String,
         isJson: Boolean,
         maxOutputTokens: Int?
-    ): String = withContext(Dispatchers.IO) {
+    ): String = generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
+
+    override suspend fun generateContentDetailed(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
+    ): AiCompletionResponse = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val capabilities = getCapabilities(model)
         val effectiveMaxOutputTokens = (maxOutputTokens ?: capabilities.maxOutputTokens)
@@ -81,11 +89,11 @@ class GeminiProvider @Inject constructor(
 
         try {
             val result = BackoffRetry.executeWithBackoff {
-                geminiApiClient.generateContent(model, request)
+                geminiApiClient.generateContentDetailed(model, request)
             }
             val latency = System.currentTimeMillis() - startTime
             val approxInputTokens = (prompt.length + systemInstruction.length) / 4
-            val approxOutputTokens = result.length / 4
+            val approxOutputTokens = result.text.length / 4
 
             tokenUsageTracker.recordUsage(
                 providerId = provider.id,

@@ -57,7 +57,15 @@ class OpenAiProvider @Inject constructor(
         prompt: String,
         isJson: Boolean,
         maxOutputTokens: Int?
-    ): String = withContext(Dispatchers.IO) {
+    ): String = generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
+
+    override suspend fun generateContentDetailed(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
+    ): AiCompletionResponse = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.OPENAI)
             ?: throw MissingApiKeyException("OpenAI API Key is missing. Please configure it in Settings.")
@@ -91,7 +99,7 @@ class OpenAiProvider @Inject constructor(
         }
 
         try {
-            val responseText = BackoffRetry.executeWithBackoff {
+            val completion = BackoffRetry.executeWithBackoff {
                 val httpRequest = Request.Builder()
                     .url("https://api.openai.com/v1/chat/completions")
                     .header("Authorization", "Bearer $apiKey")
@@ -109,9 +117,11 @@ class OpenAiProvider @Inject constructor(
                     }
                     val parsed = json.parseToJsonElement(responseBody).jsonObject
                     val choices = parsed["choices"]?.jsonArray
-                    val content = choices?.firstOrNull()?.jsonObject
+                    val firstChoice = choices?.firstOrNull()?.jsonObject
+                    val content = firstChoice
                         ?.get("message")?.jsonObject
                         ?.get("content")?.jsonPrimitive?.content.orEmpty()
+                    val finishReason = firstChoice?.get("finish_reason")?.jsonPrimitive?.content
 
                     val usage = parsed["usage"]?.jsonObject
                     val inputTokens = usage?.get("prompt_tokens")?.jsonPrimitive?.content?.toIntOrNull()
@@ -130,10 +140,14 @@ class OpenAiProvider @Inject constructor(
                         latencyMs = latency
                     )
 
-                    content
+                    AiCompletionResponse(
+                        text = content,
+                        finishReason = finishReason,
+                        wasTruncated = AiCompletionResponse.isTruncatedStopReason(finishReason)
+                    )
                 }
             }
-            responseText
+            completion
         } catch (e: Exception) {
             tokenUsageTracker.recordFailure(isRateLimit = e is RateLimitException)
             throw e

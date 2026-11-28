@@ -72,7 +72,15 @@ class OllamaCompatibleProvider @Inject constructor(
         prompt: String,
         isJson: Boolean,
         maxOutputTokens: Int?
-    ): String = withContext(Dispatchers.IO) {
+    ): String = generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
+
+    override suspend fun generateContentDetailed(
+        model: String,
+        systemInstruction: String,
+        prompt: String,
+        isJson: Boolean,
+        maxOutputTokens: Int?
+    ): AiCompletionResponse = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.CUSTOM).orEmpty()
         val url = "${getBaseUrl()}/chat/completions"
@@ -117,7 +125,7 @@ class OllamaCompatibleProvider @Inject constructor(
         }
 
         try {
-            val responseText = BackoffRetry.executeWithBackoff {
+            val completion = BackoffRetry.executeWithBackoff {
                 okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
                     val responseBody = response.body?.string().orEmpty()
                     BackoffRetry.checkRateLimitOrUnavailable(response, responseBody)
@@ -126,9 +134,11 @@ class OllamaCompatibleProvider @Inject constructor(
                     }
                     val parsed = json.parseToJsonElement(responseBody).jsonObject
                     val choices = parsed["choices"]?.jsonArray
-                    val content = choices?.firstOrNull()?.jsonObject
+                    val firstChoice = choices?.firstOrNull()?.jsonObject
+                    val content = firstChoice
                         ?.get("message")?.jsonObject
                         ?.get("content")?.jsonPrimitive?.content.orEmpty()
+                    val finishReason = firstChoice?.get("finish_reason")?.jsonPrimitive?.content
 
                     val latency = System.currentTimeMillis() - startTime
                     val approxIn = (prompt.length + systemInstruction.length) / 4
@@ -144,10 +154,14 @@ class OllamaCompatibleProvider @Inject constructor(
                         latencyMs = latency
                     )
 
-                    content
+                    AiCompletionResponse(
+                        text = content,
+                        finishReason = finishReason,
+                        wasTruncated = AiCompletionResponse.isTruncatedStopReason(finishReason)
+                    )
                 }
             }
-            responseText
+            completion
         } catch (e: Exception) {
             tokenUsageTracker.recordFailure(isRateLimit = e is RateLimitException)
             throw e

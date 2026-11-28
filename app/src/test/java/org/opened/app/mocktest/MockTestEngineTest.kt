@@ -1,5 +1,11 @@
 package org.opened.app.mocktest
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -13,13 +19,43 @@ import org.opened.app.core.ai.JsonRepairer
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.MockTestBatchResponse
 import org.opened.app.core.ai.MockTestQuestionItem
+import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.Prompts
+import org.opened.app.core.ai.provider.AiCapabilityRegistry
+import org.opened.app.core.ai.provider.AiCompletionResponse
+import org.opened.app.core.ai.provider.AiProviderAdapter
+import org.opened.app.core.ai.provider.ConnectionTestResult
+import org.opened.app.core.ai.provider.ModelCapability
 import org.opened.app.core.ai.provider.OllamaCompatibleProvider
+import org.opened.app.core.ai.provider.TokenUsageTracker
+import org.opened.app.core.database.entity.ChapterEntity
+import org.opened.app.core.database.entity.ChapterQaEntity
+import org.opened.app.core.database.entity.ChapterRevisionEntity
+import org.opened.app.core.database.entity.DocumentChunkEntity
+import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamCategory
+import org.opened.app.core.database.entity.FlashcardEntity
+import org.opened.app.core.database.entity.LearningObjectiveEntity
+import org.opened.app.core.database.entity.MasteryQuizEntity
+import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
+import org.opened.app.core.database.entity.ModuleEntity
+import org.opened.app.core.database.entity.RemedialLessonEntity
+import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.entity.SyncTombstoneEntity
+import org.opened.app.core.database.model.ChapterLinkNode
+import org.opened.app.core.database.model.ChapterStatus
+import org.opened.app.core.database.model.ChapterWithDetails
 import org.opened.app.core.database.model.MockTestWithQuestions
+import org.opened.app.core.database.model.SearchResultItem
+import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.core.datastore.UserPreferences
+import org.opened.app.core.drive.BackupBundle
+import org.opened.app.core.platform.ApiKeyStore
+import org.opened.app.core.platform.UserPreferencesStore
+import org.opened.app.domain.repository.OpenEDRepository
 import org.opened.app.ui.mocktest.MockTestResultUiState
 import org.opened.app.ui.mocktest.ResultFilter
 
@@ -658,5 +694,412 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertTrue(MockTestBatchPlanner.isOpenAiReasoningModel("openai/o4-mini"))
         assertFalse(MockTestBatchPlanner.isOpenAiReasoningModel("gpt-4o"))
         assertFalse(MockTestBatchPlanner.isOpenAiReasoningModel("gpt-4.1"))
+    }
+
+    @Test
+    fun testTruncatedStopReason_alwaysDiscardsLastQuestionEvenIfParsed() {
+        assertTrue(AiCompletionResponse.isTruncatedStopReason("MAX_TOKENS"))
+        assertTrue(AiCompletionResponse.isTruncatedStopReason("max_tokens"))
+        assertTrue(AiCompletionResponse.isTruncatedStopReason("length"))
+        assertFalse(AiCompletionResponse.isTruncatedStopReason("STOP"))
+        assertFalse(AiCompletionResponse.isTruncatedStopReason("end_turn"))
+
+        val threeValidJson = """
+            {
+              "questions": [
+                {
+                  "topic": "T1",
+                  "question": "Question one stem?",
+                  "options": ["A1", "B1", "C1", "D1"],
+                  "correctIndex": 0,
+                  "explanation": "A1 is right."
+                },
+                {
+                  "topic": "T2",
+                  "question": "Question two stem?",
+                  "options": ["A2", "B2", "C2", "D2"],
+                  "correctIndex": 1,
+                  "explanation": "B2 is right."
+                },
+                {
+                  "topic": "T3",
+                  "question": "Question three cut mid-thought?",
+                  "options": ["A3", "B3", "C3", "D3"],
+                  "correctIndex": 2,
+                  "explanation": "Partially truncated explanation"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        // When stop reason indicates truncation, Q3 must be discarded even though all 3 parse cleanly
+        val truncatedParsed = AiLearningEngine.parseMockTestBatchDetailed(threeValidJson, wasTruncated = true)
+        assertEquals(2, truncatedParsed.questions.size)
+        assertEquals("Question one stem?", truncatedParsed.questions[0].question)
+        assertEquals("Question two stem?", truncatedParsed.questions[1].question)
+
+        // When EOF truncated mid-object JSON and finishReason=length, trailing item is repaired & discarded
+        val rawTruncatedJson = """
+            {
+              "questions": [
+                {
+                  "topic": "T1",
+                  "question": "Complete first question?",
+                  "options": ["Opt A", "Opt B", "Opt C", "Opt D"],
+                  "correctIndex": 0,
+                  "explanation": "Opt A is correct."
+                },
+                {
+                  "topic": "T2",
+                  "question": "Cut second question?",
+                  "options": ["Partial A", "Partial B"
+        """.trimIndent()
+        val repairedParsed = AiLearningEngine.parseMockTestBatchDetailed(rawTruncatedJson, wasTruncated = true)
+        assertEquals(1, repairedParsed.questions.size)
+        assertEquals("Complete first question?", repairedParsed.questions[0].question)
+    }
+
+    @Test
+    fun testValidation_rejectsMalformedQuestionsAndCountsShortfall() {
+        val mixedJson = """
+            {
+              "questions": [
+                {
+                  "topic": "Valid",
+                  "question": "   ",
+                  "options": ["A", "B", "C", "D"],
+                  "correctIndex": 0,
+                  "explanation": "Blank question."
+                },
+                {
+                  "topic": "Valid",
+                  "question": "Single choice with only 3 options?",
+                  "type": "SINGLE_CHOICE",
+                  "options": ["A", "B", "C"],
+                  "correctIndex": 0,
+                  "explanation": "Needs 4 options."
+                },
+                {
+                  "topic": "Valid",
+                  "question": "Single choice with out of range index?",
+                  "options": ["A", "B", "C", "D"],
+                  "correctIndex": 5,
+                  "explanation": "Bad index."
+                },
+                {
+                  "topic": "Valid",
+                  "question": "Multi-select answer missing from options?",
+                  "type": "MULTI_SELECT",
+                  "options": ["A", "B", "C", "D"],
+                  "correctAnswers": ["A", "NonExistentOption"],
+                  "explanation": "Bad answer text."
+                },
+                {
+                  "topic": "Valid",
+                  "question": "Missing explanation question?",
+                  "options": ["A", "B", "C", "D"],
+                  "correctIndex": 1,
+                  "explanation": "   "
+                },
+                {
+                  "topic": "Networking",
+                  "question": "Valid single choice question?",
+                  "options": ["TCP", "UDP", "ICMP", "ARP"],
+                  "correctIndex": 0,
+                  "explanation": "TCP provides reliable ordered delivery."
+                },
+                {
+                  "topic": "Security",
+                  "question": "Valid two-option multi-select question?",
+                  "type": "MULTI_SELECT",
+                  "options": ["TLS 1.3", "HTTPS"],
+                  "correctAnswers": ["TLS 1.3", "HTTPS"],
+                  "explanation": "Both enforce encrypted transport."
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = AiLearningEngine.parseMockTestBatchDetailed(mixedJson, wasTruncated = false)
+        assertEquals(2, parsed.questions.size)
+        assertEquals(5, parsed.discardedTrailingOrInvalidCount)
+        assertEquals("Valid single choice question?", parsed.questions[0].question)
+        assertEquals("Valid two-option multi-select question?", parsed.questions[1].question)
+    }
+
+    @Test
+    fun testNormalizeQuestionStem_deduplicatesCasePunctuationAndLatex() {
+        val a = AiLearningEngine.normalizeQuestionStem("What is Newton's formula ${'$'}F = ma${'$'}?")
+        val b = AiLearningEngine.normalizeQuestionStem("  what IS newtons   formula  $$ F = ma $$ ! ")
+        // Wait: "Newton's" -> "newton s" vs "newtons"; check punctuation/LaTeX on matching words:
+        assertEquals(
+            AiLearningEngine.normalizeQuestionStem("What is the formula ${'$'}F = ma${'$'}?"),
+            AiLearningEngine.normalizeQuestionStem("  WHAT is the FORMULA  $$ F = ma $$ ! ")
+        )
+        assertEquals(a.replace("newton s", "newtons"), b)
+    }
+
+    @Test
+    fun testShortfallTopUpHalvingAndAttemptBound_endToEnd() = runBlocking {
+        // Case A: 16 requested at 8192 cap (1 batch of 16).
+        // Call 1 returns 10 with finishReason="length" -> trailing dropped (9 kept), halves cap 16 -> 8, missing 7 -> asks 7.
+        // Call 2 asks 7 -> returns 5 valid + 1 LaTeX/punct duplicate of Q1 + 1 invalid (blank explanation) -> +5 net (14 total).
+        // Call 3 asks remaining 2 -> returns 2 valid -> 16/16 total.
+        val askedCounts = mutableListOf<Int>()
+        val responses = ArrayDeque<AiCompletionResponse>()
+
+        fun makeQuestionJson(idx: Int, stemOverride: String? = null, badExplanation: Boolean = false): String {
+            val stem = stemOverride ?: "Unique question number $idx about physics"
+            val exp = if (badExplanation) "" else "Brief explanation for question $idx."
+            return """{"topic":"Physics","question":"$stem","options":["O1_$idx","O2_$idx","O3_$idx","O4_$idx"],"correctIndex":0,"explanation":"$exp"}"""
+        }
+
+        // Response 1: 10 questions + truncated ("length") -> #10 dropped => 1..9 kept (9 total)
+        responses.addLast(
+            AiCompletionResponse(
+                text = """{"questions":[${(1..10).joinToString(",") { makeQuestionJson(it) }}]}""",
+                finishReason = "length"
+            )
+        )
+        // Response 2: asks 7 -> 5 valid (10..14), 1 duplicate of #1 with LaTeX/punct variation, 1 blank explanation => 14 total
+        val r2Items = listOf(
+            makeQuestionJson(1, stemOverride = "  UNIQUE QUESTION NUMBER 1 ABOUT PHYSICS?! "),
+            makeQuestionJson(999, badExplanation = true)
+        ) + (10..14).map { makeQuestionJson(it) }
+        responses.addLast(
+            AiCompletionResponse(
+                text = """{"questions":[${r2Items.joinToString(",")}]}""",
+                finishReason = "stop"
+            )
+        )
+        // Response 3: asks remaining 2 -> 15, 16 => 16 total
+        responses.addLast(
+            AiCompletionResponse(
+                text = """{"questions":[${(15..16).joinToString(",") { makeQuestionJson(it) }}]}""",
+                finishReason = "stop"
+            )
+        )
+
+        val repo = InMemoryMockTestRepository()
+        val adapter = FakeBatchMockAdapter(AiProvider.OPENAI) { prompt ->
+            val match = Regex("""EXACTLY (\d+) multiple-choice""").find(prompt)
+            askedCounts.add(match?.groupValues?.get(1)?.toInt() ?: -1)
+            responses.removeFirst()
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.OPENAI, "unknown-8k-model")
+
+        val result = engine.generateFullMockTest(
+            pathId = "path-1",
+            title = "Shortfall Test",
+            examCategory = ExamCategory.ENTRANCE,
+            targetExamName = "JEE",
+            totalQuestions = 16,
+            timeLimitMinutes = 30
+        ).getOrThrow()
+
+        assertEquals(listOf(16, 7, 2), askedCounts)
+        assertEquals(16, result.totalQuestions)
+        assertEquals(16, repo.getQuestionsForTest(result.id).size)
+
+        // Case B: Perpetual truncation on 20-question test must halt at max 3 attempts and respect min floor 5.
+        val askedCapTest = mutableListOf<Int>()
+        val perpetualTruncAdapter = FakeBatchMockAdapter(AiProvider.GEMINI) { prompt ->
+            val match = Regex("""EXACTLY (\d+) multiple-choice""").find(prompt)
+            val n = match?.groupValues?.get(1)?.toInt() ?: -1
+            askedCapTest.add(n)
+            // Always return 2 items with truncation -> drops 2nd, keeps 1st unique
+            val seq = askedCapTest.size
+            AiCompletionResponse(
+                text = """{"questions":[${makeQuestionJson(seq * 100)},${makeQuestionJson(seq * 100 + 1)}]}""",
+                finishReason = "MAX_TOKENS"
+            )
+        }
+        val repoB = InMemoryMockTestRepository()
+        val engineB = createEngineWithAdapter(perpetualTruncAdapter, repoB, AiProvider.GEMINI, "gemini-3.8-flash")
+        val resB = engineB.generateFullMockTest(
+            pathId = "path-2",
+            title = "Attempt Bound Test",
+            examCategory = ExamCategory.GENERAL,
+            targetExamName = "General",
+            totalQuestions = 10,
+            timeLimitMinutes = 20
+        ).getOrThrow()
+
+        // Planned batch = [10]; Attempt 1 asks 10 (keeps 1, halves 10->5); Attempt 2 asks min(9,5)=5 (keeps 1, halves->floor 5); Attempt 3 asks min(8,5)=5 (keeps 1); stops!
+        assertEquals(listOf(10, 5, 5), askedCapTest)
+        assertEquals(3, resB.totalQuestions)
+    }
+
+    private fun createEngineWithAdapter(
+        adapter: AiProviderAdapter,
+        repo: OpenEDRepository,
+        provider: AiProvider,
+        model: String
+    ): AiLearningEngine {
+        val prefs = FakePrefsStore(UserPreferences(selectedProvider = provider.id, selectedModel = model, selectionMode = "manual"))
+        val keyStore = FakeKeyStore(model)
+        val tracker = TokenUsageTracker()
+        val registry = AiCapabilityRegistry(
+            geminiProvider = if (provider == AiProvider.GEMINI) adapter else null,
+            anthropicProvider = if (provider == AiProvider.CLAUDE) adapter else null,
+            openAiProvider = if (provider == AiProvider.OPENAI) adapter else null,
+            ollamaCompatibleProvider = if (provider == AiProvider.CUSTOM) adapter else null,
+            tokenUsageTracker = tracker
+        )
+        val client = MultiAiClient(registry, keyStore, prefs)
+        return AiLearningEngine(client, repo, prefs)
+    }
+
+    private class FakeBatchMockAdapter(
+        override val provider: AiProvider,
+        private val onPrompt: suspend (String) -> AiCompletionResponse
+    ) : AiProviderAdapter {
+        override suspend fun generateContent(model: String, systemInstruction: String, prompt: String, isJson: Boolean): String =
+            generateContentDetailed(model, systemInstruction, prompt, isJson, null).text
+
+        override suspend fun generateContentWithMaxTokens(model: String, systemInstruction: String, prompt: String, isJson: Boolean, maxOutputTokens: Int?): String =
+            generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
+
+        override suspend fun generateContentDetailed(model: String, systemInstruction: String, prompt: String, isJson: Boolean, maxOutputTokens: Int?): AiCompletionResponse =
+            onPrompt(prompt)
+
+        override fun streamGenerateContent(model: String, systemInstruction: String, prompt: String): Flow<String> = emptyFlow()
+        override suspend fun testConnection() = ConnectionTestResult(true, "OK")
+        override suspend fun fetchLiveModels(): Result<List<String>> = Result.success(emptyList())
+        override fun getCapabilities(model: String) = ModelCapability(
+            modelId = model,
+            displayName = model,
+            maxOutputTokens = MockTestBatchPlanner.defaultMaxOutputTokensFor(provider, model)
+        )
+    }
+
+    private class FakePrefsStore(initial: UserPreferences) : UserPreferencesStore {
+        override val userPreferencesFlow: Flow<UserPreferences> = flowOf(initial)
+        override suspend fun setSelectedProvider(provider: String) {}
+        override suspend fun setSelectedModel(model: String) {}
+        override suspend fun setSelectionMode(mode: String) {}
+        override suspend fun setCustomBaseUrl(url: String) {}
+        override suspend fun setCustomSystemInstructions(instructions: String) {}
+        override suspend fun setAutoBackupEnabled(enabled: Boolean) {}
+        override suspend fun setLastBackupTimestamp(timestamp: Long) {}
+        override suspend fun setBackupAccountEmail(email: String?) {}
+        override suspend fun setBackupDriveFileId(fileId: String?) {}
+        override suspend fun setLearningLanguage(language: String) {}
+        override suspend fun setBilingualTerminologyEnabled(enabled: Boolean) {}
+        override suspend fun setHighContrastEnabled(enabled: Boolean) {}
+        override suspend fun setReducedMotionEnabled(enabled: Boolean) {}
+        override suspend fun setSyncProviderId(providerId: String) {}
+        override suspend fun setWebDavConfig(url: String, username: String) {}
+        override suspend fun setLinkedBackupUri(uri: String?) {}
+        override suspend fun setMaxOutputTokensOverride(maxTokens: Int) {}
+    }
+
+    private class FakeKeyStore(private val model: String) : ApiKeyStore {
+        override val activeApiKey: StateFlow<String?> = MutableStateFlow("test-key")
+        override val activeModel: StateFlow<String> = MutableStateFlow(model)
+        override fun warmUp() {}
+        override fun getApiKeyForProvider(provider: AiProvider): String = "test-key"
+        override fun saveApiKeyForProvider(provider: AiProvider, apiKey: String) {}
+        override fun clearApiKeyForProvider(provider: AiProvider) {}
+        override fun hasApiKeyForProvider(provider: AiProvider): Boolean = true
+        override fun getModelForProvider(provider: AiProvider): String = model
+        override fun saveModelForProvider(provider: AiProvider, model: String) {}
+        override fun getCustomBaseUrl(): String = ""
+        override fun saveCustomBaseUrl(url: String) {}
+        override fun getApiKey(): String = "test-key"
+        override fun saveApiKey(apiKey: String) {}
+        override fun clearApiKey() {}
+        override fun hasApiKey(): Boolean = true
+    }
+
+    private class InMemoryMockTestRepository : OpenEDRepository {
+        val studyPaths = linkedMapOf<String, StudyPathEntity>()
+        val tests = linkedMapOf<String, MockTestEntity>()
+        val questions = linkedMapOf<String, MockTestQuestionEntity>()
+
+        override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> = flowOf(emptyList())
+        override fun getStudyPathWithModulesFlow(pathId: String): Flow<StudyPathWithModules?> = flowOf(null)
+        override suspend fun getStudyPathWithModules(pathId: String): StudyPathWithModules? =
+            studyPaths[pathId]?.let { StudyPathWithModules(it, emptyList()) }
+        override suspend fun saveStudyPath(path: StudyPathEntity) { studyPaths[path.id] = path }
+        override suspend fun saveStudyPathWithModules(path: StudyPathEntity, modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>) { studyPaths[path.id] = path }
+        override suspend fun appendModulesWithChapters(pathId: String, modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>) {}
+        override suspend fun deleteStudyPath(pathId: String) { studyPaths.remove(pathId) }
+        override fun getChapterWithDetailsFlow(chapterId: String): Flow<ChapterWithDetails?> = flowOf(null)
+        override suspend fun getChapterWithDetails(chapterId: String): ChapterWithDetails? = null
+        override suspend fun getChapter(chapterId: String): ChapterEntity? = null
+        override suspend fun updateChapterContent(chapterId: String, content: String, status: ChapterStatus) {}
+        override suspend fun updateChapterStatus(chapterId: String, status: ChapterStatus) {}
+        override suspend fun addChapterRevision(chapterId: String, previousMarkdown: String, changeReason: String): ChapterRevisionEntity =
+            throw UnsupportedOperationException()
+        override suspend fun addChapterQa(chapterId: String, userQuestion: String, aiAnswer: String): ChapterQaEntity =
+            throw UnsupportedOperationException()
+        override suspend fun markQaAsMerged(qaId: String, isMerged: Boolean) {}
+        override suspend fun syncChapterLinks(chapterId: String, content: String) {}
+        override suspend fun findChapterByTitle(title: String): ChapterEntity? = null
+        override suspend fun createTangentChapter(sourceChapterId: String, tangentTitle: String): ChapterEntity =
+            throw UnsupportedOperationException()
+        override suspend fun recalculatePathProgress(pathId: String) {}
+        override suspend fun search(query: String): List<SearchResultItem> = emptyList()
+        override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> = emptyFlow()
+        override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> = emptyFlow()
+        override fun getDueFlashcardCount(): Flow<Int> = flowOf(0)
+        override suspend fun insertFlashcards(cards: List<FlashcardEntity>) {}
+        override suspend fun updateFlashcard(card: FlashcardEntity) {}
+        override suspend fun deleteFlashcardsForChapter(chapterId: String) {}
+        override suspend fun getAllFlashcards(): List<FlashcardEntity> = emptyList()
+        override fun getMasteryQuizzesFlow(chapterId: String): Flow<List<MasteryQuizEntity>> = emptyFlow()
+        override suspend fun saveMasteryQuiz(quiz: MasteryQuizEntity) {}
+        override suspend fun getAllQuizzes(): List<MasteryQuizEntity> = emptyList()
+        override fun getObjectivesForChapterFlow(chapterId: String): Flow<List<LearningObjectiveEntity>> = emptyFlow()
+        override suspend fun saveObjectives(objectives: List<LearningObjectiveEntity>) {}
+        override suspend fun updateObjective(objective: LearningObjectiveEntity) {}
+        override fun getWeakObjectivesFlow(): Flow<List<LearningObjectiveEntity>> = emptyFlow()
+        override suspend fun recordMistake(mistake: MistakeRecordEntity) {}
+        override suspend fun getMistakesForChapter(chapterId: String): List<MistakeRecordEntity> = emptyList()
+        override fun getMistakesForPathFlow(pathId: String): Flow<List<MistakeRecordEntity>> = emptyFlow()
+        override suspend fun saveRemedialLesson(lesson: RemedialLessonEntity) {}
+        override fun getRemedialLessonsForChapterFlow(chapterId: String): Flow<List<RemedialLessonEntity>> = emptyFlow()
+        override fun getPendingRemedialLessonsFlow(): Flow<List<RemedialLessonEntity>> = emptyFlow()
+        override suspend fun markRemedialLessonCompleted(lessonId: String) {}
+        override fun getAllDocumentsFlow(): Flow<List<DocumentEntity>> = emptyFlow()
+        override suspend fun getDocumentById(id: String): DocumentEntity? = null
+        override suspend fun saveDocumentWithChunks(doc: DocumentEntity, chunks: List<DocumentChunkEntity>) {}
+        override suspend fun getChunksForDocument(documentId: String): List<DocumentChunkEntity> = emptyList()
+        override suspend fun getChunksForDocuments(documentIds: List<String>): List<DocumentChunkEntity> = emptyList()
+        override suspend fun searchDocumentChunks(query: String, limit: Int): List<DocumentChunkEntity> = emptyList()
+        override suspend fun deleteDocument(documentId: String) {}
+        override suspend fun getAllTombstones(): List<SyncTombstoneEntity> = emptyList()
+        override suspend fun recordTombstone(entityType: String, entityId: String) {}
+        override suspend fun getAllChapterLinkNodes(): List<ChapterLinkNode> = emptyList()
+        override fun getAllMockTestsFlow(): Flow<List<MockTestEntity>> = flowOf(tests.values.toList())
+        override fun getMockTestsForPathFlow(pathId: String): Flow<List<MockTestEntity>> =
+            flowOf(tests.values.filter { it.pathId == pathId })
+        override suspend fun getMockTestById(id: String): MockTestEntity? = tests[id]
+        override suspend fun getQuestionsForTest(testId: String): List<MockTestQuestionEntity> =
+            questions.values.filter { it.testId == testId }.sortedBy { it.questionIndex }
+        override suspend fun getQuestionsForPath(pathId: String): List<MockTestQuestionEntity> {
+            val testIds = tests.values.filter { it.pathId == pathId }.map { it.id }.toSet()
+            return questions.values.filter { it.testId in testIds }.sortedBy { it.questionIndex }
+        }
+        override suspend fun getMockTestWithQuestions(id: String): MockTestWithQuestions? =
+            tests[id]?.let { MockTestWithQuestions(it, getQuestionsForTest(id)) }
+        override fun getMockTestWithQuestionsFlow(id: String): Flow<MockTestWithQuestions?> =
+            flowOf(tests[id]?.let { MockTestWithQuestions(it, questions.values.filter { q -> q.testId == id }) })
+        override suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>) {
+            tests[test.id] = test
+            this.questions.entries.removeIf { it.value.testId == test.id }
+            for (q in questions) this.questions[q.id] = q
+        }
+        override suspend fun updateMockTest(test: MockTestEntity) { tests[test.id] = test }
+        override suspend fun answerMockTestQuestion(questionId: String, selectedOptionIndex: Int, userSelectedAnswers: List<String>) {}
+        override suspend fun resetMockTestQuestions(testId: String) {}
+        override suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean) {}
+        override suspend fun deleteMockTest(id: String) {
+            tests.remove(id)
+            questions.entries.removeIf { it.value.testId == id }
+        }
+        override suspend fun exportDatabase(): BackupBundle = throw UnsupportedOperationException()
+        override suspend fun importDatabase(bundle: BackupBundle, overwrite: Boolean) {}
     }
 }

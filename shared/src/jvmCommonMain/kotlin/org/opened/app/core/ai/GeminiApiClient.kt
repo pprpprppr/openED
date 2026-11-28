@@ -10,6 +10,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.opened.app.core.ai.provider.AiCompletionResponse
 import org.opened.app.core.platform.ApiKeyStore
 import java.io.BufferedReader
 import java.io.IOException
@@ -69,7 +70,12 @@ class GeminiApiClient @Inject constructor(
     suspend fun generateContent(
         model: String,
         request: GeminiGenerateRequest
-    ): String = withContext(Dispatchers.IO) {
+    ): String = generateContentDetailed(model, request).text
+
+    suspend fun generateContentDetailed(
+        model: String,
+        request: GeminiGenerateRequest
+    ): AiCompletionResponse = withContext(Dispatchers.IO) {
         val apiKey = secureApiKeyStorage.getApiKey()
             ?: throw MissingApiKeyException()
 
@@ -118,14 +124,19 @@ class GeminiApiClient @Inject constructor(
         finalResponse.use { resp ->
             val responseBody = resp.body?.string().orEmpty()
             val parsedResponse = json.decodeFromString(GeminiGenerateResponse.serializer(), responseBody)
-            val text = parsedResponse.candidates
-                ?.firstOrNull()
+            val candidate = parsedResponse.candidates?.firstOrNull()
+            val text = candidate
                 ?.content
                 ?.parts
                 ?.joinToString("") { it.text }
                 .orEmpty()
+            val finishReason = candidate?.finishReason
 
-            text
+            AiCompletionResponse(
+                text = text,
+                finishReason = finishReason,
+                wasTruncated = AiCompletionResponse.isTruncatedStopReason(finishReason)
+            )
         }
     }
 
