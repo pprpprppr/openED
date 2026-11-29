@@ -495,7 +495,8 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun exportDatabase(): BackupBundle {
         return withContext(Dispatchers.IO) {
             BackupBundle(
-                version = 2,
+                formatVersion = BackupBundle.CURRENT_FORMAT_VERSION,
+                version = 3,
                 exportedAt = System.currentTimeMillis(),
                 studyPaths = studyPathDao.getAllForExport(),
                 modules = moduleDao.getAllForExport(),
@@ -503,14 +504,14 @@ class OpenEDRepositoryImpl @Inject constructor(
                 revisions = revisionDao.getAllForExport(),
                 links = linkDao.getAllForExport(),
                 qas = qaDao.getAllForExport(),
-                flashcards = emptyList(),
                 masteryQuizzes = masteryQuizDao.getAllQuizzes(),
                 learningObjectives = adaptiveLearningDao.getAllObjectives(),
                 mistakes = adaptiveLearningDao.getAllMistakes(),
                 remedials = adaptiveLearningDao.getAllRemedials(),
                 documents = documentDao.getAllDocumentsSync(),
                 documentChunks = documentDao.getAllChunksSync(),
-                tombstones = syncTombstoneDao.getAllTombstones(),
+                tombstones = syncTombstoneDao.getAllTombstones()
+                    .filterNot { it.entityType.equals("FLASHCARD", ignoreCase = true) },
                 mockTests = mockTestDao.getAllMockTests(),
                 mockTestQuestions = mockTestDao.getAllMockTestQuestions()
             )
@@ -518,7 +519,10 @@ class OpenEDRepositoryImpl @Inject constructor(
     }
 
     override suspend fun importDatabase(bundle: BackupBundle, overwrite: Boolean) {
+        BackupBundle.requireSupportedFormat(bundle)
         withContext(Dispatchers.IO) {
+            val filteredTombstones = bundle.tombstones
+                .filterNot { it.entityType.equals("FLASHCARD", ignoreCase = true) }
             database.withTransaction {
                 if (overwrite) {
                     masteryQuizDao.clearAll()
@@ -547,7 +551,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                     if (bundle.remedials.isNotEmpty()) bundle.remedials.forEach { adaptiveLearningDao.insertRemedialLesson(it) }
                     if (bundle.documents.isNotEmpty()) bundle.documents.forEach { documentDao.insertDocument(it) }
                     if (bundle.documentChunks.isNotEmpty()) documentDao.insertChunks(bundle.documentChunks)
-                    if (bundle.tombstones.isNotEmpty()) syncTombstoneDao.insertTombstones(bundle.tombstones)
+                    if (filteredTombstones.isNotEmpty()) syncTombstoneDao.insertTombstones(filteredTombstones)
                     if (bundle.mockTests.isNotEmpty()) {
                         bundle.mockTests.forEach { mockTestDao.upsertMockTestHeaderSafe(it) }
                     }
@@ -557,8 +561,8 @@ class OpenEDRepositoryImpl @Inject constructor(
                 } else {
                     // Record-level merge with conflict resolution & tombstone preservation
                     // 1. Merge incoming tombstones
-                    if (bundle.tombstones.isNotEmpty()) {
-                        syncTombstoneDao.insertTombstones(bundle.tombstones)
+                    if (filteredTombstones.isNotEmpty()) {
+                        syncTombstoneDao.insertTombstones(filteredTombstones)
                     }
                     val allTombstones = syncTombstoneDao.getAllTombstones().associateBy { "${it.entityType}:${it.entityId}" }
 

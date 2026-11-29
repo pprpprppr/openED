@@ -91,7 +91,7 @@ class DriveBackupManager @Inject constructor(
             throw IllegalArgumentException("Invalid backup archive: missing $jsonEntryName")
         }
 
-        val bundle = json.decodeFromString(BackupBundle.serializer(), bundleJson)
+        val bundle = BackupBundle.decodeValidatedJson(json, bundleJson)
         val overwrite = resolution == SyncConflictResolution.OVERWRITE_LOCAL
         repository.importDatabase(bundle, overwrite)
         preferencesRepository.setLastBackupTimestamp(System.currentTimeMillis())

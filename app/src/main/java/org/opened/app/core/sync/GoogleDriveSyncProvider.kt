@@ -72,7 +72,7 @@ class GoogleDriveSyncProvider @Inject constructor(
             }
 
             if (bundleJson == null) return@runCatching null
-            val decodedBundle = json.decodeFromString(BackupBundle.serializer(), bundleJson)
+            val decodedBundle = BackupBundle.decodeValidatedJson(json, bundleJson)
 
             (linkedUri ?: "gdrive://opened_backup_v1.zip") to decodedBundle
         }

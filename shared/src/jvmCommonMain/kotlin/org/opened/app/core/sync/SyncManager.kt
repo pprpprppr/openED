@@ -41,7 +41,7 @@ class SyncManager(
         try {
             // 1. Download remote bundle if available
             val remoteResult = provider.downloadLatestBundle()
-            val remotePair = remoteResult.getOrNull()
+            val remotePair = remoteResult.getOrThrow()
 
             if (remotePair != null) {
                 val (_, remoteBundle) = remotePair

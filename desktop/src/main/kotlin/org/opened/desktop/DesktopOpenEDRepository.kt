@@ -1783,23 +1783,32 @@ class DesktopOpenEDRepository(
     override suspend fun exportDatabase(): BackupBundle = withContext(Dispatchers.IO) {
         withConnection { conn ->
             BackupBundle(
+                formatVersion = BackupBundle.CURRENT_FORMAT_VERSION,
                 version = 3,
                 exportedAt = System.currentTimeMillis(),
-                appVersion = "1.7.1",
+                appVersion = "1.11.0",
                 studyPaths = conn.prepareStatement("SELECT * FROM study_paths").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPath()) } } },
                 modules = conn.prepareStatement("SELECT * FROM modules").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toModule()) } } },
                 chapters = conn.prepareStatement("SELECT * FROM chapters").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toChapter()) } } },
                 revisions = conn.prepareStatement("SELECT * FROM chapter_revisions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toRevision()) } } },
                 links = conn.prepareStatement("SELECT * FROM chapter_links").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(ChapterLinkCrossRef(rs.getString("sourceChapterId"), rs.getString("targetChapterId"), rs.getString("anchorText"))) } } },
                 qas = conn.prepareStatement("SELECT * FROM chapter_qas").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toQa()) } } },
-                flashcards = emptyList(),
                 masteryQuizzes = conn.prepareStatement("SELECT * FROM mastery_quizzes").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMasteryQuiz()) } } },
                 learningObjectives = conn.prepareStatement("SELECT * FROM learning_objectives").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toObjective()) } } },
                 mistakes = conn.prepareStatement("SELECT * FROM mistake_records").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMistake()) } } },
                 remedials = conn.prepareStatement("SELECT * FROM remedial_lessons").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toRemedial()) } } },
                 documents = conn.prepareStatement("SELECT * FROM documents").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toDocument()) } } },
                 documentChunks = conn.prepareStatement("SELECT * FROM document_chunks").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toDocumentChunk()) } } },
-                tombstones = conn.prepareStatement("SELECT * FROM sync_tombstones").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(SyncTombstoneEntity(rs.getString("id"), rs.getString("entityType"), rs.getString("entityId"), rs.getLong("deletedAt"))) } } },
+                tombstones = conn.prepareStatement("SELECT * FROM sync_tombstones").use { ps ->
+                    ps.executeQuery().use { rs ->
+                        buildList {
+                            while (rs.next()) {
+                                val t = SyncTombstoneEntity(rs.getString("id"), rs.getString("entityType"), rs.getString("entityId"), rs.getLong("deletedAt"))
+                                if (!t.entityType.equals("FLASHCARD", ignoreCase = true)) add(t)
+                            }
+                        }
+                    }
+                },
                 mockTests = conn.prepareStatement("SELECT * FROM mock_tests").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTest()) } } },
                 mockTestQuestions = conn.prepareStatement("SELECT * FROM mock_test_questions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestQuestion()) } } }
             )
@@ -1807,7 +1816,10 @@ class DesktopOpenEDRepository(
     }
 
     override suspend fun importDatabase(bundle: BackupBundle, overwrite: Boolean) {
+        BackupBundle.requireSupportedFormat(bundle)
         withContext(Dispatchers.IO) {
+            val filteredTombstones = bundle.tombstones
+                .filterNot { it.entityType.equals("FLASHCARD", ignoreCase = true) }
             withConnection(transactional = true) { conn ->
                 if (overwrite) {
                     listOf(
@@ -1829,11 +1841,11 @@ class DesktopOpenEDRepository(
                     bundle.remedials.forEach { upsertRemedial(conn, it) }
                     bundle.documents.forEach { upsertDocument(conn, it) }
                     upsertDocumentChunks(conn, bundle.documentChunks)
-                    bundle.tombstones.forEach { upsertTombstone(conn, it) }
+                    filteredTombstones.forEach { upsertTombstone(conn, it) }
                     bundle.mockTests.forEach { upsertMockTest(conn, it) }
                     upsertMockTestQuestions(conn, bundle.mockTestQuestions)
                 } else {
-                    bundle.tombstones.forEach { upsertTombstone(conn, it) }
+                    filteredTombstones.forEach { upsertTombstone(conn, it) }
                     val tombstones = conn.prepareStatement("SELECT * FROM sync_tombstones").use { ps ->
                         ps.executeQuery().use { rs ->
                             buildMap {

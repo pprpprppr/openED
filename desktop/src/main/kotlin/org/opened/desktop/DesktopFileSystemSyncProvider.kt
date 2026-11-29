@@ -83,7 +83,7 @@ class DesktopFileSystemSyncProvider(
             while (entry != null) {
                 if (entry.name == "opened_manifest.json") {
                     val content = zipIn.readBytes().toString(Charsets.UTF_8)
-                    return json.decodeFromString(BackupBundle.serializer(), content)
+                    return BackupBundle.decodeValidatedJson(json, content)
                 }
                 entry = zipIn.nextEntry
             }

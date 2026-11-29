@@ -17,7 +17,7 @@ import java.util.UUID
 data class SyncTombstoneEntity(
     @PrimaryKey
     val id: String = UUID.randomUUID().toString(),
-    val entityType: String, // "STUDY_PATH", "MODULE", "CHAPTER", "FLASHCARD", "DOCUMENT"
+    val entityType: String, // "STUDY_PATH", "MODULE", "CHAPTER", "DOCUMENT"
     val entityId: String,
     val deletedAt: Long = System.currentTimeMillis()
 )

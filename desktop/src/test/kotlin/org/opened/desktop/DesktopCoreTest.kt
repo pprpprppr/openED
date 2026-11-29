@@ -32,18 +32,25 @@ import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.QuestionType
 import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.entity.SyncTombstoneEntity
 import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
 import com.formdev.flatlaf.util.SystemFileChooser
+import org.opened.app.core.drive.BackupBundle
 import org.opened.app.core.drive.SyncConflictResolution
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.sql.DriverManager
 import java.util.concurrent.CompletableFuture
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 class DesktopCoreTest {
 
@@ -647,6 +654,167 @@ class DesktopCoreTest {
         assertNotNull(mockTest)
         assertEquals(80, mockTest!!.test.score)
         assertEquals("Which conflict occurs in shift/reduce?", mockTest.questions.single().questionText)
+    }
+
+    @Test
+    fun `new backup export excludes flashcards and restores courses chapters mock tests and questions exactly`() = runBlocking {
+        val prefs = InMemoryPrefsStore()
+        val sourceRepo = DesktopOpenEDRepository(File(tempFolder.root, "export_source.db").absolutePath)
+        val targetRepo = DesktopOpenEDRepository(File(tempFolder.root, "export_target.db").absolutePath)
+
+        val course = StudyPathEntity(
+            id = "path-rt",
+            title = "Distributed Systems",
+            topic = "Computer Science",
+            userLevel = "ADVANCED",
+            learningGoalsJson = """["Consensus","Raft"]""",
+            createdAt = 1000L,
+            updatedAt = 2000L,
+            progress = 0.5f,
+            customPrompt = "Include Paxos comparison"
+        )
+        val module = ModuleEntity(
+            id = "mod-rt",
+            pathId = "path-rt",
+            title = "Consensus Protocols",
+            orderIndex = 0,
+            summary = "Replicated state machines"
+        )
+        val chapter = ChapterEntity(
+            id = "ch-rt",
+            moduleId = "mod-rt",
+            pathId = "path-rt",
+            title = "Raft Leader Election",
+            orderIndex = 0,
+            markdownContent = "# Raft Leader Election\nRandomized timeouts prevent split votes.",
+            summary = "Randomized election timers",
+            status = ChapterStatus.COMPLETED,
+            createdAt = 1000L,
+            updatedAt = 2000L
+        )
+        sourceRepo.saveStudyPathWithModules(course, listOf(module to listOf(chapter)))
+        sourceRepo.recordTombstone("FLASHCARD", "fc-legacy")
+        sourceRepo.recordTombstone("CHAPTER", "ch-deleted")
+
+        val test = MockTestEntity(
+            id = "mt-rt",
+            pathId = "path-rt",
+            title = "Distributed Systems Final",
+            examCategory = ExamCategory.CERTIFICATION,
+            targetExamName = "Systems Architect",
+            totalQuestions = 1,
+            timeLimitMinutes = 45,
+            status = MockTestStatus.COMPLETED,
+            score = 100,
+            totalCorrect = 1,
+            totalAnswered = 1,
+            timeSpentSeconds = 420,
+            completedAt = 5000L,
+            createdAt = 4000L
+        )
+        val question = MockTestQuestionEntity(
+            id = "mtq-rt",
+            testId = "mt-rt",
+            questionIndex = 0,
+            topic = "Raft",
+            questionText = "What prevents split votes in Raft?",
+            optionsJson = """["Randomized timeouts","Fixed leases","Paxos ballots","Vector clocks"]""",
+            correctOptionIndex = 0,
+            explanation = "Randomized election timeouts break symmetry.",
+            userSelectedOption = 0,
+            isFlagged = true,
+            questionType = QuestionType.SINGLE_CHOICE,
+            correctAnswers = listOf("Randomized timeouts"),
+            userSelectedAnswers = listOf("Randomized timeouts")
+        )
+        sourceRepo.saveMockTestWithQuestions(test, listOf(question))
+
+        val sourceGateway = DesktopBackupGateway(sourceRepo, prefs)
+        val zipBytes = sourceGateway.createBackupZipBytes()
+
+        var manifestJson = ""
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zipIn ->
+            var entry = zipIn.nextEntry
+            while (entry != null) {
+                if (entry.name == "opened_manifest.json") {
+                    manifestJson = zipIn.readBytes().toString(Charsets.UTF_8)
+                    break
+                }
+                entry = zipIn.nextEntry
+            }
+        }
+        assertTrue(manifestJson.contains("\"formatVersion\":${BackupBundle.CURRENT_FORMAT_VERSION}"))
+        assertFalse(manifestJson.contains("\"flashcards\""))
+        assertFalse(manifestJson.contains("\"FLASHCARD\""))
+
+        val targetGateway = DesktopBackupGateway(targetRepo, prefs)
+        targetGateway.restoreFromZipBytes(zipBytes, SyncConflictResolution.OVERWRITE_LOCAL)
+
+        val restoredPath = targetRepo.getStudyPathWithModules("path-rt")
+        assertNotNull(restoredPath)
+        assertEquals(course.title, restoredPath!!.studyPath.title)
+        assertEquals(course.topic, restoredPath.studyPath.topic)
+        assertEquals(course.userLevel, restoredPath.studyPath.userLevel)
+        assertEquals(course.customPrompt, restoredPath.studyPath.customPrompt)
+        assertEquals(1, restoredPath.modules.size)
+        assertEquals(module.title, restoredPath.modules.single().module.title)
+        val restoredChapter = restoredPath.allChapters.single()
+        assertEquals(chapter.id, restoredChapter.id)
+        assertEquals(chapter.title, restoredChapter.title)
+        assertEquals(chapter.markdownContent, restoredChapter.markdownContent)
+        assertEquals(chapter.status, restoredChapter.status)
+
+        val restoredTest = targetRepo.getMockTestWithQuestions("mt-rt")
+        assertNotNull(restoredTest)
+        assertEquals(test.title, restoredTest!!.test.title)
+        assertEquals(test.score, restoredTest.test.score)
+        assertEquals(test.totalCorrect, restoredTest.test.totalCorrect)
+        val restoredQuestion = restoredTest.questions.single()
+        assertEquals(question.id, restoredQuestion.id)
+        assertEquals(question.questionText, restoredQuestion.questionText)
+        assertEquals(question.correctAnswers, restoredQuestion.correctAnswers)
+        assertEquals(question.userSelectedAnswers, restoredQuestion.userSelectedAnswers)
+        assertTrue(restoredQuestion.isFlagged)
+
+        val tombstones = targetRepo.getAllTombstones()
+        assertTrue(tombstones.none { it.entityType == "FLASHCARD" })
+        assertTrue(tombstones.any { it.entityType == "CHAPTER" && it.entityId == "ch-deleted" })
+    }
+
+    @Test
+    fun `restoring unversioned or older formatVersion zip rejects cleanly without modifying existing data`() = runBlocking {
+        val prefs = InMemoryPrefsStore()
+        val repo = DesktopOpenEDRepository(File(tempFolder.root, "reject_old.db").absolutePath)
+        repo.saveStudyPathWithModules(
+            StudyPathEntity(
+                id = "keep-me",
+                title = "Existing Course",
+                topic = "Math",
+                userLevel = "BEGINNER",
+                learningGoalsJson = "[]"
+            ),
+            emptyList()
+        )
+        val gateway = DesktopBackupGateway(repo, prefs)
+
+        fun zipWithManifest(jsonText: String): ByteArray {
+            val bos = ByteArrayOutputStream()
+            ZipOutputStream(bos).use { zip ->
+                zip.putNextEntry(ZipEntry("opened_manifest.json"))
+                zip.write(jsonText.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            return bos.toByteArray()
+        }
+
+        val unversionedZip = zipWithManifest("""{"version":2,"studyPaths":[],"modules":[],"chapters":[]}""")
+        val err = runCatching {
+            gateway.restoreFromZipBytes(unversionedZip, SyncConflictResolution.OVERWRITE_LOCAL)
+        }.exceptionOrNull()
+
+        assertNotNull(err)
+        assertEquals(BackupBundle.UNSUPPORTED_FORMAT_MESSAGE, err?.message)
+        assertNotNull("Existing data must not be wiped when rejecting old backup", repo.getStudyPathWithModules("keep-me"))
     }
 
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {

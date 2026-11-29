@@ -78,7 +78,7 @@ class DesktopBackupGateway(
                 while (entry != null) {
                     if (entry.name == "opened_manifest.json") {
                         val content = zipIn.readBytes().toString(Charsets.UTF_8)
-                        bundle = json.decodeFromString(BackupBundle.serializer(), content)
+                        bundle = BackupBundle.decodeValidatedJson(json, content)
                         break
                     }
                     entry = zipIn.nextEntry

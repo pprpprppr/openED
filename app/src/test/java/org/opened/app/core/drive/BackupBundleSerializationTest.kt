@@ -112,9 +112,10 @@ class BackupBundleSerializationTest {
         )
 
         val originalBundle = BackupBundle(
-            version = 2,
+            formatVersion = BackupBundle.CURRENT_FORMAT_VERSION,
+            version = 3,
             exportedAt = 1700000000000L,
-            appVersion = "1.0.0",
+            appVersion = "1.11.0",
             studyPaths = listOf(path),
             modules = listOf(module),
             chapters = listOf(chapter),
@@ -128,9 +129,12 @@ class BackupBundleSerializationTest {
         )
 
         val encodedJson = json.encodeToString(BackupBundle.serializer(), originalBundle)
-        val decodedBundle = json.decodeFromString(BackupBundle.serializer(), encodedJson)
+        assertFalse("New exports must not contain flashcards", encodedJson.contains("\"flashcards\""))
+        assertTrue("New exports must include formatVersion", encodedJson.contains("\"formatVersion\":${BackupBundle.CURRENT_FORMAT_VERSION}"))
+        val decodedBundle = BackupBundle.decodeValidatedJson(json, encodedJson)
 
-        assertEquals(2, decodedBundle.version)
+        assertEquals(BackupBundle.CURRENT_FORMAT_VERSION, decodedBundle.formatVersion)
+        assertEquals(3, decodedBundle.version)
         assertEquals(1, decodedBundle.studyPaths.size)
         assertEquals("Modern Android Architecture", decodedBundle.studyPaths[0].title)
         assertEquals(1, decodedBundle.modules.size)
@@ -150,24 +154,48 @@ class BackupBundleSerializationTest {
     }
 
     @Test
-    fun testV1BundleBackwardsCompatibility() {
-        val legacyJson = """
+    fun testRejectsUnversionedAndOlderFormatVersionBackups() {
+        val unversionedLegacyJson = """
             {
-              "version": 1,
+              "version": 2,
               "exportedAt": 1700000000000,
-              "appVersion": "0.9.0",
+              "appVersion": "1.0.0",
+              "studyPaths": [],
+              "modules": [],
+              "chapters": [],
+              "flashcards": [{"id": "fc-1"}]
+            }
+        """.trimIndent()
+
+        val unversionedError = runCatching {
+            BackupBundle.decodeValidatedJson(json, unversionedLegacyJson)
+        }.exceptionOrNull()
+        assertNotNull(unversionedError)
+        assertEquals(
+            "This backup was made with an older version of openED and can't be restored",
+            unversionedError?.message
+        )
+
+        val olderVersionJson = """
+            {
+              "formatVersion": 1,
+              "version": 3,
+              "exportedAt": 1700000000000,
+              "appVersion": "1.10.0",
               "studyPaths": [],
               "modules": [],
               "chapters": []
             }
         """.trimIndent()
 
-        val decoded = json.decodeFromString(BackupBundle.serializer(), legacyJson)
-        assertEquals(1, decoded.version)
-        assertNotNull(decoded.learningObjectives)
-        assertEquals(0, decoded.learningObjectives.size)
-        assertNotNull(decoded.tombstones)
-        assertEquals(0, decoded.tombstones.size)
+        val olderError = runCatching {
+            BackupBundle.decodeValidatedJson(json, olderVersionJson)
+        }.exceptionOrNull()
+        assertNotNull(olderError)
+        assertEquals(
+            "This backup was made with an older version of openED and can't be restored",
+            olderError?.message
+        )
     }
 
     @Test

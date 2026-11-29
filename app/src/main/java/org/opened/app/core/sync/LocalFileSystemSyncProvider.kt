@@ -76,7 +76,7 @@ class LocalFileSystemSyncProvider @Inject constructor(
             }
 
             if (bundleJson == null) return@runCatching null
-            val bundle = json.decodeFromString(BackupBundle.serializer(), bundleJson)
+            val bundle = BackupBundle.decodeValidatedJson(json, bundleJson)
             file.absolutePath to bundle
         }
     }
