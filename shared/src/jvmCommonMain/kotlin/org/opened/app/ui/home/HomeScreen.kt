@@ -27,8 +27,6 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.BubbleChart
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
@@ -37,9 +35,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -84,8 +79,6 @@ import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
-import org.opened.app.ui.flashcards.FlashcardReviewScreen
-import org.opened.app.ui.graph.KnowledgeGraphScreen
 import org.opened.app.ui.mocktest.MockTestListScreen
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -97,8 +90,6 @@ fun HomeScreen(
     onNavigateToWizard: () -> Unit,
     onNavigateToWorkspace: (String, String?) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToFlashcards: () -> Unit = {},
-    onNavigateToGraph: () -> Unit = {},
     onNavigateToMockTests: (String) -> Unit = {},
     onTakeMockTest: (String) -> Unit = {},
     onViewMockTestResult: (String) -> Unit = {},
@@ -122,10 +113,9 @@ fun HomeScreen(
 
     val tabTitles = listOf(
         "openED" to "Self-Learning & Knowledge Studio",
-        "Exam Prep & Mock Tests" to "Entrance, Competitive & Certifications",
-        "Knowledge Graph" to "Course Concept Maps & Cross-References",
-        "Flashcard Studio" to "Spaced Repetition Recall Engine"
+        "Exam Prep & Mock Tests" to "Entrance, Competitive & Certifications"
     )
+    val activeTab = if (selectedTab in tabTitles.indices) selectedTab else 0
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -139,11 +129,9 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                val icon = when (selectedTab) {
+                                val icon = when (activeTab) {
                                     0 -> Icons.Default.AutoAwesome
                                     1 -> Icons.AutoMirrored.Filled.Assignment
-                                    2 -> Icons.Default.BubbleChart
-                                    3 -> Icons.Default.Style
                                     else -> Icons.Default.AutoAwesome
                                 }
                                 Icon(
@@ -157,14 +145,14 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = tabTitles[selectedTab].first,
+                                text = tabTitles[activeTab].first,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = tabTitles[selectedTab].second,
+                                text = tabTitles[activeTab].second,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -174,7 +162,7 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    if (selectedTab == 0) {
+                    if (activeTab == 0) {
                         IconButton(onClick = { showLabSheet = true }) {
                             Icon(imageVector = Icons.Default.Science, contentDescription = "Interactive Laboratory")
                         }
@@ -191,43 +179,21 @@ fun HomeScreen(
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
-                    selected = selectedTab == 0,
+                    selected = activeTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.School, contentDescription = "Courses") },
                     label = { Text("Courses") }
                 )
                 NavigationBarItem(
-                    selected = selectedTab == 1,
+                    selected = activeTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = "Exam Prep") },
                     label = { Text("Exam Prep") }
                 )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.BubbleChart, contentDescription = "Graph") },
-                    label = { Text("Graph") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = {
-                        if (uiState.dueFlashcardCount > 0) {
-                            BadgedBox(
-                                badge = { Badge { Text(uiState.dueFlashcardCount.toString()) } }
-                            ) {
-                                Icon(Icons.Default.Style, contentDescription = "Flashcards")
-                            }
-                        } else {
-                            Icon(Icons.Default.Style, contentDescription = "Flashcards")
-                        }
-                    },
-                    label = { Text("Flashcards") }
-                )
             }
         },
         floatingActionButton = {
-            if (selectedTab == 0) {
+            if (activeTab == 0) {
                 ExtendedFloatingActionButton(
                     onClick = onNavigateToWizard,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -240,7 +206,7 @@ fun HomeScreen(
         }
     ) { innerPadding ->
         Crossfade(
-            targetState = selectedTab,
+            targetState = activeTab,
             label = "HomeTabTransition",
             modifier = Modifier
                 .padding(innerPadding)
@@ -286,57 +252,6 @@ fun HomeScreen(
                                             color = MaterialTheme.colorScheme.onErrorContainer
                                         )
                                     }
-                                }
-                            }
-                        }
-
-                        // Flashcard Review Deck Due Banner
-                        if (uiState.dueFlashcardCount > 0) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { selectedTab = 3 },
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Style,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Flashcard Review Deck (${uiState.dueFlashcardCount} Due)",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = "Spaced repetition recall session is ready. Tap to review now.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Default.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
                                 }
                             }
                         }
@@ -408,20 +323,6 @@ fun HomeScreen(
                         isTab = true,
                         onTakeTest = onTakeMockTest,
                         onViewResult = onViewMockTestResult
-                    )
-                }
-                2 -> {
-                    KnowledgeGraphScreen(
-                        isTab = true,
-                        onNavigateToChapter = { pId, cId ->
-                            onNavigateToWorkspace(pId, cId)
-                        }
-                    )
-                }
-                3 -> {
-                    FlashcardReviewScreen(
-                        isTab = true,
-                        onNavigateBack = { selectedTab = 0 }
                     )
                 }
             }

@@ -21,10 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BubbleChart
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,10 +52,8 @@ import org.opened.app.ui.navigation.Screen
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
-import org.opened.desktop.ui.screens.DesktopFlashcardReviewScreen
 import org.opened.desktop.ui.screens.DesktopHomeScreen
 import org.opened.desktop.ui.screens.DesktopInteractiveLabScreen
-import org.opened.desktop.ui.screens.DesktopKnowledgeGraphScreen
 import org.opened.desktop.ui.screens.DesktopMockTestListScreen
 import org.opened.desktop.ui.screens.DesktopMockTestResultScreen
 import org.opened.desktop.ui.screens.DesktopSettingsScreen
@@ -79,7 +74,6 @@ fun DesktopAppShell(
     onSelectThemeMode: (DesktopThemeMode) -> Unit
 ) {
     val tokens = LocalDesktopTokens.current
-    val dueFlashcardCount by container.repository.getDueFlashcardCount().collectAsState(initial = 0)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Home.route
 
@@ -169,19 +163,6 @@ fun DesktopAppShell(
                     onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
                 )
                 SidebarNavItem(
-                    icon = Icons.Default.BubbleChart,
-                    label = "Knowledge Graph",
-                    selected = currentRoute == Screen.KnowledgeGraph.route,
-                    onClick = { navigateTopLevel(Screen.KnowledgeGraph.route) }
-                )
-                SidebarNavItem(
-                    icon = Icons.Default.Style,
-                    label = "Flashcards",
-                    selected = currentRoute == Screen.FlashcardReview.route,
-                    badgeCount = dueFlashcardCount,
-                    onClick = { navigateTopLevel(Screen.FlashcardReview.route) }
-                )
-                SidebarNavItem(
                     icon = Icons.Default.Science,
                     label = "Interactive Lab",
                     selected = currentRoute == ROUTE_DESKTOP_LAB,
@@ -235,7 +216,6 @@ fun DesktopAppShell(
                             navController.navigate(Screen.Workspace.createRoute(pathId, chapterId))
                         },
                         onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                        onNavigateToFlashcards = { navController.navigate(Screen.FlashcardReview.route) },
                         onNavigateToMockTests = { pathId ->
                             navController.navigate(Screen.MockTestList.createRoute(pathId))
                         },
@@ -335,20 +315,6 @@ fun DesktopAppShell(
                             navController.navigate(Screen.TakeMockTest.createRoute(retakeId)) {
                                 popUpTo(Screen.MockTestResult.route) { inclusive = true }
                             }
-                        }
-                    )
-                }
-
-                composable(Screen.FlashcardReview.route) {
-                    DesktopFlashcardReviewScreen(
-                        onNavigateBack = { navigateTopLevel(Screen.Home.route) }
-                    )
-                }
-
-                composable(Screen.KnowledgeGraph.route) {
-                    DesktopKnowledgeGraphScreen(
-                        onNavigateToChapter = { pathId, chapterId ->
-                            navController.navigate(Screen.Workspace.createRoute(pathId, chapterId))
                         }
                     )
                 }

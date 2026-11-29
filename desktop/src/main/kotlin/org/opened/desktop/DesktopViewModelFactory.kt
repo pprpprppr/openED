@@ -42,7 +42,6 @@ class DesktopAppContainer {
     val apiKeyStorage = DesktopApiKeyStorage()
     val preferencesStore = DesktopUserPreferencesRepository()
     val repository = DesktopOpenEDRepository()
-    val ttsManager = DesktopTtsManager()
 
     private val tokenUsageTracker = TokenUsageTracker()
     private val geminiApiClient = GeminiApiClient(okHttpClient, apiKeyStorage)
@@ -72,7 +71,7 @@ class DesktopAppContainer {
             return when (modelClass) {
                 HomeViewModel::class -> HomeViewModel(repository, apiKeyStorage, preferencesStore) as T
                 DiagnosticWizardViewModel::class -> DiagnosticWizardViewModel(aiLearningEngine, preferencesStore) as T
-                CourseWorkspaceViewModel::class -> CourseWorkspaceViewModel(repository, aiLearningEngine, ttsManager, preferencesStore) as T
+                CourseWorkspaceViewModel::class -> CourseWorkspaceViewModel(repository, aiLearningEngine, preferencesStore) as T
                 MockTestListViewModel::class -> MockTestListViewModel(repository, aiLearningEngine) as T
                 TakeMockTestViewModel::class -> TakeMockTestViewModel(repository, aiLearningEngine) as T
                 MockTestResultViewModel::class -> MockTestResultViewModel(repository) as T

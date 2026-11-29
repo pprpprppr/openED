@@ -4,10 +4,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.formdev.flatlaf.FlatDarkLaf
+import com.formdev.flatlaf.FlatLightLaf
+import java.awt.Window as AwtWindow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -34,9 +39,15 @@ import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 import javax.swing.UIManager
 
+val LocalDesktopWindow = staticCompositionLocalOf<AwtWindow?> { null }
+
 fun main() {
     runCatching {
-        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        FlatDarkLaf.setup()
+    }.onFailure {
+        runCatching {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
+        }
     }
 
     val container = DesktopAppContainer()
@@ -51,7 +62,6 @@ fun main() {
 
         Window(
             onCloseRequest = {
-                container.ttsManager.shutdown()
                 exitApplication()
             },
             state = windowState,
@@ -68,12 +78,23 @@ fun main() {
         ) {
             window.minimumSize = Dimension(960, 620)
 
+            LaunchedEffect(themeMode) {
+                runCatching {
+                    if (themeMode == DesktopThemeMode.MODERN_WHITE) {
+                        FlatLightLaf.setup()
+                    } else {
+                        FlatDarkLaf.setup()
+                    }
+                }
+            }
+
             DesktopOpenEDTheme(
                 themeMode = themeMode,
                 highContrast = userPrefs.highContrastEnabled,
                 reducedMotion = userPrefs.reducedMotionEnabled
             ) {
                 CompositionLocalProvider(
+                    LocalDesktopWindow provides window,
                     LocalOpenEdViewModelFactory provides container.viewModelFactory,
                     LocalPlatformBackupSection provides { uiState, vm ->
                         DesktopBackupAndExportSection(uiState = uiState, viewModel = vm)

@@ -9,7 +9,6 @@ import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.PlatformBackupGateway
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.core.sync.SyncManager
-import org.opened.app.core.tts.TtsController
 import org.opened.app.domain.repository.OpenEDRepository
 import org.opened.app.ui.flashcards.FlashcardReviewViewModel
 import org.opened.app.ui.graph.KnowledgeGraphViewModel
@@ -31,7 +30,6 @@ class AndroidViewModelFactory @Inject constructor(
     private val preferencesStore: UserPreferencesStore,
     private val aiLearningEngine: AiLearningEngine,
     private val adaptiveLearningEngine: AdaptiveLearningEngine,
-    private val ttsController: TtsController,
     private val backupGateway: PlatformBackupGateway,
     private val multiAiClient: MultiAiClient,
     private val syncManager: SyncManager
@@ -45,7 +43,7 @@ class AndroidViewModelFactory @Inject constructor(
             modelClass.isAssignableFrom(DiagnosticWizardViewModel::class.java) ->
                 DiagnosticWizardViewModel(aiLearningEngine, preferencesStore) as T
             modelClass.isAssignableFrom(CourseWorkspaceViewModel::class.java) ->
-                CourseWorkspaceViewModel(repository, aiLearningEngine, ttsController, preferencesStore) as T
+                CourseWorkspaceViewModel(repository, aiLearningEngine, preferencesStore) as T
             modelClass.isAssignableFrom(MockTestListViewModel::class.java) ->
                 MockTestListViewModel(repository, aiLearningEngine) as T
             modelClass.isAssignableFrom(TakeMockTestViewModel::class.java) ->

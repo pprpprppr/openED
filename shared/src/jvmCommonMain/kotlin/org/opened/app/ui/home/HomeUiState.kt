@@ -13,6 +13,5 @@ data class HomeUiState(
     val isLoading: Boolean = false,
     val hasApiKey: Boolean = true,
     val activeProviderName: String = "AI",
-    val dueFlashcardCount: Int = 0,
     val errorMessage: String? = null
 )

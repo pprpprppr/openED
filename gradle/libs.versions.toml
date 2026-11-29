@@ -27,6 +27,7 @@ jetbrainsLifecycle = "2.8.4"
 jetbrainsNavigation = "2.8.0-alpha10"
 sqliteJdbc = "3.47.1.0"
 javaxInject = "1"
+flatlaf = "3.8"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -85,6 +86,7 @@ kotlinx-coroutines-swing = { group = "org.jetbrains.kotlinx", name = "kotlinx-co
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
 sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 javax-inject = { group = "javax.inject", name = "javax.inject", version.ref = "javaxInject" }
+flatlaf = { group = "com.formdev", name = "flatlaf", version.ref = "flatlaf" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

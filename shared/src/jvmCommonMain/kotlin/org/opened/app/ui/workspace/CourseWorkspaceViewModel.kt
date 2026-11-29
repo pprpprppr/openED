@@ -20,13 +20,8 @@ import org.opened.app.core.ai.RefineAction
 import org.opened.app.core.ai.formatUserFriendlyAiError
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.core.database.entity.ChapterQaEntity
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.database.model.ChapterWithDetails
-import org.opened.app.core.tts.MarkdownStripper
-import org.opened.app.core.tts.TtsController
-import org.opened.app.core.tts.TtsPlaybackState
-import org.opened.app.core.tts.TtsState
 import org.opened.app.domain.repository.OpenEDRepository
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,7 +31,6 @@ import javax.inject.Inject
 class CourseWorkspaceViewModel @Inject constructor(
     private val repository: OpenEDRepository,
     private val aiLearningEngine: AiLearningEngine,
-    private val ttsManager: TtsController,
     private val preferencesRepository: UserPreferencesStore
 ) : ViewModel() {
 
@@ -46,7 +40,6 @@ class CourseWorkspaceViewModel @Inject constructor(
             it.copy(
                 errorMessage = formatUserFriendlyAiError(throwable.localizedMessage ?: "An unexpected error occurred in workspace."),
                 isStreaming = false,
-                isGeneratingFlashcards = false,
                 isRefining = false,
                 isAskingQuestion = false
             )
@@ -56,17 +49,13 @@ class CourseWorkspaceViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(CourseWorkspaceUiState())
     val uiState: StateFlow<CourseWorkspaceUiState> = _uiState.asStateFlow()
 
-    val ttsState: StateFlow<TtsState> = ttsManager.state
-
     private var workspaceJob: Job? = null
     private var chapterJob: Job? = null
-    private var flashcardsJob: Job? = null
     private var streamingJob: Job? = null
     private var currentPathId: String = ""
 
     init {
         observeActiveProvider()
-        observeTtsErrors()
     }
 
     private fun observeActiveProvider() {
@@ -74,16 +63,6 @@ class CourseWorkspaceViewModel @Inject constructor(
             preferencesRepository.userPreferencesFlow.collectLatest { prefs ->
                 val provider = AiProvider.fromId(prefs.selectedProvider)
                 _uiState.update { it.copy(activeProviderName = provider.displayName) }
-            }
-        }
-    }
-
-    private fun observeTtsErrors() {
-        viewModelScope.launch {
-            ttsManager.state.collectLatest { state ->
-                if (state.errorMessage != null && state.playbackState == TtsPlaybackState.ERROR) {
-                    _uiState.update { it.copy(errorMessage = state.errorMessage) }
-                }
             }
         }
     }
@@ -156,16 +135,12 @@ class CourseWorkspaceViewModel @Inject constructor(
         }
 
         chapterJob?.cancel()
-        flashcardsJob?.cancel()
         // Ensure selectChapter() does NOT cancel an active streamingJob if already streaming for that same chapterId
         val preserveStreaming = sameChapter && streamingJob?.isActive == true
         if (!preserveStreaming) {
             streamingJob?.cancel()
             streamingJob = null
         }
-        try {
-            ttsManager.stop()
-        } catch (_: Exception) {}
 
         // Instant optimistic switch using cached chapter from pathWithModules
         val cachedChapter = _uiState.value.pathWithModules?.allChapters?.find { it.id == chapterId }
@@ -177,10 +152,7 @@ class CourseWorkspaceViewModel @Inject constructor(
                 chapterDetails = immediateDetails ?: (if (sameChapter) it.chapterDetails else null),
                 streamingContent = if (preserveStreaming) it.streamingContent else null,
                 isStreaming = if (preserveStreaming) it.isStreaming else false,
-                errorMessage = null,
-                showTtsPlayer = false,
-                showFlashcardDeck = false,
-                chapterFlashcards = emptyList()
+                errorMessage = null
             )
         }
 
@@ -193,23 +165,6 @@ class CourseWorkspaceViewModel @Inject constructor(
                     }
                     .collectLatest { details ->
                         _uiState.update { it.copy(chapterDetails = details) }
-                    }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.localizedMessage) }
-            }
-        }
-
-        flashcardsJob = viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
-            try {
-                repository.getFlashcardsForChapterFlow(chapterId)
-                    .catch { e ->
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        _uiState.update { it.copy(errorMessage = e.localizedMessage) }
-                    }
-                    .collectLatest { cards ->
-                        _uiState.update { it.copy(chapterFlashcards = cards) }
                     }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -298,63 +253,7 @@ class CourseWorkspaceViewModel @Inject constructor(
         _uiState.update { it.copy(isStreaming = false) }
     }
 
-    // ---- Feature 1: Flashcards ----
-
-    fun onFlashcardsClicked() {
-        val cards = _uiState.value.chapterFlashcards
-        if (cards.isNotEmpty()) {
-            _uiState.update { it.copy(showFlashcardDeck = true) }
-        } else {
-            generateFlashcards()
-        }
-    }
-
-    fun openFlashcardDeck() = _uiState.update { it.copy(showFlashcardDeck = true) }
-    fun closeFlashcardDeck() = _uiState.update { it.copy(showFlashcardDeck = false) }
-
-    fun generateFlashcards() {
-        val chapterId = _uiState.value.activeChapterId ?: return
-        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
-            _uiState.update { it.copy(isGeneratingFlashcards = true, errorMessage = null) }
-            try {
-                aiLearningEngine.generateFlashcards(chapterId)
-                    .onSuccess { cards ->
-                        _uiState.update {
-                            it.copy(
-                                isGeneratingFlashcards = false,
-                                showFlashcardDeck = true,
-                                flashcardSnackMessage = "${cards.size} flashcards generated!"
-                            )
-                        }
-                    }
-                    .onFailure { e ->
-                        _uiState.update {
-                            it.copy(isGeneratingFlashcards = false, errorMessage = formatUserFriendlyAiError(e.localizedMessage ?: "Flashcard generation failed."))
-                        }
-                    }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(isGeneratingFlashcards = false, errorMessage = formatUserFriendlyAiError(e.localizedMessage ?: "Flashcard generation failed."))
-                }
-            }
-        }
-    }
-
-    fun rateFlashcard(card: FlashcardEntity, quality: Int) {
-        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
-            try {
-                aiLearningEngine.reviewFlashcard(card, quality)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Failed to review flashcard.") }
-            }
-        }
-    }
-
-    fun clearFlashcardMessage() = _uiState.update { it.copy(flashcardSnackMessage = null) }
+    fun clearStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
 
     // ---- Feature 2: Mastery ----
 
@@ -364,56 +263,6 @@ class CourseWorkspaceViewModel @Inject constructor(
     // ---- Phase 7: Interactive Laboratory ----
     fun openLabSheet() = _uiState.update { it.copy(showLabSheet = true) }
     fun closeLabSheet() = _uiState.update { it.copy(showLabSheet = false) }
-
-    // ---- Feature 4: TTS ----
-
-    fun toggleTtsPlayer() {
-        val show = !_uiState.value.showTtsPlayer
-        if (show) {
-            try { ttsManager.initialize() } catch (_: Exception) {}
-            val markdown = _uiState.value.chapterDetails?.chapter?.markdownContent
-            if (!markdown.isNullOrBlank() && ttsState.value.playbackState == TtsPlaybackState.IDLE) {
-                ttsPlay()
-            }
-        } else {
-            try { ttsManager.stop() } catch (_: Exception) {}
-        }
-        _uiState.update { it.copy(showTtsPlayer = show) }
-    }
-
-    fun ttsPlay() {
-        val markdown = _uiState.value.chapterDetails?.chapter?.markdownContent ?: return
-        viewModelScope.launch(Dispatchers.Default) {
-            try {
-                val clean = MarkdownStripper.stripForSpeech(markdown)
-                val chunks = MarkdownStripper.chunkForSpeech(clean, maxChunkChars = 1800)
-                if (chunks.isNotEmpty()) {
-                    ttsManager.speakChunks(chunks, startIndex = 0)
-                    _uiState.update { it.copy(showTtsPlayer = true) }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = "TTS playback error: ${e.localizedMessage}") }
-            }
-        }
-    }
-
-    fun ttsPause() {
-        try { ttsManager.pause() } catch (_: Exception) {}
-    }
-
-    fun ttsResume() {
-        try { ttsManager.resume() } catch (_: Exception) {}
-    }
-
-    fun ttsStop() {
-        try { ttsManager.stop() } catch (_: Exception) {}
-    }
-
-    fun ttsSetSpeed(rate: Float) {
-        try { ttsManager.setSpeed(rate) } catch (_: Exception) {}
-    }
 
     // ---- Feature 3: Revision History ----
 
@@ -431,7 +280,7 @@ class CourseWorkspaceViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         showRevisionSheet = false,
-                        flashcardSnackMessage = "Restored previous revision from $dateStr"
+                        statusMessage = "Restored previous revision from $dateStr"
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -499,7 +348,7 @@ class CourseWorkspaceViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isExpandingCourse = false,
-                                flashcardSnackMessage = "Added 2 new modules to the syllabus!"
+                                statusMessage = "Added 2 new modules to the syllabus!"
                             )
                         }
                     },
@@ -543,7 +392,7 @@ class CourseWorkspaceViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isExpandingCourse = false,
-                        flashcardSnackMessage = "Course curriculum and chapters generated successfully!"
+                        statusMessage = "Course curriculum and chapters generated successfully!"
                     )
                 }
             } catch (e: Exception) {
@@ -631,12 +480,5 @@ class CourseWorkspaceViewModel @Inject constructor(
 
     fun clearErrorMessage() {
         _uiState.update { it.copy(errorMessage = null) }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        try {
-            ttsManager.stop()
-        } catch (_: Exception) {}
     }
 }

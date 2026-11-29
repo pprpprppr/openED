@@ -7,8 +7,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import org.opened.app.ui.flashcards.FlashcardReviewScreen
-import org.opened.app.ui.graph.KnowledgeGraphScreen
 import org.opened.app.ui.home.HomeScreen
 import org.opened.app.ui.mocktest.MockTestListScreen
 import org.opened.app.ui.mocktest.MockTestResultScreen
@@ -34,8 +32,6 @@ fun OpenEDNavHost(
                     navController.navigate(Screen.Workspace.createRoute(pathId, chapterId))
                 },
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                onNavigateToFlashcards = { navController.navigate(Screen.FlashcardReview.route) },
-                onNavigateToGraph = { navController.navigate(Screen.KnowledgeGraph.route) },
                 onNavigateToMockTests = { pathId ->
                     navController.navigate(Screen.MockTestList.createRoute(pathId))
                 },
@@ -134,21 +130,6 @@ fun OpenEDNavHost(
         composable(Screen.Settings.route) {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(Screen.FlashcardReview.route) {
-            FlashcardReviewScreen(
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(Screen.KnowledgeGraph.route) {
-            KnowledgeGraphScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onNavigateToChapter = { pathId, chapterId ->
-                    navController.navigate(Screen.Workspace.createRoute(pathId, chapterId))
-                }
             )
         }
     }

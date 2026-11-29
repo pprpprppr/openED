@@ -36,8 +36,11 @@ import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
+import com.formdev.flatlaf.util.SystemFileChooser
+import org.opened.app.core.drive.SyncConflictResolution
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
+import org.opened.app.ui.workspace.CourseWorkspaceViewModel
 import java.io.File
 import java.util.concurrent.CompletableFuture
 
@@ -499,6 +502,94 @@ class DesktopCoreTest {
         repo.upsertMockTestHeader(MockTestEntity("t-real", "real-k8s", "K8s Exam", ExamCategory.CERTIFICATION, "CKA", 5, 10))
         repo.deleteMockTest("t-real")
         assertNotNull(repo.getStudyPathWithModules("real-k8s"))
+    }
+
+    @Test
+    fun `native system file chooser configures save and open dialogs and enforces extensions`() {
+        val backupDir = File(tempFolder.root, "backups")
+        val saveChooser = createSystemFileChooser(
+            dialogTitle = "Save openED Backup",
+            initialDirectory = backupDir,
+            filterDescription = "ZIP Archives (*.zip)",
+            extension = "zip",
+            defaultFileName = "opened_backup_v1.zip"
+        )
+        assertTrue(backupDir.exists())
+        assertEquals("Save openED Backup", saveChooser.dialogTitle)
+        assertEquals(backupDir, saveChooser.currentDirectory)
+        assertEquals(File(backupDir, "opened_backup_v1.zip"), saveChooser.selectedFile)
+        assertEquals("zip", saveChooser.getPlatformProperty(SystemFileChooser.WINDOWS_DEFAULT_EXTENSION))
+        assertTrue(saveChooser.fileFilter is SystemFileChooser.FileNameExtensionFilter)
+
+        val openChooser = createSystemFileChooser(
+            dialogTitle = "Select openED Backup (.zip)",
+            initialDirectory = backupDir,
+            filterDescription = "ZIP Archives (*.zip)",
+            extension = "zip"
+        )
+        assertEquals("Select openED Backup (.zip)", openChooser.dialogTitle)
+        assertEquals(null, openChooser.selectedFile)
+        assertEquals(null, openChooser.getPlatformProperty<String>(SystemFileChooser.WINDOWS_DEFAULT_EXTENSION))
+
+        assertEquals(
+            File(backupDir, "my_backup.zip"),
+            ensureFileExtension(File(backupDir, "my_backup"), backupDir, "zip")
+        )
+        assertEquals(
+            File(backupDir, "my_backup.ZIP"),
+            ensureFileExtension(File(backupDir, "my_backup.ZIP"), backupDir, "zip")
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `backup gateway roundtrip and workspace viewmodel preserve course and revision functionality`() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val dbFile = File(tempFolder.root, "test_backup_ws.db")
+            val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+            val prefs = InMemoryPrefsStore()
+            val gateway = DesktopBackupGateway(repo, prefs)
+            val engine = createTestAiEngine(repo)
+
+            val path = StudyPathEntity("path-b", "Systems", "Linux", "INTERMEDIATE", "[]")
+            val mod = ModuleEntity("mod-b", "path-b", "Kernel", 0, "Core")
+            val chap = ChapterEntity("chap-b", "mod-b", "path-b", "Syscalls", 0)
+            repo.saveStudyPathWithModules(path, listOf(mod to listOf(chap)))
+            repo.updateChapterContent("chap-b", "# Syscalls\nInitial body", ChapterStatus.COMPLETED)
+            repo.addChapterRevision("chap-b", "# Syscalls\nEarlier body", "Initial draft")
+
+            val zipBytes = gateway.createBackupZipBytes()
+            val dbFile2 = File(tempFolder.root, "test_backup_ws_restored.db")
+            val repo2 = DesktopOpenEDRepository(dbFile2.absolutePath)
+            val gateway2 = DesktopBackupGateway(repo2, prefs)
+            gateway2.restoreFromZipBytes(zipBytes, SyncConflictResolution.OVERWRITE_LOCAL)
+
+            val restored = repo2.getStudyPathWithModules("path-b")
+            assertNotNull(restored)
+            assertEquals("Systems", restored!!.studyPath.title)
+
+            val wsVm = CourseWorkspaceViewModel(repo2, engine, prefs)
+            wsVm.initWorkspace("path-b", "chap-b")
+            withTimeout(5000L) {
+                while (wsVm.uiState.value.chapterDetails?.revisions.isNullOrEmpty()) {
+                    delay(10L)
+                }
+            }
+            val rev = wsVm.uiState.value.chapterDetails!!.revisions.first()
+            wsVm.restoreRevision(rev)
+            withTimeout(5000L) {
+                while (wsVm.uiState.value.statusMessage == null) {
+                    delay(10L)
+                }
+            }
+            assertTrue(wsVm.uiState.value.statusMessage!!.contains("Restored previous revision"))
+            wsVm.clearStatusMessage()
+            assertEquals(null, wsVm.uiState.value.statusMessage)
+            assertEquals("# Syscalls\nEarlier body", repo2.getChapter("chap-b")?.markdownContent)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {

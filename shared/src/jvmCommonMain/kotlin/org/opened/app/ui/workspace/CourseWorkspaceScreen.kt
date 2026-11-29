@@ -38,7 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
@@ -51,9 +50,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.StopCircle
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,7 +58,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -101,13 +96,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.opened.app.core.ai.AcademicDomainClassifier
 import org.opened.app.core.database.model.ChapterStatus
-import org.opened.app.core.tts.TtsPlaybackState
 import org.opened.app.ui.components.InlineRefineBottomSheet
-import org.opened.app.ui.components.OutgoingBacklinksSection
 import org.opened.app.ui.components.RichMarkdownRenderer
 import org.opened.app.ui.components.SocraticQaBottomSheet
 import org.opened.app.ui.components.SocraticQaSection
-import org.opened.app.ui.flashcards.FlashcardDeckBottomSheet
 import org.opened.app.ui.mastery.MasteryBottomSheet
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,8 +112,6 @@ fun CourseWorkspaceScreen(
     viewModel: CourseWorkspaceViewModel = openEdViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
-    val isTtsActive = uiState.showTtsPlayer || ttsState.playbackState == TtsPlaybackState.PLAYING || ttsState.playbackState == TtsPlaybackState.PAUSED
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -137,10 +127,10 @@ fun CourseWorkspaceScreen(
         }
     }
 
-    LaunchedEffect(uiState.flashcardSnackMessage) {
-        uiState.flashcardSnackMessage?.let { msg ->
+    LaunchedEffect(uiState.statusMessage) {
+        uiState.statusMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearFlashcardMessage()
+            viewModel.clearStatusMessage()
         }
     }
 
@@ -233,35 +223,6 @@ fun CourseWorkspaceScreen(
                     },
                     actions = {
                         if (currentChapter != null && currentChapter.markdownContent.isNotBlank() && !uiState.isStreaming) {
-                            // Flashcards BadgedBox icon
-                            BadgedBox(
-                                badge = {
-                                    if (uiState.chapterFlashcards.isNotEmpty()) {
-                                        Badge { Text(uiState.chapterFlashcards.size.toString()) }
-                                    }
-                                }
-                            ) {
-                                IconButton(
-                                    onClick = { viewModel.onFlashcardsClicked() },
-                                    enabled = !uiState.isGeneratingFlashcards
-                                ) {
-                                    if (uiState.isGeneratingFlashcards) {
-                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(imageVector = Icons.Default.Style, contentDescription = "Flashcards")
-                                    }
-                                }
-                            }
-
-                            // TTS VolumeUp toggle
-                            IconButton(onClick = { viewModel.toggleTtsPlayer() }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Commute Audio Reader",
-                                    tint = if (isTtsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
                             // Interactive Knowledge Lab toggle
                             IconButton(onClick = { viewModel.openLabSheet() }) {
                                 Icon(
@@ -449,19 +410,6 @@ fun CourseWorkspaceScreen(
                                 )
                             }
 
-                            // Knowledge Graph Links & Backlinks Section
-                            item {
-                                Spacer(modifier = Modifier.height(28.dp))
-                                OutgoingBacklinksSection(
-                                    outgoingChapters = chapterDetails.outgoingChapters,
-                                    backlinkChapters = chapterDetails.backlinkChapters,
-                                    onChapterClick = { viewModel.navigateToChapterByTitle(it) },
-                                    onGenerateTangent = { concept ->
-                                        viewModel.generateTangent(concept)
-                                    }
-                                )
-                            }
-
                             // Socratic Q&A Section
                             item {
                                 Spacer(modifier = Modifier.height(20.dp))
@@ -521,34 +469,14 @@ fun CourseWorkspaceScreen(
 
                                         Spacer(modifier = Modifier.height(14.dp))
 
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        Button(
+                                            onClick = { viewModel.openMasterySheet() },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Button(
-                                                onClick = { viewModel.openMasterySheet() },
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Test Mastery", style = MaterialTheme.typography.labelMedium)
-                                            }
-
-                                            FilledTonalButton(
-                                                onClick = { viewModel.generateFlashcards() },
-                                                enabled = !uiState.isGeneratingFlashcards,
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                if (uiState.isGeneratingFlashcards) {
-                                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                                } else {
-                                                    Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("Flashcards", style = MaterialTheme.typography.labelMedium)
-                                                }
-                                            }
+                                            Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Test Mastery", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
@@ -576,19 +504,6 @@ fun CourseWorkspaceScreen(
                         horizontalAlignment = if (isDockExpanded) Alignment.CenterHorizontally else Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // TTS mini-player sits above the dock when active
-                        AnimatedVisibility(visible = isTtsActive) {
-                            TtsMiniPlayer(
-                                ttsState = ttsState,
-                                onPlay = { viewModel.ttsPlay() },
-                                onPause = { viewModel.ttsPause() },
-                                onResume = { viewModel.ttsResume() },
-                                onStop = { viewModel.ttsStop() },
-                                onSetSpeed = { viewModel.ttsSetSpeed(it) },
-                                onDismiss = { viewModel.toggleTtsPlayer() }
-                            )
-                        }
-
                         // Minimized AI Shortcut Button (Compact, doesn't block reading content)
                         AnimatedVisibility(
                             visible = !isDockExpanded,
@@ -622,22 +537,6 @@ fun CourseWorkspaceScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    if (uiState.chapterFlashcards.isNotEmpty()) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(18.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = "${uiState.chapterFlashcards.size}",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onTertiary
-                                                )
-                                            }
-                                        }
-                                    }
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowUp,
                                         contentDescription = "Expand tools",
@@ -691,17 +590,7 @@ fun CourseWorkspaceScreen(
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    // 3. Cards
-                                    WorkspaceDockItem(
-                                        icon = Icons.Default.Style,
-                                        label = "Cards",
-                                        badgeCount = uiState.chapterFlashcards.size,
-                                        accentColor = MaterialTheme.colorScheme.tertiary,
-                                        onClick = { viewModel.onFlashcardsClicked() },
-                                        modifier = Modifier.weight(1f)
-                                    )
-
-                                    // 4. Socratic Q&A
+                                    // 3. Socratic Q&A
                                     WorkspaceDockItem(
                                         icon = Icons.AutoMirrored.Filled.Chat,
                                         label = "Ask AI",
@@ -711,7 +600,7 @@ fun CourseWorkspaceScreen(
                                         modifier = Modifier.weight(1f)
                                     )
 
-                                    // 5. Minimize toggle button
+                                    // 4. Minimize toggle button
                                     IconButton(
                                         onClick = { isDockExpanded = false },
                                         modifier = Modifier.size(34.dp)
@@ -775,18 +664,6 @@ fun CourseWorkspaceScreen(
                 onAppendToChapter = { qa -> viewModel.appendQaToChapter(qa) },
                 onChapterClick = { title -> viewModel.navigateToChapterByTitle(title) },
                 onDismiss = { viewModel.closeSocraticQaSheet() }
-            )
-        }
-
-        // Chapter Flashcard Deck Bottom Sheet
-        if (uiState.showFlashcardDeck) {
-            FlashcardDeckBottomSheet(
-                cards = uiState.chapterFlashcards,
-                isGenerating = uiState.isGeneratingFlashcards,
-                onDismiss = { viewModel.closeFlashcardDeck() },
-                onRateCard = { card, rating -> viewModel.rateFlashcard(card, rating) },
-                onGenerateMore = { viewModel.generateFlashcards() },
-                onChapterClick = { title -> viewModel.navigateToChapterByTitle(title) }
             )
         }
 
@@ -876,7 +753,7 @@ private fun EmptyChapterCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Tap below to stream a personalized, comprehensive lesson for '$chapterTitle' complete with LaTeX derivations, code examples, and knowledge-graph links.",
+                text = "Tap below to stream a personalized, comprehensive lesson for '$chapterTitle' complete with LaTeX derivations, code examples, and structured explanations.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center

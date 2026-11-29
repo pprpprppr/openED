@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,7 +83,6 @@ fun DesktopHomeScreen(
     onNavigateToWizard: () -> Unit,
     onNavigateToWorkspace: (String, String?) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToFlashcards: () -> Unit,
     onNavigateToMockTests: (String) -> Unit,
     onOpenLab: () -> Unit,
     viewModel: HomeViewModel = openEdViewModel()
@@ -156,7 +153,7 @@ fun DesktopHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Contextual Status Banners Row
-                if (!uiState.hasApiKey || uiState.dueFlashcardCount > 0) {
+                if (!uiState.hasApiKey) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -194,42 +191,6 @@ fun DesktopHomeScreen(
                                             color = tokens.textMuted
                                         )
                                     }
-                                }
-                            }
-                        }
-
-                        if (uiState.dueFlashcardCount > 0) {
-                            DesktopCard(
-                                onClick = onNavigateToFlashcards,
-                                modifier = Modifier.weight(1f),
-                                borderColor = tokens.accent.copy(alpha = 0.45f),
-                                contentPadding = 14.dp
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = tokens.accentSoft,
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Style, null, tint = tokens.accent, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${uiState.dueFlashcardCount} Flashcards Due for Review",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = tokens.textPrimary
-                                        )
-                                        Text(
-                                            text = "Launch spaced repetition session now.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = tokens.textMuted
-                                        )
-                                    }
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = tokens.accent, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -319,7 +280,7 @@ fun DesktopHomeScreen(
             onDismissRequest = { courseToDelete = null },
             title = { Text("Delete Course?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("This permanently removes \"${pending.studyPath.title}\", its chapters, flashcards, revisions, and mock tests from your local library.")
+                Text("This permanently removes \"${pending.studyPath.title}\", its chapters, revisions, and mock tests from your local library.")
             },
             confirmButton = {
                 Button(

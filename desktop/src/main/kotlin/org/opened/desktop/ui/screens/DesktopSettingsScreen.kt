@@ -755,7 +755,7 @@ private fun DesktopLocalizationAccessibilitySettings(
         Spacer(modifier = Modifier.height(12.dp))
         DesktopSettingSwitchRow(
             title = "Reduced Motion",
-            subtitle = "Minimizes dynamic animations across flashcards and screens.",
+            subtitle = "Minimizes dynamic animations across screens.",
             checked = uiState.reducedMotionEnabled,
             onCheckedChange = viewModel::setReducedMotionEnabled
         )

@@ -46,7 +46,6 @@ class HomeViewModel @Inject constructor(
     init {
         checkApiKey()
         loadStudyPaths()
-        observeDueFlashcardCount()
     }
 
     fun checkApiKey() {
@@ -80,25 +79,6 @@ class HomeViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage ?: "Failed to load courses.") }
-            }
-        }
-    }
-
-    private fun observeDueFlashcardCount() {
-        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
-            try {
-                repository.getDueFlashcardCount()
-                    .catch { e ->
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        _uiState.update { it.copy(errorMessage = e.localizedMessage) }
-                    }
-                    .collectLatest { count ->
-                        _uiState.update { it.copy(dueFlashcardCount = count) }
-                    }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.localizedMessage) }
             }
         }
     }

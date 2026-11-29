@@ -451,34 +451,6 @@ fun AndroidBackupAndExportSection(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Export Obsidian Vault")
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text("Export Flashcards as Anki Deck (.tsv)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text("Exports all generated flashcards as a tab-separated file ready for Anki import.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = {
-                        viewModel.exportAnkiCsv { file ->
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/tab-separated-values"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Anki Deck"))
-                        }
-                    },
-                    enabled = !uiState.isBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.CloudSync, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export Anki Flashcards")
-                }
             }
         }
     }
