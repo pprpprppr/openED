@@ -5,7 +5,6 @@
     <!-- Navigation -->
     <string name="nav_home">Inicio</string>
     <string name="nav_courses">Cursos</string>
-    <string name="nav_flashcards">Tarjetas de Repaso</string>
     <string name="nav_settings">Ajustes</string>
     <string name="nav_back">Atrás</string>
     <string name="nav_close">Cerrar</string>
@@ -15,13 +14,11 @@
     <string name="home_subtitle">Tu universidad autodirigida offline impulsada por IA</string>
     <string name="home_create_course">Nueva Ruta de Estudio</string>
     <string name="home_search_placeholder">Buscar conceptos, capítulos, fórmulas…</string>
-    <string name="home_due_reviews">Pendientes de Repaso</string>
     <string name="home_recent_courses">Mis Cursos</string>
     <string name="home_no_courses">No hay rutas creadas aún. ¡Comienza arriba!</string>
     <string name="home_progress">Progreso</string>
     <string name="home_documents">Biblioteca de Investigación</string>
     <string name="home_import_document">Importar Documento</string>
-    <string name="home_interactive_lab_shortcut">Laboratorio Interactivo</string>
 
     <!-- Diagnostic & Course Wizard -->
     <string name="wizard_title">Arquitecto de Cursos</string>
@@ -43,7 +40,6 @@
     <string name="course_refine">Refinar Contenido</string>
     <string name="course_qa">Mentor Socrático</string>
     <string name="course_mastery">Evaluación de Maestría</string>
-    <string name="course_interactive_lab">Laboratorio Interactivo</string>
     <string name="course_listen">Escuchar</string>
     <string name="course_revisions">Historial de Revisiones</string>
     <string name="course_evidence_badge">Fundamentación en Evidencia</string>
@@ -52,30 +48,11 @@
     <string name="course_disclaimer_legal">Aviso legal: Este contenido es exclusivamente para fines educativos y teóricos. No constituye asesoría jurídica.</string>
     <string name="course_disclaimer_financial">Aviso financiero: Este material es solo para educación conceptual económica y financiera, no asesoramiento de inversión.</string>
 
-    <!-- Interactive Knowledge Laboratory -->
-    <string name="lab_title">Laboratorio Interactivo de Conocimiento</string>
-    <string name="lab_math_plot">Gráfico de Función Matemática 2D</string>
-    <string name="lab_physics">Simulación Cinemática</string>
-    <string name="lab_economics">Mercado de Oferta y Demanda</string>
-    <string name="lab_biology">Ruta de Bioenergética Celular</string>
-    <string name="lab_history">Línea de Tiempo Geopolítica e Histórica</string>
-    <string name="lab_logic">Mapa de Argumentación Epistémica</string>
-    <string name="lab_reset">Restablecer</string>
-    <string name="lab_zoom_in">Acercar</string>
-    <string name="lab_zoom_out">Alejar</string>
-    <string name="lab_pan">Desplazar</string>
-
-    <!-- Mastery & FSRS Flashcards -->
+    <!-- Mastery -->
     <string name="mastery_title">Maestría del Capítulo</string>
     <string name="mastery_feynman_title">Explicación Técnica Feynman</string>
     <string name="mastery_quiz_title">Cuestionario Conceptual Adaptativo</string>
     <string name="mastery_score">Puntuación de Maestría: %1$d%%</string>
-    <string name="fsrs_again">Repetir</string>
-    <string name="fsrs_hard">Difícil</string>
-    <string name="fsrs_good">Bueno</string>
-    <string name="fsrs_easy">Fácil</string>
-    <string name="fsrs_flip_card">Voltear Tarjeta</string>
-    <string name="fsrs_no_cards_due">¡No hay tarjetas pendientes de repaso en este momento! ¡Excelente trabajo!</string>
     <string name="remedial_lesson_title">Microlección de Refuerzo</string>
 
     <!-- Settings & Customization -->
@@ -101,7 +78,6 @@
     <string name="cd_math_formula">Formulación matemática: %1$s</string>
     <string name="cd_diagram">Diagrama conceptual: %1$s</string>
     <string name="cd_chart">Gráfico de datos: %1$s</string>
-    <string name="cd_interactive_canvas">Lienzo interactivo de visualización: %1$s</string>
     <string name="cd_close">Cerrar</string>
     <string name="cd_open_drawer">Abrir menú de navegación</string>
     <string name="cd_back">Navegar hacia arriba</string>

@@ -169,23 +169,12 @@ fun RichMarkdownRenderer(
                     }
 
                     is MarkdownNode.Code -> {
-                        Spacer(modifier = Modifier.height(10.dp))
                         val cleanLang = node.language.trim().lowercase()
-                        if (cleanLang.startsWith("interactive-lab:") || cleanLang == "interactive-lab") {
-                            val labType = cleanLang.removePrefix("interactive-lab:").trim()
-                            when (labType) {
-                                "math" -> org.opened.app.ui.laboratory.InteractiveMathPlotCanvas()
-                                "physics" -> org.opened.app.ui.laboratory.InteractivePhysicsSimulationCanvas()
-                                "economics", "economy" -> org.opened.app.ui.laboratory.InteractiveEconomicsMarketCanvas()
-                                "biology", "bio" -> org.opened.app.ui.laboratory.InteractiveBiologicalPathwayCanvas()
-                                "timeline", "history" -> org.opened.app.ui.laboratory.InteractiveHistoricalTimelineCanvas()
-                                "argument", "logic" -> org.opened.app.ui.laboratory.InteractiveLogicalArgumentMapCanvas()
-                                else -> org.opened.app.ui.laboratory.InteractiveMathPlotCanvas()
-                            }
-                        } else {
+                        if (!cleanLang.startsWith("interactive-lab:") && cleanLang != "interactive-lab") {
+                            Spacer(modifier = Modifier.height(10.dp))
                             CodeBlockView(code = node.content, language = node.language)
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     is MarkdownNode.Math -> {
@@ -553,6 +542,7 @@ private fun parseMarkdownInternal(raw: String): List<MarkdownNode> = runCatching
                 }
                 "chart", "plot" -> nodes.add(MarkdownNode.Chart(content, isComplete = closed))
                 "math", "latex", "tex" -> nodes.add(MarkdownNode.Math(content, isComplete = closed))
+                "interactive-lab" -> Unit // Legacy interactive-lab blocks are retired; omit raw JSON/config
                 else -> nodes.add(MarkdownNode.Code(language = infoString, content = content, isComplete = closed))
             }
             continue

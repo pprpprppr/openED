@@ -32,7 +32,6 @@ import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.ExamCategory
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -586,92 +585,6 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
 
     private fun cleanJsonOutput(raw: String): String {
         return JsonRepairer.cleanAndRepairJson(raw)
-    }
-
-    // -------------------------------------------------------------------------
-    // Feature 1: Spaced Repetition Flashcards
-    // -------------------------------------------------------------------------
-
-    suspend fun generateFlashcards(chapterId: String): Result<List<FlashcardEntity>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val chapter = requireNotNull(repository.getChapter(chapterId)) { "Chapter not found" }
-            require(chapter.markdownContent.isNotBlank()) { "Chapter has no content yet. Generate content first." }
-            val prefs = preferencesRepository.userPreferencesFlow.first()
-            val studyPath = repository.getStudyPathWithModules(chapter.pathId)?.studyPath
-            val effectiveSystemInstruction = buildSystemInstruction(
-                prefs = prefs,
-                userLevel = studyPath?.userLevel ?: "INTERMEDIATE",
-                customInstructionsOverride = studyPath?.customPrompt?.ifBlank { null }
-            )
-
-            val prompt = Prompts.generateFlashcardsPrompt(chapter.title, chapter.markdownContent)
-            val raw = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = true,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
-            )
-            val cleaned = cleanJsonOutput(raw)
-            val response = json.decodeFromString(FlashcardGenerationResponse.serializer(), cleaned)
-
-            val now = System.currentTimeMillis()
-            val entities = response.flashcards.map { item ->
-                FlashcardEntity(
-                    id = UUID.randomUUID().toString(),
-                    chapterId = chapterId,
-                    pathId = chapter.pathId,
-                    front = item.front,
-                    back = item.back,
-                    intervalDays = 1,
-                    easeFactor = 2.5f,
-                    repetitions = 0,
-                    nextReviewTimestamp = now,
-                    createdAt = now
-                )
-            }
-            repository.insertFlashcards(entities)
-            entities
-        }
-    }
-
-    /**
-     * FSRS / SM-2 algorithm: updates flashcard scheduling based on quality rating.
-     * @param quality 0=Again, 1=Hard, 2=Good, 3=Easy
-     */
-    suspend fun reviewFlashcard(card: FlashcardEntity, quality: Int): Result<FlashcardEntity> = withContext(Dispatchers.IO) {
-        runCatching {
-            val rating = when (quality) {
-                0 -> org.opened.app.core.learning.FsrsRating.AGAIN
-                1 -> org.opened.app.core.learning.FsrsRating.HARD
-                2 -> org.opened.app.core.learning.FsrsRating.GOOD
-                else -> org.opened.app.core.learning.FsrsRating.EASY
-            }
-            val elapsedDays = if (card.lastReviewTimestamp > 0L) {
-                ((System.currentTimeMillis() - card.lastReviewTimestamp) / (24L * 60L * 60L * 1000L)).toInt().coerceAtLeast(0)
-            } else {
-                card.elapsedDays
-            }
-
-            val fsrs = org.opened.app.core.learning.FlashcardScheduler.calculateFsrsNextReview(
-                card = card,
-                rating = rating,
-                elapsedDays = elapsedDays
-            )
-            val nextReview = System.currentTimeMillis() + fsrs.intervalDays * 24L * 60L * 60L * 1000L
-            val updated = card.copy(
-                intervalDays = fsrs.intervalDays,
-                easeFactor = card.easeFactor,
-                repetitions = fsrs.repetitions,
-                nextReviewTimestamp = nextReview,
-                stability = fsrs.stability,
-                difficulty = fsrs.difficulty,
-                state = fsrs.state.value,
-                elapsedDays = elapsedDays,
-                lastReviewTimestamp = System.currentTimeMillis()
-            )
-            repository.updateFlashcard(updated)
-            updated
-        }
     }
 
     // -------------------------------------------------------------------------

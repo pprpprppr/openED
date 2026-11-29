@@ -897,31 +897,6 @@ Provide a clear, engaging, and pedagogically sound Socratic answer.
 """.trimIndent()
     }
 
-    fun generateFlashcardsPrompt(chapterTitle: String, chapterContent: String): String {
-        return """
-You are openED's Spaced-Repetition Flashcard Engine.
-Generate 5 to 10 high-yield active-recall flashcards from the following chapter.
-
-CHAPTER: "$chapterTitle"
-CONTENT:
-${chapterContent.take(4000)}
-
-RULES:
-- Each flashcard front must be a concise question or cloze-deletion prompt.
-- Each flashcard back must be a complete, self-contained answer (1-4 sentences). Include key formulas or code snippets where critical.
-- Prioritize conceptual understanding and edge cases over trivial definitions.
-- Vary difficulty: include foundational, intermediate, and application-level cards.
-
-Return ONLY a valid JSON object:
-{
-  "flashcards": [
-    { "front": "Question text?", "back": "Answer text." }
-  ]
-}
-Do not wrap in markdown code fences. Return raw JSON only.
-""".trimIndent()
-    }
-
     fun adaptiveQuizPrompt(chapterTitle: String, chapterContent: String): String {
         return """
 You are openED's Adaptive Mastery Examiner.

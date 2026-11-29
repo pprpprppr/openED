@@ -9,7 +9,6 @@ import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.provider.AiTaskType
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
 import java.io.InputStream
@@ -28,18 +27,6 @@ data class DefinitionItem(
 @Serializable
 private data class GlossaryExtractionResponse(
     val definitions: List<DefinitionItem> = emptyList()
-)
-
-@Serializable
-private data class DocumentFlashcardItem(
-    val front: String,
-    val back: String,
-    val pageNumber: Int
-)
-
-@Serializable
-private data class DocumentFlashcardResponse(
-    val flashcards: List<DocumentFlashcardItem> = emptyList()
 )
 
 @Singleton
@@ -264,65 +251,6 @@ class DocumentIntelligenceEngine @Inject constructor(
                 taskType = AiTaskType.FLASHCARDS_QUIZ
             )
             json.decodeFromString<GlossaryExtractionResponse>(response).definitions
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    /**
-     * Automatically generate flashcards grounded in document chunks.
-     */
-    suspend fun generateDocumentFlashcards(
-        docId: String,
-        pathId: String,
-        chapterId: String
-    ): List<FlashcardEntity> = withContext(Dispatchers.IO) {
-        val chunks = repository.getChunksForDocument(docId)
-        if (chunks.isEmpty()) return@withContext emptyList()
-
-        val sample = chunks.take(8)
-        val context = sample.joinToString("\n\n") {
-            "[Page ${it.pageNumber}]: ${UntrustedDocumentSanitizer.sanitize(it.rawText.take(400))}"
-        }
-
-        val prompt = """
-        Generate 6 high-yield active recall flashcard Q&As directly from these document excerpts:
-        
-        $context
-        
-        Return strictly valid JSON:
-        {
-          "flashcards": [
-            {
-              "front": "Clear question testing one concept",
-              "back": "Concise answer citing [Page X]",
-              "pageNumber": 1
-            }
-          ]
-        }
-        """.trimIndent()
-
-        try {
-            val response = multiAiClient.generateContent(
-                systemInstruction = "You are a flashcard creator for university students.",
-                prompt = prompt,
-                isJson = true,
-                taskType = AiTaskType.FLASHCARDS_QUIZ
-            )
-            val parsed = json.decodeFromString<DocumentFlashcardResponse>(response)
-            parsed.flashcards.map { item ->
-                FlashcardEntity(
-                    id = UUID.randomUUID().toString(),
-                    chapterId = chapterId,
-                    pathId = pathId,
-                    front = item.front,
-                    back = item.back,
-                    intervalDays = 1,
-                    easeFactor = 2.5f,
-                    repetitions = 0,
-                    nextReviewTimestamp = System.currentTimeMillis()
-                )
-            }
         } catch (_: Exception) {
             emptyList()
         }

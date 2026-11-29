@@ -130,23 +130,6 @@ class DesktopBackupGateway(
         outputFile
     }
 
-    override suspend fun exportAnkiCsv(): File = withContext(Dispatchers.IO) {
-        val outputFile = File(DesktopPaths.exportsDir, "openED_anki_flashcards.tsv")
-        val allCards = repository.getAllFlashcards()
-        outputFile.bufferedWriter(Charsets.UTF_8).use { writer ->
-            writer.appendLine("#separator:tab")
-            writer.appendLine("#html:false")
-            writer.appendLine("#notetype:Basic")
-            writer.appendLine("#deck:openED")
-            for (card in allCards) {
-                val front = card.front.replace("\t", " ").replace("\n", "<br>")
-                val back = card.back.replace("\t", " ").replace("\n", "<br>")
-                writer.appendLine("$front\t$back\topenED")
-            }
-        }
-        outputFile
-    }
-
     override fun getAppDataDirectoryPath(): String = DesktopPaths.dataDir.absolutePath
 
     private fun sanitizeFileName(name: String): String =

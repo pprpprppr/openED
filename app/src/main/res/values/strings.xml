@@ -5,7 +5,6 @@
     <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_courses">Courses</string>
-    <string name="nav_flashcards">Review Cards</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_back">Back</string>
     <string name="nav_close">Close</string>
@@ -15,13 +14,11 @@
     <string name="home_subtitle">Your offline AI-powered self-directed university</string>
     <string name="home_create_course">New Study Path</string>
     <string name="home_search_placeholder">Search concepts, chapters, formulas…</string>
-    <string name="home_due_reviews">Due for Review</string>
     <string name="home_recent_courses">My Courses</string>
     <string name="home_no_courses">No study paths created yet. Start your journey above!</string>
     <string name="home_progress">Progress</string>
     <string name="home_documents">Research Library</string>
     <string name="home_import_document">Import Document</string>
-    <string name="home_interactive_lab_shortcut">Interactive Lab</string>
 
     <!-- Diagnostic & Course Wizard -->
     <string name="wizard_title">Course Architect</string>
@@ -43,7 +40,6 @@
     <string name="course_refine">Refine Content</string>
     <string name="course_qa">Socratic Mentor</string>
     <string name="course_mastery">Mastery Assessment</string>
-    <string name="course_interactive_lab">Interactive Lab</string>
     <string name="course_listen">Listen</string>
     <string name="course_revisions">Revision History</string>
     <string name="course_evidence_badge">Evidence Grounding</string>
@@ -52,30 +48,11 @@
     <string name="course_disclaimer_legal">Legal Disclaimer: This course is for educational and theoretical understanding only. It does not constitute legal counsel.</string>
     <string name="course_disclaimer_financial">Financial Disclaimer: This content is for conceptual economic and financial education only, not investment advice.</string>
 
-    <!-- Interactive Knowledge Laboratory -->
-    <string name="lab_title">Interactive Knowledge Laboratory</string>
-    <string name="lab_math_plot">2D Math Function Plot</string>
-    <string name="lab_physics">Kinematics Simulation</string>
-    <string name="lab_economics">Supply &amp; Demand Market</string>
-    <string name="lab_biology">Cellular Bioenergetics Pathway</string>
-    <string name="lab_history">Historical Geopolitical Timeline</string>
-    <string name="lab_logic">Epistemic Argument Map</string>
-    <string name="lab_reset">Reset</string>
-    <string name="lab_zoom_in">Zoom In</string>
-    <string name="lab_zoom_out">Zoom Out</string>
-    <string name="lab_pan">Pan</string>
-
-    <!-- Mastery & FSRS Flashcards -->
+    <!-- Mastery -->
     <string name="mastery_title">Chapter Mastery</string>
     <string name="mastery_feynman_title">Feynman Technique Explanation</string>
     <string name="mastery_quiz_title">Adaptive Concept Quiz</string>
     <string name="mastery_score">Mastery Score: %1$d%%</string>
-    <string name="fsrs_again">Again</string>
-    <string name="fsrs_hard">Hard</string>
-    <string name="fsrs_good">Good</string>
-    <string name="fsrs_easy">Easy</string>
-    <string name="fsrs_flip_card">Flip Card</string>
-    <string name="fsrs_no_cards_due">No cards due for review right now! Excellent job!</string>
     <string name="remedial_lesson_title">Remedial Micro-Lesson</string>
 
     <!-- Settings & Customization -->
@@ -101,7 +78,6 @@
     <string name="cd_math_formula">Mathematical formulation: %1$s</string>
     <string name="cd_diagram">Concept diagram: %1$s</string>
     <string name="cd_chart">Data chart: %1$s</string>
-    <string name="cd_interactive_canvas">Interactive visualization canvas: %1$s</string>
     <string name="cd_close">Close</string>
     <string name="cd_open_drawer">Open navigation drawer</string>
     <string name="cd_back">Navigate up</string>

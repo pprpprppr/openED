@@ -2,19 +2,6 @@ package org.opened.app.core.ai
 
 import kotlinx.serialization.Serializable
 
-// ---- Flashcard generation ----
-
-@Serializable
-data class FlashcardGenerationResponse(
-    val flashcards: List<FlashcardItem> = emptyList()
-)
-
-@Serializable
-data class FlashcardItem(
-    val front: String = "",
-    val back: String = ""
-)
-
 // ---- Adaptive Quiz ----
 
 @Serializable

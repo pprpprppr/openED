@@ -110,6 +110,5 @@ interface PlatformBackupGateway {
     suspend fun createBackupZipBytes(): ByteArray
     suspend fun restoreFromZipBytes(zipBytes: ByteArray, resolution: SyncConflictResolution)
     suspend fun exportObsidianVault(): File
-    suspend fun exportAnkiCsv(): File
     fun getAppDataDirectoryPath(): String
 }

@@ -7,7 +7,6 @@ import org.opened.app.core.ai.AdaptiveQuizResponse
 import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.Prompts
 import org.opened.app.core.ai.provider.AiTaskType
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
@@ -206,29 +205,6 @@ class AdaptiveLearningEngine @Inject constructor(
 
         repository.saveRemedialLesson(lesson)
         lesson
-    }
-
-    /**
-     * Interleaved practice queue generator.
-     * Orders flashcards across all courses using FSRS forgetting curves
-     * and weak prerequisite signals, interleaving topics to maximize retention.
-     */
-    suspend fun getInterleavedReviewQueue(
-        cards: List<FlashcardEntity>,
-        nowMillis: Long = System.currentTimeMillis()
-    ): List<FlashcardEntity> = withContext(Dispatchers.IO) {
-        val weakChapters = mutableSetOf<String>()
-        try {
-            repository.getWeakObjectivesFlow().first().forEach {
-                weakChapters.add(it.chapterId)
-            }
-        } catch (_: Exception) {}
-
-        FlashcardScheduler.scheduleInterleavedPractice(
-            cards = cards,
-            nowMillis = nowMillis,
-            weakChapterIds = weakChapters
-        )
     }
 
     private fun extractConceptKey(question: String, explanation: String): String {

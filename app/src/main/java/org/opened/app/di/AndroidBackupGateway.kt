@@ -51,7 +51,5 @@ class AndroidBackupGateway @Inject constructor(
 
     override suspend fun exportObsidianVault(): File = exportManager.exportObsidianVault()
 
-    override suspend fun exportAnkiCsv(): File = exportManager.exportAnkiCsv()
-
     override fun getAppDataDirectoryPath(): String = context.filesDir.absolutePath
 }

@@ -5,7 +5,6 @@ sealed class Screen(val route: String) {
     object Wizard : Screen("wizard")
     object Settings : Screen("settings")
     object KnowledgeGraph : Screen("knowledge_graph")
-    object FlashcardReview : Screen("flashcard_review")
 
     object MockTestList : Screen("mock_tests/{pathId}") {
         fun createRoute(pathId: String): String = "mock_tests/$pathId"

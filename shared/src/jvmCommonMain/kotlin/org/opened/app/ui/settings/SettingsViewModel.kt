@@ -970,18 +970,4 @@ class SettingsViewModel @Inject constructor(
                 }
         }
     }
-
-    fun exportAnkiCsv(onResult: (File) -> Unit) {
-        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
-            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
-            runCatching { backupGateway.exportAnkiCsv() }
-                .onSuccess { file ->
-                    _uiState.update { it.copy(isBusy = false, statusMessage = "Anki deck exported.") }
-                    withContext(Dispatchers.Main) { onResult(file) }
-                }
-                .onFailure { e ->
-                    _uiState.update { it.copy(isBusy = false, errorMessage = e.message ?: "Export failed.") }
-                }
-        }
-    }
 }

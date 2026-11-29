@@ -220,4 +220,38 @@ class MarkdownRendererTest {
         assertNotNull(nodes)
         assertTrue("Expected parsing to complete in < 100ms, took $duration ms", duration < 100)
     }
+
+    @Test
+    fun testLegacyInteractiveLabFenceIsOmittedWithoutLeakingRawJson() {
+        val oldChapter = """
+            # Projectile Motion
+            Introductory overview of parabolic trajectories.
+
+            ```interactive-lab:physics
+            {"gravity": 9.81, "v0": 25, "angle": 45}
+            ```
+
+            ```python
+            v_x = v0 * cos(theta)
+            ```
+
+            Summary paragraph after the simulation.
+        """.trimIndent()
+
+        val nodes = parseMarkdown(oldChapter)
+        assertTrue("Chapter heading should survive", nodes.any { it is MarkdownNode.Heading && it.text == "Projectile Motion" })
+        assertTrue("Regular python code block should survive", nodes.any { it is MarkdownNode.Code && it.language == "python" })
+        assertTrue("Trailing paragraph should survive", nodes.any { it is MarkdownNode.Paragraph && it.text.contains("Summary paragraph") })
+        assertTrue(
+            "Retired interactive-lab JSON payload must never render as a raw code block",
+            nodes.none { it is MarkdownNode.Code && it.language.contains("interactive-lab", ignoreCase = true) }
+        )
+        assertTrue(
+            "Raw JSON payload must not appear in any parsed node",
+            nodes.none {
+                (it is MarkdownNode.Code && it.content.contains("9.81")) ||
+                    (it is MarkdownNode.Paragraph && it.text.contains("9.81"))
+            }
+        )
+    }
 }

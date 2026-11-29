@@ -83,29 +83,6 @@ class ExportManager @Inject constructor(
         outputFile
     }
 
-    /**
-     * Exports all flashcards as an Anki-compatible tab-separated file (TSV).
-     * Format per line: Front\tBack\tTags
-     */
-    suspend fun exportAnkiCsv(): File = withContext(Dispatchers.IO) {
-        val outputFile = File(getExportDirectory(), "openED_anki_flashcards.tsv")
-        val allCards = repository.getAllFlashcards()
-
-        outputFile.bufferedWriter(Charsets.UTF_8).use { writer ->
-            writer.appendLine("#separator:tab")
-            writer.appendLine("#html:false")
-            writer.appendLine("#notetype:Basic")
-            writer.appendLine("#deck:openED")
-            for (card in allCards) {
-                val front = card.front.replace("\t", " ").replace("\n", "<br>")
-                val back = card.back.replace("\t", " ").replace("\n", "<br>")
-                writer.appendLine("$front\t$back\topenED")
-            }
-        }
-
-        outputFile
-    }
-
     private fun sanitizeFileName(name: String): String =
         name.replace(Regex("""[\\/:*?"<>|]"""), "-")
             .replace(Regex("""\s+"""), " ")
