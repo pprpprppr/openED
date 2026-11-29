@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.sqlite.jdbc)
     implementation(libs.androidx.datastore.preferences.core)
+    implementation(libs.flatlaf)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }
@@ -32,7 +33,7 @@ compose.desktop {
                 TargetFormat.Exe
             )
             packageName = "openED"
-            packageVersion = "1.10.0"
+            packageVersion = "1.11.0"
             description = "openED — Self-Learning & Knowledge Studio"
             vendor = "openED"
 
