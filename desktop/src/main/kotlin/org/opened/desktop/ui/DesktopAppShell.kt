@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -53,7 +52,6 @@ import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
 import org.opened.desktop.ui.screens.DesktopHomeScreen
-import org.opened.desktop.ui.screens.DesktopInteractiveLabScreen
 import org.opened.desktop.ui.screens.DesktopMockTestListScreen
 import org.opened.desktop.ui.screens.DesktopMockTestResultScreen
 import org.opened.desktop.ui.screens.DesktopSettingsScreen
@@ -62,7 +60,6 @@ import org.opened.desktop.ui.screens.DesktopWizardScreen
 import org.opened.desktop.ui.screens.DesktopWorkspaceScreen
 import org.opened.desktop.ui.theme.LocalDesktopTokens
 
-private const val ROUTE_DESKTOP_LAB = "desktop_lab"
 private const val ROUTE_GLOBAL_MOCK_TESTS = "mock_tests/"
 
 @Composable
@@ -162,12 +159,6 @@ fun DesktopAppShell(
                     selected = currentRoute.startsWith("mock_tests") || currentRoute.startsWith("take_mock_test") || currentRoute.startsWith("mock_test_result"),
                     onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
                 )
-                SidebarNavItem(
-                    icon = Icons.Default.Science,
-                    label = "Interactive Lab",
-                    selected = currentRoute == ROUTE_DESKTOP_LAB,
-                    onClick = { navigateTopLevel(ROUTE_DESKTOP_LAB) }
-                )
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -218,8 +209,7 @@ fun DesktopAppShell(
                         onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                         onNavigateToMockTests = { pathId ->
                             navController.navigate(Screen.MockTestList.createRoute(pathId))
-                        },
-                        onOpenLab = { navController.navigate(ROUTE_DESKTOP_LAB) }
+                        }
                     )
                 }
 
@@ -317,10 +307,6 @@ fun DesktopAppShell(
                             }
                         }
                     )
-                }
-
-                composable(ROUTE_DESKTOP_LAB) {
-                    DesktopInteractiveLabScreen()
                 }
 
                 composable(Screen.Settings.route) {

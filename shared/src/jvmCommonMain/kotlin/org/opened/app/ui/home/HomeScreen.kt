@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CardDefaults
@@ -97,7 +96,6 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showLabSheet by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -162,11 +160,6 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    if (activeTab == 0) {
-                        IconButton(onClick = { showLabSheet = true }) {
-                            Icon(imageVector = Icons.Default.Science, contentDescription = "Interactive Laboratory")
-                        }
-                    }
                     IconButton(onClick = onNavigateToSettings) {
                         Icon(imageVector = Icons.Default.Settings, contentDescription = "Settings & Backup")
                     }
@@ -326,12 +319,6 @@ fun HomeScreen(
                     )
                 }
             }
-        }
-
-        if (showLabSheet) {
-            org.opened.app.ui.laboratory.InteractiveLaboratorySheet(
-                onDismiss = { showLabSheet = false }
-            )
         }
     }
 }

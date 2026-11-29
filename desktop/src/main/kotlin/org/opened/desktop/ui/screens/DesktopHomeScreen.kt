@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -84,7 +83,6 @@ fun DesktopHomeScreen(
     onNavigateToWorkspace: (String, String?) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToMockTests: (String) -> Unit,
-    onOpenLab: () -> Unit,
     viewModel: HomeViewModel = openEdViewModel()
 ) {
     val tokens = LocalDesktopTokens.current
@@ -117,15 +115,6 @@ fun DesktopHomeScreen(
                 title = "Courses & Knowledge Library",
                 subtitle = "${uiState.studyPaths.size} courses • Engine: ${uiState.activeProviderName}",
                 actions = {
-                    OutlinedButton(
-                        onClick = onOpenLab,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, tokens.border)
-                    ) {
-                        Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Interactive Lab")
-                    }
                     OutlinedButton(
                         onClick = onNavigateToSettings,
                         shape = RoundedCornerShape(10.dp),

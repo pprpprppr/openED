@@ -90,7 +90,8 @@ fun RichMarkdownRenderer(
     onChapterClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     selectable: Boolean = true,
-    isClickableCard: Boolean = false
+    isClickableCard: Boolean = false,
+    isStreaming: Boolean = false
 ) {
     @Suppress("ProduceStateDoesNotAssignValue")
     val nodes by androidx.compose.runtime.produceState<List<MarkdownNode>>(
@@ -189,19 +190,28 @@ fun RichMarkdownRenderer(
 
                     is MarkdownNode.Math -> {
                         Spacer(modifier = Modifier.height(10.dp))
-                        MathBlockView(mathExpression = node.expression, isComplete = node.isComplete)
+                        MathBlockView(
+                            mathExpression = node.expression,
+                            isComplete = node.isComplete || !isStreaming
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     is MarkdownNode.Diagram -> {
                         Spacer(modifier = Modifier.height(10.dp))
-                        DiagramBlockView(diagramCode = node.content, isComplete = node.isComplete)
+                        DiagramBlockView(
+                            diagramCode = node.content,
+                            isComplete = node.isComplete || !isStreaming
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
                     is MarkdownNode.Chart -> {
                         Spacer(modifier = Modifier.height(10.dp))
-                        ChartBlockView(chartCode = node.content, isComplete = node.isComplete)
+                        ChartBlockView(
+                            chartCode = node.content,
+                            isComplete = node.isComplete || !isStreaming
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
@@ -504,14 +514,22 @@ private fun parseMarkdownInternal(raw: String): List<MarkdownNode> = runCatching
             continue
         }
 
-        // Code, Diagram, or Chart block
-        if (trimmed.startsWith("```")) {
-            val language = trimmed.removePrefix("```").trim()
+        // Code, Diagram, or Chart block (supports 3+ backticks or tildes and trailing language hints)
+        val fenceChar = when {
+            trimmed.startsWith("```") -> '`'
+            trimmed.startsWith("~~~") -> '~'
+            else -> null
+        }
+        if (fenceChar != null) {
+            val fenceLen = trimmed.takeWhile { it == fenceChar }.length
+            val infoString = trimmed.drop(fenceLen).trim()
             val codeLines = mutableListOf<String>()
             i++
             var closed = false
             while (i < lines.size) {
-                if (lines[i].trim().startsWith("```")) {
+                val closeTrimmed = lines[i].trim()
+                val closeLen = closeTrimmed.takeWhile { it == fenceChar }.length
+                if (closeLen >= fenceLen && closeTrimmed.drop(closeLen).isBlank()) {
                     closed = true
                     i++ // skip closing fence
                     break
@@ -520,11 +538,22 @@ private fun parseMarkdownInternal(raw: String): List<MarkdownNode> = runCatching
                 i++
             }
             val content = codeLines.joinToString("\n")
-            when (language.lowercase()) {
-                "mermaid", "diagram" -> nodes.add(MarkdownNode.Diagram(content, isComplete = closed))
+            val firstSpaceIdx = infoString.indexOfFirst { it.isWhitespace() }
+            val rawLang = if (firstSpaceIdx == -1) infoString else infoString.substring(0, firstSpaceIdx)
+            val inlineHint = if (firstSpaceIdx == -1) "" else infoString.substring(firstSpaceIdx + 1).trim()
+            val normalizedLang = rawLang.substringBefore(':').lowercase()
+            when (normalizedLang) {
+                "mermaid", "diagram" -> {
+                    val diagramContent = if (inlineHint.isNotEmpty()) {
+                        if (content.isNotBlank()) "$inlineHint\n$content" else inlineHint
+                    } else {
+                        content
+                    }
+                    nodes.add(MarkdownNode.Diagram(diagramContent, isComplete = closed))
+                }
                 "chart", "plot" -> nodes.add(MarkdownNode.Chart(content, isComplete = closed))
                 "math", "latex", "tex" -> nodes.add(MarkdownNode.Math(content, isComplete = closed))
-                else -> nodes.add(MarkdownNode.Code(language = language, content = content, isComplete = closed))
+                else -> nodes.add(MarkdownNode.Code(language = infoString, content = content, isComplete = closed))
             }
             continue
         }

@@ -48,7 +48,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -223,15 +222,6 @@ fun CourseWorkspaceScreen(
                     },
                     actions = {
                         if (currentChapter != null && currentChapter.markdownContent.isNotBlank() && !uiState.isStreaming) {
-                            // Interactive Knowledge Lab toggle
-                            IconButton(onClick = { viewModel.openLabSheet() }) {
-                                Icon(
-                                    imageVector = Icons.Default.Science,
-                                    contentDescription = "Interactive Knowledge Lab",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
                             // Exam Prep & Mock Tests
                             IconButton(onClick = onNavigateToMockTests) {
                                 Icon(
@@ -258,16 +248,6 @@ fun CourseWorkspaceScreen(
                                         onClick = {
                                             showOverflowMenu = false
                                             onNavigateToMockTests()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Interactive Lab") },
-                                        leadingIcon = {
-                                            Icon(imageVector = Icons.Default.Science, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            viewModel.openLabSheet()
                                         }
                                     )
                                     DropdownMenuItem(
@@ -386,7 +366,8 @@ fun CourseWorkspaceScreen(
                                     RichMarkdownRenderer(
                                         markdown = stripLeadingH1(currentMarkdown, currentChapter.title),
                                         onChapterClick = { viewModel.navigateToChapterByTitle(it) },
-                                        selectable = false
+                                        selectable = false,
+                                        isStreaming = true
                                     )
                                 } else {
                                     Box(
@@ -664,19 +645,6 @@ fun CourseWorkspaceScreen(
                 onAppendToChapter = { qa -> viewModel.appendQaToChapter(qa) },
                 onChapterClick = { title -> viewModel.navigateToChapterByTitle(title) },
                 onDismiss = { viewModel.closeSocraticQaSheet() }
-            )
-        }
-
-        // Interactive Knowledge Laboratory Sheet (Phase 7)
-        if (uiState.showLabSheet) {
-            val domain = AcademicDomainClassifier.detectAcademicDomain(
-                topic = uiState.pathWithModules?.studyPath?.topic.orEmpty(),
-                courseTitle = uiState.pathWithModules?.studyPath?.title.orEmpty(),
-                chapterTitle = currentChapter?.title.orEmpty()
-            )
-            org.opened.app.ui.laboratory.InteractiveLaboratorySheet(
-                initialDomain = domain,
-                onDismiss = { viewModel.closeLabSheet() }
             )
         }
     }

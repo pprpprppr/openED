@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -80,7 +79,6 @@ import org.opened.app.ui.components.InlineRefineBottomSheet
 import org.opened.app.ui.components.RichMarkdownRenderer
 import org.opened.app.ui.components.SocraticQaBottomSheet
 import org.opened.app.ui.components.SocraticQaSection
-import org.opened.app.ui.laboratory.InteractiveLaboratorySheet
 import org.opened.app.ui.mastery.MasteryBottomSheet
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
@@ -232,11 +230,6 @@ fun DesktopWorkspaceScreen(
                                         onClick = { viewModel.openRefineSheet() }
                                     )
                                     WorkspaceToolbarChip(
-                                        icon = Icons.Default.Science,
-                                        label = "Lab",
-                                        onClick = { viewModel.openLabSheet() }
-                                    )
-                                    WorkspaceToolbarChip(
                                         icon = Icons.Default.History,
                                         label = "History",
                                         onClick = { viewModel.openRevisionSheet() }
@@ -380,7 +373,8 @@ fun DesktopWorkspaceScreen(
                                                         markdown = displayMarkdown,
                                                         onChapterClick = { targetTitle ->
                                                             viewModel.navigateToChapterByTitle(targetTitle)
-                                                        }
+                                                        },
+                                                        isStreaming = uiState.isStreaming
                                                     )
                                                 }
                                             }
@@ -486,13 +480,6 @@ fun DesktopWorkspaceScreen(
             onAppendToChapter = { qa -> viewModel.appendQaToChapter(qa) },
             onChapterClick = { title -> viewModel.navigateToChapterByTitle(title) },
             onDismiss = { viewModel.closeSocraticQaSheet() }
-        )
-    }
-
-    if (uiState.showLabSheet) {
-        InteractiveLaboratorySheet(
-            initialDomain = activeDomain,
-            onDismiss = { viewModel.closeLabSheet() }
         )
     }
 }

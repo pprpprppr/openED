@@ -25,7 +25,5 @@ data class CourseWorkspaceUiState(
     // Revision History
     val showRevisionSheet: Boolean = false,
     // Course Expansion
-    val isExpandingCourse: Boolean = false,
-    // Interactive Laboratory
-    val showLabSheet: Boolean = false
+    val isExpandingCourse: Boolean = false
 )

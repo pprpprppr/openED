@@ -77,13 +77,14 @@ fun ChartBlockView(
     modifier: Modifier = Modifier,
     isComplete: Boolean = true
 ) {
-    if (!isComplete || chartCode.isBlank()) {
+    if (!isComplete) {
         RenderingPlaceholderCard(
             message = "Rendering chart...",
             modifier = modifier
         )
         return
     }
+    if (chartCode.isBlank()) return
 
     val textMeasurer = rememberTextMeasurer()
     val primaryColor = MaterialTheme.colorScheme.primary

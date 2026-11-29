@@ -60,13 +60,14 @@ fun MathBlockView(
     modifier: Modifier = Modifier,
     isComplete: Boolean = true
 ) {
-    if (!isComplete || mathExpression.isBlank()) {
+    if (!isComplete) {
         RenderingPlaceholderCard(
             message = "Rendering formula...",
             modifier = modifier
         )
         return
     }
+    if (mathExpression.isBlank()) return
 
     val copyWithFeedback = rememberPlatformCopyFeedback()
     val scope = rememberCoroutineScope()
