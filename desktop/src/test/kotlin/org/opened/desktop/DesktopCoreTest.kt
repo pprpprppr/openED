@@ -42,6 +42,7 @@ import org.opened.app.ui.mocktest.TakeMockTestViewModel
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
 import java.io.File
+import java.sql.DriverManager
 import java.util.concurrent.CompletableFuture
 
 class DesktopCoreTest {
@@ -590,6 +591,62 @@ class DesktopCoreTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun `legacy pre-versioned sqlite db migrates to v7 drops flashcards and preserves existing rows`() = runBlocking {
+        val dbFile = File(tempFolder.root, "legacy_desktop_v6.db")
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                st.executeUpdate("""CREATE TABLE `study_paths` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `topic` TEXT NOT NULL, `userLevel` TEXT NOT NULL, `learningGoalsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `progress` REAL NOT NULL, `customPrompt` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))""")
+                st.executeUpdate("""CREATE TABLE `modules` (`id` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `summary` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON DELETE CASCADE)""")
+                st.executeUpdate("""CREATE TABLE `chapters` (`id` TEXT NOT NULL, `moduleId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `markdownContent` TEXT NOT NULL, `summary` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`moduleId`) REFERENCES `modules`(`id`) ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON DELETE CASCADE)""")
+                st.executeUpdate("""CREATE TABLE `flashcards` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `front` TEXT NOT NULL, `back` TEXT NOT NULL, `intervalDays` INTEGER NOT NULL, `easeFactor` REAL NOT NULL, `repetitions` INTEGER NOT NULL, `nextReviewTimestamp` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `stability` REAL NOT NULL, `difficulty` REAL NOT NULL, `state` INTEGER NOT NULL, `elapsedDays` INTEGER NOT NULL, `lastReviewTimestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+                st.executeUpdate("CREATE INDEX `index_flashcards_chapterId` ON `flashcards` (`chapterId`)")
+                st.executeUpdate("CREATE INDEX `index_flashcards_pathId` ON `flashcards` (`pathId`)")
+                st.executeUpdate("CREATE INDEX `index_flashcards_nextReviewTimestamp` ON `flashcards` (`nextReviewTimestamp`)")
+                st.executeUpdate("CREATE INDEX `index_flashcards_state` ON `flashcards` (`state`)")
+                st.executeUpdate("""CREATE TABLE `mock_tests` (`id` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `examCategory` TEXT NOT NULL, `targetExamName` TEXT NOT NULL, `totalQuestions` INTEGER NOT NULL, `timeLimitMinutes` INTEGER NOT NULL, `status` TEXT NOT NULL, `score` INTEGER NOT NULL, `totalCorrect` INTEGER NOT NULL, `totalAnswered` INTEGER NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+                st.executeUpdate("""CREATE TABLE `mock_test_questions` (`id` TEXT NOT NULL, `testId` TEXT NOT NULL, `questionIndex` INTEGER NOT NULL, `topic` TEXT NOT NULL, `questionText` TEXT NOT NULL, `optionsJson` TEXT NOT NULL, `correctOptionIndex` INTEGER NOT NULL, `explanation` TEXT NOT NULL, `userSelectedOption` INTEGER NOT NULL, `isFlagged` INTEGER NOT NULL, `questionType` TEXT NOT NULL DEFAULT 'SINGLE_CHOICE', `correctAnswers` TEXT NOT NULL DEFAULT '[]', `userSelectedAnswers` TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(`id`))""")
+
+                st.executeUpdate("""INSERT INTO `study_paths` VALUES ('p-old', 'Compiler Design', 'Compilers', 'ADVANCED', '[]', 1000, 2000, 0.5, 'LLVM')""")
+                st.executeUpdate("""INSERT INTO `modules` VALUES ('m-old', 'p-old', 'Parsing', 0, 'LR parsers')""")
+                st.executeUpdate("""INSERT INTO `chapters` VALUES ('c-old', 'm-old', 'p-old', 'LR(1) Items', 0, '# LR(1)\nShift/reduce states.', 'Parser tables', 'COMPLETED', 1000, 2000)""")
+                st.executeUpdate("""INSERT INTO `flashcards` VALUES ('f-old', 'c-old', 'p-old', 'Q', 'A', 1, 2.5, 0, 1000, 1000, 1.0, 5.0, 0, 0, 0)""")
+                st.executeUpdate("""INSERT INTO `mock_tests` VALUES ('t-old', 'p-old', 'Compiler Quiz', 'UNIVERSITY', 'CS412', 5, 15, 'COMPLETED', 80, 4, 5, 300, 2500, 1500)""")
+                st.executeUpdate("""INSERT INTO `mock_test_questions` VALUES ('q-old', 't-old', 0, 'Parsing', 'Which conflict occurs in shift/reduce?', '["Shift-Reduce","Type Error","Overflow","Deadlock"]', 0, 'Shift vs reduce ambiguity', 0, 0, 'SINGLE_CHOICE', '["Shift-Reduce"]', '["Shift-Reduce"]')""")
+            }
+        }
+
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT version FROM schema_version WHERE id = 1").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(DesktopOpenEDRepository.DESKTOP_SCHEMA_VERSION, rs.getInt(1))
+                }
+                st.executeQuery("PRAGMA user_version").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(DesktopOpenEDRepository.DESKTOP_SCHEMA_VERSION, rs.getInt(1))
+                }
+                st.executeQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='flashcards'").use { rs ->
+                    assertFalse("flashcards table must be dropped", rs.next())
+                }
+                st.executeQuery("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE '%flashcards%'").use { rs ->
+                    assertFalse("flashcard indexes must be dropped", rs.next())
+                }
+            }
+        }
+
+        val path = repo.getStudyPathWithModules("p-old")
+        assertNotNull(path)
+        assertEquals("Compiler Design", path!!.studyPath.title)
+        assertEquals("LR(1) Items", path.allChapters.single().title)
+        val mockTest = repo.getMockTestWithQuestions("t-old")
+        assertNotNull(mockTest)
+        assertEquals(80, mockTest!!.test.score)
+        assertEquals("Which conflict occurs in shift/reduce?", mockTest.questions.single().questionText)
     }
 
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {

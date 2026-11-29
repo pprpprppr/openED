@@ -1,85 +1,204 @@
 package org.opened.app.core.database
 
-import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Proxy
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DatabaseMigrationTest {
 
-    private fun createRecordingDatabase(recordedStatements: MutableList<String>): SupportSQLiteDatabase {
-        return Proxy.newProxyInstance(
-            SupportSQLiteDatabase::class.java.classLoader,
-            arrayOf(SupportSQLiteDatabase::class.java)
-        ) { _, method, args ->
-            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
-                recordedStatements.add(args[0] as String)
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        OpenEDDatabase::class.java
+    )
+
+    @Test
+    fun testMigration6To7DropsFlashcardsAndPreservesExistingData() {
+        val dbName = "migration-6-7-test.db"
+        helper.createDatabase(dbName, 6).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`, `customPrompt`)
+                VALUES ('path-1', 'Systems Engineering', 'Operating Systems', 'INTERMEDIATE', '["Kernel"]', 1000, 2000, 0.5, 'Focus on concurrency')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `modules`
+                (`id`, `pathId`, `title`, `orderIndex`, `summary`)
+                VALUES ('mod-1', 'path-1', 'Scheduling', 0, 'CPU scheduling basics')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `chapters`
+                (`id`, `moduleId`, `pathId`, `title`, `orderIndex`, `markdownContent`, `summary`, `status`, `createdAt`, `updatedAt`)
+                VALUES ('ch-1', 'mod-1', 'path-1', 'CFS Scheduler', 0, '# CFS Scheduler\nRed-black tree runqueues.', 'CFS internals', 'COMPLETED', 1000, 2000)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `flashcards`
+                (`id`, `chapterId`, `pathId`, `front`, `back`, `intervalDays`, `easeFactor`, `repetitions`, `nextReviewTimestamp`, `createdAt`, `stability`, `difficulty`, `state`, `elapsedDays`, `lastReviewTimestamp`)
+                VALUES ('fc-1', 'ch-1', 'path-1', 'Front?', 'Back.', 1, 2.5, 0, 5000, 1000, 1.0, 5.0, 0, 0, 0)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `mock_tests`
+                (`id`, `pathId`, `title`, `examCategory`, `targetExamName`, `totalQuestions`, `timeLimitMinutes`, `status`, `score`, `totalCorrect`, `totalAnswered`, `timeSpentSeconds`, `completedAt`, `createdAt`)
+                VALUES ('test-1', 'path-1', 'OS Midterm', 'UNIVERSITY', 'CS301', 10, 30, 'COMPLETED', 90, 9, 10, 1200, 3000, 1500)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `mock_test_questions`
+                (`id`, `testId`, `questionIndex`, `topic`, `questionText`, `optionsJson`, `correctOptionIndex`, `explanation`, `userSelectedOption`, `isFlagged`, `questionType`, `correctAnswers`, `userSelectedAnswers`)
+                VALUES ('q-1', 'test-1', 0, 'Scheduling', 'Which data structure does CFS use?', '["Heap","Red-black tree","Queue","Stack"]', 1, 'CFS orders tasks in a time-ordered RB tree.', 1, 0, 'SINGLE_CHOICE', '["Red-black tree"]', '["Red-black tree"]')
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            7,
+            true,
+            OpenEDDatabase.MIGRATION_6_7
+        )
+
+        migrated.use { db ->
+            db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='flashcards'").use { cursor ->
+                assertFalse("flashcards table must be dropped after 6->7", cursor.moveToFirst())
             }
-            null
-        } as SupportSQLiteDatabase
+            db.query("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE '%flashcards%'").use { cursor ->
+                assertEquals("All flashcard indexes must be dropped", 0, cursor.count)
+            }
+
+            db.query("SELECT id, title, topic, customPrompt FROM `study_paths` WHERE id='path-1'").use { c ->
+                assertTrue("study_paths row must survive", c.moveToFirst())
+                assertEquals("Systems Engineering", c.getString(1))
+                assertEquals("Operating Systems", c.getString(2))
+                assertEquals("Focus on concurrency", c.getString(3))
+            }
+            db.query("SELECT id, title, markdownContent, status FROM `chapters` WHERE id='ch-1'").use { c ->
+                assertTrue("chapters row must survive", c.moveToFirst())
+                assertEquals("CFS Scheduler", c.getString(1))
+                assertTrue(c.getString(2).contains("Red-black tree runqueues"))
+                assertEquals("COMPLETED", c.getString(3))
+            }
+            db.query("SELECT id, title, score, totalCorrect FROM `mock_tests` WHERE id='test-1'").use { c ->
+                assertTrue("mock_tests row must survive", c.moveToFirst())
+                assertEquals("OS Midterm", c.getString(1))
+                assertEquals(90, c.getInt(2))
+                assertEquals(9, c.getInt(3))
+            }
+            db.query("SELECT id, questionText, questionType, correctAnswers, userSelectedAnswers FROM `mock_test_questions` WHERE id='q-1'").use { c ->
+                assertTrue("mock_test_questions row must survive", c.moveToFirst())
+                assertEquals("Which data structure does CFS use?", c.getString(1))
+                assertEquals("SINGLE_CHOICE", c.getString(2))
+                assertEquals("""["Red-black tree"]""", c.getString(3))
+                assertEquals("""["Red-black tree"]""", c.getString(4))
+            }
+        }
     }
 
     @Test
-    fun testMigration5To6ExecutesExpectedSql() {
-        val statements = mutableListOf<String>()
-        val db = createRecordingDatabase(statements)
-        OpenEDDatabase.MIGRATION_5_6.migrate(db)
+    fun testAllMigrations1Through7ValidateAndPreserveData() {
+        val dbName = "migration-1-7-test.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`)
+                VALUES ('v1-path', 'Legacy Path', 'Algorithms', 'BEGINNER', '["Graphs"]', 100, 200, 0.25)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `modules` (`id`, `pathId`, `title`, `orderIndex`, `summary`)
+                VALUES ('v1-mod', 'v1-path', 'BFS & DFS', 0, 'Graph traversal')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `chapters`
+                (`id`, `moduleId`, `pathId`, `title`, `orderIndex`, `markdownContent`, `summary`, `status`, `createdAt`, `updatedAt`)
+                VALUES ('v1-ch', 'v1-mod', 'v1-path', 'Depth-First Search', 0, '# DFS\nStack traversal.', 'DFS summary', 'COMPLETED', 100, 200)
+                """.trimIndent()
+            )
+        }
 
-        val fullScript = statements.joinToString("\n")
-        assertTrue("Expected study_paths customPrompt column", fullScript.contains("ALTER TABLE `study_paths` ADD COLUMN `customPrompt`"))
-        assertTrue("Expected mock_test_questions questionType column", fullScript.contains("ALTER TABLE `mock_test_questions` ADD COLUMN `questionType`"))
-        assertTrue("Expected mock_test_questions correctAnswers column", fullScript.contains("ALTER TABLE `mock_test_questions` ADD COLUMN `correctAnswers`"))
-        assertTrue("Expected mock_test_questions userSelectedAnswers column", fullScript.contains("ALTER TABLE `mock_test_questions` ADD COLUMN `userSelectedAnswers`"))
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            7,
+            true,
+            *OpenEDDatabase.ALL_MIGRATIONS
+        )
+
+        migrated.use { db ->
+            db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='flashcards'").use { c ->
+                assertFalse("flashcards table must not exist at v7", c.moveToFirst())
+            }
+            db.query("SELECT title, customPrompt FROM `study_paths` WHERE id='v1-path'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Legacy Path", c.getString(0))
+                assertEquals("", c.getString(1))
+            }
+            db.query("SELECT title, markdownContent FROM `chapters` WHERE id='v1-ch'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Depth-First Search", c.getString(0))
+                assertTrue(c.getString(1).contains("Stack traversal."))
+            }
+        }
     }
 
     @Test
-    fun testMigration4To5ExecutesExpectedSql() {
-        val statements = mutableListOf<String>()
-        val db = createRecordingDatabase(statements)
-        OpenEDDatabase.MIGRATION_4_5.migrate(db)
+    fun testMissingMigrationFailsInsteadOfWipingData() {
+        val dbName = "missing-migration-test.db"
+        helper.createDatabase(dbName, 6).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`, `customPrompt`)
+                VALUES ('path-keep', 'Do Not Wipe', 'Physics', 'ADVANCED', '[]', 100, 200, 1.0, '')
+                """.trimIndent()
+            )
+        }
 
-        val fullScript = statements.joinToString("\n")
-        assertTrue("Expected mock_tests table creation", fullScript.contains("CREATE TABLE IF NOT EXISTS `mock_tests`"))
-        assertTrue("Expected mock_test_questions table creation", fullScript.contains("CREATE TABLE IF NOT EXISTS `mock_test_questions`"))
-        assertTrue("Expected index_mock_tests_pathId", fullScript.contains("CREATE INDEX IF NOT EXISTS `index_mock_tests_pathId`"))
-        assertTrue("Expected index_mock_test_questions_testId", fullScript.contains("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId`"))
-    }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val brokenDb = Room.databaseBuilder(context, OpenEDDatabase::class.java, dbName)
+            .addMigrations(
+                OpenEDDatabase.MIGRATION_1_2,
+                OpenEDDatabase.MIGRATION_2_3,
+                OpenEDDatabase.MIGRATION_3_4,
+                OpenEDDatabase.MIGRATION_4_5,
+                OpenEDDatabase.MIGRATION_5_6
+                // Deliberately omit MIGRATION_6_7
+            )
+            .fallbackToDestructiveMigrationOnDowngrade()
+            .allowMainThreadQueries()
+            .build()
 
-    @Test
-    fun testMigration3To4ExecutesExpectedSql() {
-        val statements = mutableListOf<String>()
-        val db = createRecordingDatabase(statements)
-        OpenEDDatabase.MIGRATION_3_4.migrate(db)
+        var failedWithIllegalState = false
+        try {
+            brokenDb.openHelper.writableDatabase
+        } catch (e: IllegalStateException) {
+            failedWithIllegalState = true
+        } finally {
+            brokenDb.close()
+        }
 
-        val fullScript = statements.joinToString("\n")
-        assertTrue("Expected sync_tombstones table creation", fullScript.contains("CREATE TABLE IF NOT EXISTS `sync_tombstones`"))
-        assertTrue("Expected chapter status index", fullScript.contains("CREATE INDEX IF NOT EXISTS `index_chapters_status`"))
-        assertTrue("Expected flashcards state index", fullScript.contains("CREATE INDEX IF NOT EXISTS `index_flashcards_state`"))
-        assertTrue("Expected learning objectives status index", fullScript.contains("CREATE INDEX IF NOT EXISTS `index_learning_objectives_status`"))
-    }
-
-    @Test
-    fun testMigration2To3ExecutesExpectedSql() {
-        val statements = mutableListOf<String>()
-        val db = createRecordingDatabase(statements)
-        OpenEDDatabase.MIGRATION_2_3.migrate(db)
-
-        val fullScript = statements.joinToString("\n")
-        assertTrue("Expected FSRS stability column", fullScript.contains("ALTER TABLE `flashcards` ADD COLUMN `stability`"))
-        assertTrue("Expected learning_objectives table", fullScript.contains("CREATE TABLE IF NOT EXISTS `learning_objectives`"))
-        assertTrue("Expected mistake_records table", fullScript.contains("CREATE TABLE IF NOT EXISTS `mistake_records`"))
-        assertTrue("Expected documents table", fullScript.contains("CREATE TABLE IF NOT EXISTS `documents`"))
-        assertTrue("Expected document_chunks table", fullScript.contains("CREATE TABLE IF NOT EXISTS `document_chunks`"))
-    }
-
-    @Test
-    fun testMigration1To2ExecutesExpectedSql() {
-        val statements = mutableListOf<String>()
-        val db = createRecordingDatabase(statements)
-        OpenEDDatabase.MIGRATION_1_2.migrate(db)
-
-        val fullScript = statements.joinToString("\n")
-        assertTrue("Expected flashcards table", fullScript.contains("CREATE TABLE IF NOT EXISTS `flashcards`"))
-        assertTrue("Expected mastery_quizzes table", fullScript.contains("CREATE TABLE IF NOT EXISTS `mastery_quizzes`"))
+        assertTrue("Opening DB without MIGRATION_6_7 must fail loudly instead of silently wiping data", failedWithIllegalState)
     }
 }

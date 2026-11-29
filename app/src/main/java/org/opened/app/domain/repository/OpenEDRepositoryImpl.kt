@@ -3,6 +3,8 @@ package org.opened.app.domain.repository
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.opened.app.core.database.OpenEDDatabase
@@ -12,7 +14,6 @@ import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
 import org.opened.app.core.database.dao.DocumentDao
-import org.opened.app.core.database.dao.FlashcardDao
 import org.opened.app.core.database.dao.MasteryQuizDao
 import org.opened.app.core.database.dao.MockTestDao
 import org.opened.app.core.database.dao.ModuleDao
@@ -58,7 +59,6 @@ class OpenEDRepositoryImpl @Inject constructor(
     private val revisionDao: ChapterRevisionDao,
     private val linkDao: ChapterLinkDao,
     private val qaDao: ChapterQaDao,
-    private val flashcardDao: FlashcardDao,
     private val masteryQuizDao: MasteryQuizDao,
     private val adaptiveLearningDao: AdaptiveLearningDao,
     private val documentDao: DocumentDao,
@@ -442,31 +442,21 @@ class OpenEDRepositoryImpl @Inject constructor(
         return prefix + text.substring(start, end).replace("\n", " ") + suffix
     }
 
-    // ---- Flashcards ----
+    // ---- Flashcards (table dropped in DB v7; interface cleaned in Commit 3) ----
 
-    override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> =
-        flashcardDao.getFlashcardsForChapter(chapterId)
+    override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> = emptyFlow()
 
-    override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> =
-        flashcardDao.getDueFlashcards(nowMillis)
+    override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> = emptyFlow()
 
-    override fun getDueFlashcardCount(): Flow<Int> =
-        flashcardDao.getDueCount(System.currentTimeMillis())
+    override fun getDueFlashcardCount(): Flow<Int> = flowOf(0)
 
-    override suspend fun insertFlashcards(cards: List<FlashcardEntity>) {
-        withContext(Dispatchers.IO) { flashcardDao.insertAll(cards) }
-    }
+    override suspend fun insertFlashcards(cards: List<FlashcardEntity>) = Unit
 
-    override suspend fun updateFlashcard(card: FlashcardEntity) {
-        withContext(Dispatchers.IO) { flashcardDao.update(card) }
-    }
+    override suspend fun updateFlashcard(card: FlashcardEntity) = Unit
 
-    override suspend fun deleteFlashcardsForChapter(chapterId: String) {
-        withContext(Dispatchers.IO) { flashcardDao.deleteForChapter(chapterId) }
-    }
+    override suspend fun deleteFlashcardsForChapter(chapterId: String) = Unit
 
-    override suspend fun getAllFlashcards(): List<FlashcardEntity> =
-        withContext(Dispatchers.IO) { flashcardDao.getAllFlashcards() }
+    override suspend fun getAllFlashcards(): List<FlashcardEntity> = emptyList()
 
     // ---- Mastery / Feynman ----
 
@@ -513,7 +503,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                 revisions = revisionDao.getAllForExport(),
                 links = linkDao.getAllForExport(),
                 qas = qaDao.getAllForExport(),
-                flashcards = flashcardDao.getAllFlashcards(),
+                flashcards = emptyList(),
                 masteryQuizzes = masteryQuizDao.getAllQuizzes(),
                 learningObjectives = adaptiveLearningDao.getAllObjectives(),
                 mistakes = adaptiveLearningDao.getAllMistakes(),
@@ -532,7 +522,6 @@ class OpenEDRepositoryImpl @Inject constructor(
             database.withTransaction {
                 if (overwrite) {
                     masteryQuizDao.clearAll()
-                    flashcardDao.clearAll()
                     qaDao.clearAll()
                     linkDao.clearAll()
                     revisionDao.clearAll()
@@ -552,7 +541,6 @@ class OpenEDRepositoryImpl @Inject constructor(
                     revisionDao.insertAll(bundle.revisions)
                     linkDao.insertLinks(bundle.links)
                     qaDao.insertAll(bundle.qas)
-                    if (bundle.flashcards.isNotEmpty()) flashcardDao.insertAll(bundle.flashcards)
                     if (bundle.masteryQuizzes.isNotEmpty()) masteryQuizDao.insertAll(bundle.masteryQuizzes)
                     if (bundle.learningObjectives.isNotEmpty()) adaptiveLearningDao.insertObjectives(bundle.learningObjectives)
                     if (bundle.mistakes.isNotEmpty()) bundle.mistakes.forEach { adaptiveLearningDao.insertMistake(it) }
@@ -625,17 +613,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                     linkDao.insertLinks(bundle.links)
                     qaDao.insertAll(bundle.qas)
 
-                    // 5. Merge flashcards (prefer higher repetitions / stability)
-                    for (remoteCard in bundle.flashcards) {
-                        val localCard = flashcardDao.getById(remoteCard.id)
-                        if (localCard == null) {
-                            flashcardDao.insert(remoteCard)
-                        } else if (remoteCard.repetitions > localCard.repetitions || remoteCard.lastReviewTimestamp > localCard.lastReviewTimestamp) {
-                            flashcardDao.update(remoteCard)
-                        }
-                    }
-
-                    // 6. Merge quizzes & adaptive mastery
+                    // 5. Merge quizzes & adaptive mastery
                     if (bundle.masteryQuizzes.isNotEmpty()) masteryQuizDao.insertAll(bundle.masteryQuizzes)
                     if (bundle.learningObjectives.isNotEmpty()) adaptiveLearningDao.insertObjectives(bundle.learningObjectives)
                     if (bundle.mistakes.isNotEmpty()) bundle.mistakes.forEach { adaptiveLearningDao.insertMistake(it) }

@@ -3,7 +3,9 @@ package org.opened.desktop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -47,12 +49,16 @@ import java.sql.ResultSet
 import java.util.UUID
 
 /**
- * Pure JVM SQLite-JDBC implementation of OpenEDRepository matching the Android Room v6 schema,
+ * Pure JVM SQLite-JDBC implementation of OpenEDRepository matching the Android Room v7 schema,
  * ensuring full database & backup interoperability across Android, Linux, and Windows.
  */
 class DesktopOpenEDRepository(
     dbPath: String = DesktopPaths.databaseFile.absolutePath
 ) : OpenEDRepository {
+
+    companion object {
+        const val DESKTOP_SCHEMA_VERSION = 7
+    }
 
     private val jdbcUrl = "jdbc:sqlite:$dbPath"
     private val dbLock = Any()
@@ -99,88 +105,154 @@ class DesktopOpenEDRepository(
     private fun initializeSchema() {
         withConnection(transactional = true) { conn ->
             conn.createStatement().use { st ->
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `study_paths` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `topic` TEXT NOT NULL, `userLevel` TEXT NOT NULL, `learningGoalsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `progress` REAL NOT NULL, `customPrompt` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_topic` ON `study_paths` (`topic`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_createdAt` ON `study_paths` (`createdAt`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_updatedAt` ON `study_paths` (`updatedAt`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `modules` (`id` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `summary` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_modules_pathId` ON `modules` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_modules_pathId_orderIndex` ON `modules` (`pathId`, `orderIndex`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapters` (`id` TEXT NOT NULL, `moduleId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `markdownContent` TEXT NOT NULL, `summary` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`moduleId`) REFERENCES `modules`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_moduleId` ON `chapters` (`moduleId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_pathId` ON `chapters` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_moduleId_orderIndex` ON `chapters` (`moduleId`, `orderIndex`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_title` ON `chapters` (`title`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_status` ON `chapters` (`status`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_updatedAt` ON `chapters` (`updatedAt`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapter_revisions` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `previousMarkdown` TEXT NOT NULL, `changeReason` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_revisions_chapterId` ON `chapter_revisions` (`chapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_revisions_chapterId_timestamp` ON `chapter_revisions` (`chapterId`, `timestamp`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapter_links` (`sourceChapterId` TEXT NOT NULL, `targetChapterId` TEXT NOT NULL, `anchorText` TEXT NOT NULL, PRIMARY KEY(`sourceChapterId`, `targetChapterId`), FOREIGN KEY(`sourceChapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`targetChapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_links_sourceChapterId` ON `chapter_links` (`sourceChapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_links_targetChapterId` ON `chapter_links` (`targetChapterId`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapter_qas` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `userQuestion` TEXT NOT NULL, `aiAnswer` TEXT NOT NULL, `isMergedIntoContent` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_qas_chapterId` ON `chapter_qas` (`chapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_qas_chapterId_timestamp` ON `chapter_qas` (`chapterId`, `timestamp`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `flashcards` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `front` TEXT NOT NULL, `back` TEXT NOT NULL, `intervalDays` INTEGER NOT NULL, `easeFactor` REAL NOT NULL, `repetitions` INTEGER NOT NULL, `nextReviewTimestamp` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `stability` REAL NOT NULL, `difficulty` REAL NOT NULL, `state` INTEGER NOT NULL, `elapsedDays` INTEGER NOT NULL, `lastReviewTimestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_flashcards_chapterId` ON `flashcards` (`chapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_flashcards_pathId` ON `flashcards` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_flashcards_nextReviewTimestamp` ON `flashcards` (`nextReviewTimestamp`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_flashcards_state` ON `flashcards` (`state`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mastery_quizzes` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `quizType` TEXT NOT NULL, `sessionDataJson` TEXT NOT NULL, `score` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mastery_quizzes_chapterId` ON `mastery_quizzes` (`chapterId`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `learning_objectives` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `objectiveText` TEXT NOT NULL, `conceptKey` TEXT NOT NULL, `masteryScore` INTEGER NOT NULL, `status` TEXT NOT NULL, `confidenceScore` REAL NOT NULL, `studyDurationSeconds` INTEGER NOT NULL, `reviewCount` INTEGER NOT NULL, `lastEvaluatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_chapterId` ON `learning_objectives` (`chapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_pathId` ON `learning_objectives` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_conceptKey` ON `learning_objectives` (`conceptKey`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_status` ON `learning_objectives` (`status`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mistake_records` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `conceptKey` TEXT NOT NULL, `questionPrompt` TEXT NOT NULL, `userSelectedAnswer` TEXT NOT NULL, `correctAnswer` TEXT NOT NULL, `explanation` TEXT NOT NULL, `failureCount` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mistake_records_chapterId` ON `mistake_records` (`chapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mistake_records_pathId` ON `mistake_records` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mistake_records_conceptKey` ON `mistake_records` (`conceptKey`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `remedial_lessons` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `conceptKey` TEXT NOT NULL, `title` TEXT NOT NULL, `diagnosisReason` TEXT NOT NULL, `targetedMarkdown` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_chapterId` ON `remedial_lessons` (`chapterId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_pathId` ON `remedial_lessons` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_conceptKey` ON `remedial_lessons` (`conceptKey`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_isCompleted` ON `remedial_lessons` (`isCompleted`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `documents` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `fileName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `fileSizeBytes` INTEGER NOT NULL, `pageCount` INTEGER NOT NULL, `chunkCount` INTEGER NOT NULL, `summary` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_documents_title` ON `documents` (`title`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_documents_createdAt` ON `documents` (`createdAt`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `document_chunks` (`id` TEXT NOT NULL, `documentId` TEXT NOT NULL, `chunkIndex` INTEGER NOT NULL, `pageNumber` INTEGER NOT NULL, `sectionTitle` TEXT NOT NULL, `rawText` TEXT NOT NULL, `tokenEstimate` INTEGER NOT NULL, `keywords` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_document_chunks_documentId` ON `document_chunks` (`documentId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_document_chunks_documentId_chunkIndex` ON `document_chunks` (`documentId`, `chunkIndex`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_document_chunks_pageNumber` ON `document_chunks` (`pageNumber`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `sync_tombstones` (`id` TEXT NOT NULL, `entityType` TEXT NOT NULL, `entityId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
-                st.executeUpdate("CREATE UNIQUE INDEX IF NOT EXISTS `index_sync_tombstones_entityType_entityId` ON `sync_tombstones` (`entityType`, `entityId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_sync_tombstones_deletedAt` ON `sync_tombstones` (`deletedAt`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mock_tests` (`id` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `examCategory` TEXT NOT NULL, `targetExamName` TEXT NOT NULL, `totalQuestions` INTEGER NOT NULL, `timeLimitMinutes` INTEGER NOT NULL, `status` TEXT NOT NULL, `score` INTEGER NOT NULL, `totalCorrect` INTEGER NOT NULL, `totalAnswered` INTEGER NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_tests_pathId` ON `mock_tests` (`pathId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_tests_status` ON `mock_tests` (`status`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_tests_createdAt` ON `mock_tests` (`createdAt`)")
-
-                st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mock_test_questions` (`id` TEXT NOT NULL, `testId` TEXT NOT NULL, `questionIndex` INTEGER NOT NULL, `topic` TEXT NOT NULL, `questionText` TEXT NOT NULL, `optionsJson` TEXT NOT NULL, `correctOptionIndex` INTEGER NOT NULL, `explanation` TEXT NOT NULL, `userSelectedOption` INTEGER NOT NULL, `isFlagged` INTEGER NOT NULL, `questionType` TEXT NOT NULL DEFAULT 'SINGLE_CHOICE', `correctAnswers` TEXT NOT NULL DEFAULT '[]', `userSelectedAnswers` TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(`id`), FOREIGN KEY(`testId`) REFERENCES `mock_tests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId` ON `mock_test_questions` (`testId`)")
-                st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId_questionIndex` ON `mock_test_questions` (`testId`, `questionIndex`)")
-
-                ensureColumnExists(conn, "study_paths", "customPrompt", "TEXT NOT NULL DEFAULT ''")
-                ensureColumnExists(conn, "mock_test_questions", "questionType", "TEXT NOT NULL DEFAULT 'SINGLE_CHOICE'")
-                ensureColumnExists(conn, "mock_test_questions", "correctAnswers", "TEXT NOT NULL DEFAULT '[]'")
-                ensureColumnExists(conn, "mock_test_questions", "userSelectedAnswers", "TEXT NOT NULL DEFAULT '[]'")
+                st.executeUpdate(
+                    """CREATE TABLE IF NOT EXISTS `schema_version` (`id` INTEGER NOT NULL PRIMARY KEY CHECK (`id` = 1), `version` INTEGER NOT NULL)"""
+                )
             }
+
+            val recordedVersion = readSchemaVersion(conn)
+            if (recordedVersion == null) {
+                val hasExistingStudyPaths = tableExists(conn, "study_paths")
+                ensureCurrentTablesAndColumns(conn)
+                if (!hasExistingStudyPaths) {
+                    setSchemaVersion(conn, DESKTOP_SCHEMA_VERSION)
+                } else {
+                    setSchemaVersion(conn, 6)
+                    migrateSchema(conn, fromVersion = 6, toVersion = DESKTOP_SCHEMA_VERSION)
+                }
+            } else if (recordedVersion < DESKTOP_SCHEMA_VERSION) {
+                ensureCurrentTablesAndColumns(conn)
+                migrateSchema(conn, fromVersion = recordedVersion, toVersion = DESKTOP_SCHEMA_VERSION)
+            }
+        }
+    }
+
+    private fun readSchemaVersion(conn: Connection): Int? {
+        return conn.prepareStatement("SELECT `version` FROM `schema_version` WHERE `id` = 1").use { ps ->
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getInt("version") else null }
+        }
+    }
+
+    private fun setSchemaVersion(conn: Connection, version: Int) {
+        conn.prepareStatement(
+            """INSERT INTO `schema_version` (`id`, `version`) VALUES (1, ?)
+               ON CONFLICT(`id`) DO UPDATE SET `version` = excluded.`version`"""
+        ).use { ps ->
+            ps.setInt(1, version)
+            ps.executeUpdate()
+        }
+        conn.createStatement().use { st ->
+            st.execute("PRAGMA user_version = $version")
+        }
+    }
+
+    private fun tableExists(conn: Connection, tableName: String): Boolean {
+        return conn.prepareStatement("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").use { ps ->
+            ps.setString(1, tableName)
+            ps.executeQuery().use { rs -> rs.next() }
+        }
+    }
+
+    private fun migrateSchema(conn: Connection, fromVersion: Int, toVersion: Int) {
+        var current = fromVersion
+        while (current < toVersion) {
+            when (current) {
+                6 -> {
+                    conn.createStatement().use { st ->
+                        st.executeUpdate("DROP INDEX IF EXISTS `index_flashcards_chapterId`")
+                        st.executeUpdate("DROP INDEX IF EXISTS `index_flashcards_pathId`")
+                        st.executeUpdate("DROP INDEX IF EXISTS `index_flashcards_nextReviewTimestamp`")
+                        st.executeUpdate("DROP INDEX IF EXISTS `index_flashcards_state`")
+                        st.executeUpdate("DROP TABLE IF EXISTS `flashcards`")
+                    }
+                    current = 7
+                    setSchemaVersion(conn, current)
+                }
+                else -> {
+                    current = toVersion
+                    setSchemaVersion(conn, current)
+                }
+            }
+        }
+    }
+
+    private fun ensureCurrentTablesAndColumns(conn: Connection) {
+        conn.createStatement().use { st ->
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `study_paths` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `topic` TEXT NOT NULL, `userLevel` TEXT NOT NULL, `learningGoalsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `progress` REAL NOT NULL, `customPrompt` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_topic` ON `study_paths` (`topic`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_createdAt` ON `study_paths` (`createdAt`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_updatedAt` ON `study_paths` (`updatedAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `modules` (`id` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `summary` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_modules_pathId` ON `modules` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_modules_pathId_orderIndex` ON `modules` (`pathId`, `orderIndex`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapters` (`id` TEXT NOT NULL, `moduleId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `orderIndex` INTEGER NOT NULL, `markdownContent` TEXT NOT NULL, `summary` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`moduleId`) REFERENCES `modules`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_moduleId` ON `chapters` (`moduleId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_pathId` ON `chapters` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_moduleId_orderIndex` ON `chapters` (`moduleId`, `orderIndex`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_title` ON `chapters` (`title`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_status` ON `chapters` (`status`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapters_updatedAt` ON `chapters` (`updatedAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapter_revisions` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `previousMarkdown` TEXT NOT NULL, `changeReason` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_revisions_chapterId` ON `chapter_revisions` (`chapterId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_revisions_chapterId_timestamp` ON `chapter_revisions` (`chapterId`, `timestamp`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapter_links` (`sourceChapterId` TEXT NOT NULL, `targetChapterId` TEXT NOT NULL, `anchorText` TEXT NOT NULL, PRIMARY KEY(`sourceChapterId`, `targetChapterId`), FOREIGN KEY(`sourceChapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`targetChapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_links_sourceChapterId` ON `chapter_links` (`sourceChapterId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_links_targetChapterId` ON `chapter_links` (`targetChapterId`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `chapter_qas` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `userQuestion` TEXT NOT NULL, `aiAnswer` TEXT NOT NULL, `isMergedIntoContent` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_qas_chapterId` ON `chapter_qas` (`chapterId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_chapter_qas_chapterId_timestamp` ON `chapter_qas` (`chapterId`, `timestamp`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mastery_quizzes` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `quizType` TEXT NOT NULL, `sessionDataJson` TEXT NOT NULL, `score` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mastery_quizzes_chapterId` ON `mastery_quizzes` (`chapterId`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `learning_objectives` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `objectiveText` TEXT NOT NULL, `conceptKey` TEXT NOT NULL, `masteryScore` INTEGER NOT NULL, `status` TEXT NOT NULL, `confidenceScore` REAL NOT NULL, `studyDurationSeconds` INTEGER NOT NULL, `reviewCount` INTEGER NOT NULL, `lastEvaluatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_chapterId` ON `learning_objectives` (`chapterId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_pathId` ON `learning_objectives` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_conceptKey` ON `learning_objectives` (`conceptKey`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_learning_objectives_status` ON `learning_objectives` (`status`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mistake_records` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `conceptKey` TEXT NOT NULL, `questionPrompt` TEXT NOT NULL, `userSelectedAnswer` TEXT NOT NULL, `correctAnswer` TEXT NOT NULL, `explanation` TEXT NOT NULL, `failureCount` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mistake_records_chapterId` ON `mistake_records` (`chapterId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mistake_records_pathId` ON `mistake_records` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mistake_records_conceptKey` ON `mistake_records` (`conceptKey`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `remedial_lessons` (`id` TEXT NOT NULL, `chapterId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `conceptKey` TEXT NOT NULL, `title` TEXT NOT NULL, `diagnosisReason` TEXT NOT NULL, `targetedMarkdown` TEXT NOT NULL, `isCompleted` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`chapterId`) REFERENCES `chapters`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_chapterId` ON `remedial_lessons` (`chapterId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_pathId` ON `remedial_lessons` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_conceptKey` ON `remedial_lessons` (`conceptKey`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_remedial_lessons_isCompleted` ON `remedial_lessons` (`isCompleted`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `documents` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `fileName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `fileSizeBytes` INTEGER NOT NULL, `pageCount` INTEGER NOT NULL, `chunkCount` INTEGER NOT NULL, `summary` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_documents_title` ON `documents` (`title`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_documents_createdAt` ON `documents` (`createdAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `document_chunks` (`id` TEXT NOT NULL, `documentId` TEXT NOT NULL, `chunkIndex` INTEGER NOT NULL, `pageNumber` INTEGER NOT NULL, `sectionTitle` TEXT NOT NULL, `rawText` TEXT NOT NULL, `tokenEstimate` INTEGER NOT NULL, `keywords` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_document_chunks_documentId` ON `document_chunks` (`documentId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_document_chunks_documentId_chunkIndex` ON `document_chunks` (`documentId`, `chunkIndex`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_document_chunks_pageNumber` ON `document_chunks` (`pageNumber`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `sync_tombstones` (`id` TEXT NOT NULL, `entityType` TEXT NOT NULL, `entityId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+            st.executeUpdate("CREATE UNIQUE INDEX IF NOT EXISTS `index_sync_tombstones_entityType_entityId` ON `sync_tombstones` (`entityType`, `entityId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_sync_tombstones_deletedAt` ON `sync_tombstones` (`deletedAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mock_tests` (`id` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `examCategory` TEXT NOT NULL, `targetExamName` TEXT NOT NULL, `totalQuestions` INTEGER NOT NULL, `timeLimitMinutes` INTEGER NOT NULL, `status` TEXT NOT NULL, `score` INTEGER NOT NULL, `totalCorrect` INTEGER NOT NULL, `totalAnswered` INTEGER NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`pathId`) REFERENCES `study_paths`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_tests_pathId` ON `mock_tests` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_tests_status` ON `mock_tests` (`status`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_tests_createdAt` ON `mock_tests` (`createdAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mock_test_questions` (`id` TEXT NOT NULL, `testId` TEXT NOT NULL, `questionIndex` INTEGER NOT NULL, `topic` TEXT NOT NULL, `questionText` TEXT NOT NULL, `optionsJson` TEXT NOT NULL, `correctOptionIndex` INTEGER NOT NULL, `explanation` TEXT NOT NULL, `userSelectedOption` INTEGER NOT NULL, `isFlagged` INTEGER NOT NULL, `questionType` TEXT NOT NULL DEFAULT 'SINGLE_CHOICE', `correctAnswers` TEXT NOT NULL DEFAULT '[]', `userSelectedAnswers` TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(`id`), FOREIGN KEY(`testId`) REFERENCES `mock_tests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId` ON `mock_test_questions` (`testId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId_questionIndex` ON `mock_test_questions` (`testId`, `questionIndex`)")
+
+            ensureColumnExists(conn, "study_paths", "customPrompt", "TEXT NOT NULL DEFAULT ''")
+            ensureColumnExists(conn, "mock_test_questions", "questionType", "TEXT NOT NULL DEFAULT 'SINGLE_CHOICE'")
+            ensureColumnExists(conn, "mock_test_questions", "correctAnswers", "TEXT NOT NULL DEFAULT '[]'")
+            ensureColumnExists(conn, "mock_test_questions", "userSelectedAnswers", "TEXT NOT NULL DEFAULT '[]'")
         }
     }
 
@@ -251,24 +323,6 @@ class DesktopOpenEDRepository(
         aiAnswer = getString("aiAnswer"),
         isMergedIntoContent = getInt("isMergedIntoContent") != 0,
         timestamp = getLong("timestamp")
-    )
-
-    private fun ResultSet.toFlashcard() = FlashcardEntity(
-        id = getString("id"),
-        chapterId = getString("chapterId"),
-        pathId = getString("pathId"),
-        front = getString("front"),
-        back = getString("back"),
-        intervalDays = getInt("intervalDays"),
-        easeFactor = getFloat("easeFactor"),
-        repetitions = getInt("repetitions"),
-        nextReviewTimestamp = getLong("nextReviewTimestamp"),
-        createdAt = getLong("createdAt"),
-        stability = getFloat("stability"),
-        difficulty = getFloat("difficulty"),
-        state = getInt("state"),
-        elapsedDays = getInt("elapsedDays"),
-        lastReviewTimestamp = getLong("lastReviewTimestamp")
     )
 
     private fun ResultSet.toMasteryQuiz() = MasteryQuizEntity(
@@ -498,38 +552,6 @@ class DesktopOpenEDRepository(
             for (q in qas) {
                 ps.setString(1, q.id); ps.setString(2, q.chapterId); ps.setString(3, q.userQuestion)
                 ps.setString(4, q.aiAnswer); ps.setInt(5, if (q.isMergedIntoContent) 1 else 0); ps.setLong(6, q.timestamp)
-                ps.addBatch()
-            }
-            ps.executeBatch()
-        }
-    }
-
-    private fun upsertFlashcards(conn: Connection, cards: List<FlashcardEntity>) {
-        if (cards.isEmpty()) return
-        conn.prepareStatement(
-            """INSERT INTO flashcards (id, chapterId, pathId, front, back, intervalDays, easeFactor, repetitions, nextReviewTimestamp, createdAt, stability, difficulty, state, elapsedDays, lastReviewTimestamp)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(id) DO UPDATE SET
-                   chapterId = excluded.chapterId,
-                   pathId = excluded.pathId,
-                   front = excluded.front,
-                   back = excluded.back,
-                   intervalDays = excluded.intervalDays,
-                   easeFactor = excluded.easeFactor,
-                   repetitions = excluded.repetitions,
-                   nextReviewTimestamp = excluded.nextReviewTimestamp,
-                   createdAt = excluded.createdAt,
-                   stability = excluded.stability,
-                   difficulty = excluded.difficulty,
-                   state = excluded.state,
-                   elapsedDays = excluded.elapsedDays,
-                   lastReviewTimestamp = excluded.lastReviewTimestamp"""
-        ).use { ps ->
-            for (c in cards) {
-                ps.setString(1, c.id); ps.setString(2, c.chapterId); ps.setString(3, c.pathId); ps.setString(4, c.front); ps.setString(5, c.back)
-                ps.setInt(6, c.intervalDays); ps.setFloat(7, c.easeFactor); ps.setInt(8, c.repetitions); ps.setLong(9, c.nextReviewTimestamp)
-                ps.setLong(10, c.createdAt); ps.setFloat(11, c.stability); ps.setFloat(12, c.difficulty); ps.setInt(13, c.state)
-                ps.setInt(14, c.elapsedDays); ps.setLong(15, c.lastReviewTimestamp)
                 ps.addBatch()
             }
             ps.executeBatch()
@@ -1246,67 +1268,21 @@ class DesktopOpenEDRepository(
         return (if (start > 0) "..." else "") + text.substring(start, end).replace("\n", " ") + (if (end < text.length) "..." else "")
     }
 
-    // ---- Flashcards ----
+    // ---- Flashcards (table dropped in DB v7; interface cleaned in Commit 3) ----
 
-    override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> = reactiveFlow {
-        withConnection { conn ->
-            conn.prepareStatement("SELECT * FROM flashcards WHERE chapterId = ? ORDER BY createdAt ASC").use { ps ->
-                ps.setString(1, chapterId)
-                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toFlashcard()) } }
-            }
-        }
-    }
+    override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> = emptyFlow()
 
-    override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> = reactiveFlow {
-        withConnection { conn ->
-            conn.prepareStatement("SELECT * FROM flashcards WHERE nextReviewTimestamp <= ? ORDER BY nextReviewTimestamp ASC").use { ps ->
-                ps.setLong(1, System.currentTimeMillis().coerceAtLeast(nowMillis))
-                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toFlashcard()) } }
-            }
-        }
-    }
+    override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> = emptyFlow()
 
-    override fun getDueFlashcardCount(): Flow<Int> = reactiveFlow {
-        withConnection { conn ->
-            conn.prepareStatement("SELECT COUNT(*) FROM flashcards WHERE nextReviewTimestamp <= ?").use { ps ->
-                ps.setLong(1, System.currentTimeMillis())
-                ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
-            }
-        }
-    }
+    override fun getDueFlashcardCount(): Flow<Int> = flowOf(0)
 
-    override suspend fun insertFlashcards(cards: List<FlashcardEntity>) {
-        withContext(Dispatchers.IO) {
-            withConnection(transactional = true) { upsertFlashcards(it, cards) }
-            notifyChanged()
-        }
-    }
+    override suspend fun insertFlashcards(cards: List<FlashcardEntity>) = Unit
 
-    override suspend fun updateFlashcard(card: FlashcardEntity) {
-        withContext(Dispatchers.IO) {
-            withConnection { upsertFlashcards(it, listOf(card)) }
-            notifyChanged()
-        }
-    }
+    override suspend fun updateFlashcard(card: FlashcardEntity) = Unit
 
-    override suspend fun deleteFlashcardsForChapter(chapterId: String) {
-        withContext(Dispatchers.IO) {
-            withConnection { conn ->
-                conn.prepareStatement("DELETE FROM flashcards WHERE chapterId = ?").use { ps ->
-                    ps.setString(1, chapterId); ps.executeUpdate()
-                }
-            }
-            notifyChanged()
-        }
-    }
+    override suspend fun deleteFlashcardsForChapter(chapterId: String) = Unit
 
-    override suspend fun getAllFlashcards(): List<FlashcardEntity> = withContext(Dispatchers.IO) {
-        withConnection { conn ->
-            conn.prepareStatement("SELECT * FROM flashcards ORDER BY nextReviewTimestamp ASC").use { ps ->
-                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toFlashcard()) } }
-            }
-        }
-    }
+    override suspend fun getAllFlashcards(): List<FlashcardEntity> = emptyList()
 
     // ---- Mastery / Feynman ----
 
@@ -1816,7 +1792,7 @@ class DesktopOpenEDRepository(
                 revisions = conn.prepareStatement("SELECT * FROM chapter_revisions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toRevision()) } } },
                 links = conn.prepareStatement("SELECT * FROM chapter_links").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(ChapterLinkCrossRef(rs.getString("sourceChapterId"), rs.getString("targetChapterId"), rs.getString("anchorText"))) } } },
                 qas = conn.prepareStatement("SELECT * FROM chapter_qas").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toQa()) } } },
-                flashcards = conn.prepareStatement("SELECT * FROM flashcards").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toFlashcard()) } } },
+                flashcards = emptyList(),
                 masteryQuizzes = conn.prepareStatement("SELECT * FROM mastery_quizzes").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMasteryQuiz()) } } },
                 learningObjectives = conn.prepareStatement("SELECT * FROM learning_objectives").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toObjective()) } } },
                 mistakes = conn.prepareStatement("SELECT * FROM mistake_records").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMistake()) } } },
@@ -1835,7 +1811,7 @@ class DesktopOpenEDRepository(
             withConnection(transactional = true) { conn ->
                 if (overwrite) {
                     listOf(
-                        "mock_test_questions", "mock_tests", "mastery_quizzes", "flashcards",
+                        "mock_test_questions", "mock_tests", "mastery_quizzes",
                         "chapter_qas", "chapter_links", "chapter_revisions", "learning_objectives",
                         "mistake_records", "remedial_lessons", "chapters", "modules", "study_paths",
                         "document_chunks", "documents"
@@ -1847,7 +1823,6 @@ class DesktopOpenEDRepository(
                     upsertRevisions(conn, bundle.revisions)
                     upsertLinks(conn, bundle.links)
                     upsertQas(conn, bundle.qas)
-                    upsertFlashcards(conn, bundle.flashcards)
                     upsertMasteryQuizzes(conn, bundle.masteryQuizzes)
                     upsertObjectives(conn, bundle.learningObjectives)
                     bundle.mistakes.forEach { upsertMistake(conn, it) }
@@ -1908,16 +1883,6 @@ class DesktopOpenEDRepository(
                     upsertRevisions(conn, bundle.revisions)
                     upsertLinks(conn, bundle.links)
                     upsertQas(conn, bundle.qas)
-
-                    for (remoteCard in bundle.flashcards) {
-                        val localCard = conn.prepareStatement("SELECT * FROM flashcards WHERE id = ?").use { ps ->
-                            ps.setString(1, remoteCard.id)
-                            ps.executeQuery().use { rs -> if (rs.next()) rs.toFlashcard() else null }
-                        }
-                        if (localCard == null || remoteCard.repetitions > localCard.repetitions || remoteCard.lastReviewTimestamp > localCard.lastReviewTimestamp) {
-                            upsertFlashcards(conn, listOf(remoteCard))
-                        }
-                    }
 
                     upsertMasteryQuizzes(conn, bundle.masteryQuizzes)
                     upsertObjectives(conn, bundle.learningObjectives)

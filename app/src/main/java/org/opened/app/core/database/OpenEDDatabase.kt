@@ -11,7 +11,6 @@ import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
 import org.opened.app.core.database.dao.DocumentDao
-import org.opened.app.core.database.dao.FlashcardDao
 import org.opened.app.core.database.dao.MasteryQuizDao
 import org.opened.app.core.database.dao.MockTestDao
 import org.opened.app.core.database.dao.ModuleDao
@@ -23,7 +22,6 @@ import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
@@ -42,7 +40,6 @@ import org.opened.app.core.database.entity.SyncTombstoneEntity
         ChapterRevisionEntity::class,
         ChapterLinkCrossRef::class,
         ChapterQaEntity::class,
-        FlashcardEntity::class,
         MasteryQuizEntity::class,
         LearningObjectiveEntity::class,
         MistakeRecordEntity::class,
@@ -53,7 +50,7 @@ import org.opened.app.core.database.entity.SyncTombstoneEntity
         MockTestEntity::class,
         MockTestQuestionEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -64,7 +61,6 @@ abstract class OpenEDDatabase : RoomDatabase() {
     abstract fun chapterRevisionDao(): ChapterRevisionDao
     abstract fun chapterLinkDao(): ChapterLinkDao
     abstract fun chapterQaDao(): ChapterQaDao
-    abstract fun flashcardDao(): FlashcardDao
     abstract fun masteryQuizDao(): MasteryQuizDao
     abstract fun adaptiveLearningDao(): AdaptiveLearningDao
     abstract fun documentDao(): DocumentDao
@@ -315,6 +311,25 @@ abstract class OpenEDDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `userSelectedAnswers` TEXT NOT NULL DEFAULT '[]'")
             }
         }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_flashcards_chapterId`")
+                db.execSQL("DROP INDEX IF EXISTS `index_flashcards_pathId`")
+                db.execSQL("DROP INDEX IF EXISTS `index_flashcards_nextReviewTimestamp`")
+                db.execSQL("DROP INDEX IF EXISTS `index_flashcards_state`")
+                db.execSQL("DROP TABLE IF EXISTS `flashcards`")
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7
+        )
     }
 }
 

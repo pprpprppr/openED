@@ -14,7 +14,6 @@ import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
 import org.opened.app.core.database.dao.DocumentDao
-import org.opened.app.core.database.dao.FlashcardDao
 import org.opened.app.core.database.dao.MasteryQuizDao
 import org.opened.app.core.database.dao.MockTestDao
 import org.opened.app.core.database.dao.ModuleDao
@@ -41,9 +40,10 @@ object DatabaseModule {
                 OpenEDDatabase.MIGRATION_2_3,
                 OpenEDDatabase.MIGRATION_3_4,
                 OpenEDDatabase.MIGRATION_4_5,
-                OpenEDDatabase.MIGRATION_5_6
+                OpenEDDatabase.MIGRATION_5_6,
+                OpenEDDatabase.MIGRATION_6_7
             )
-            .fallbackToDestructiveMigration()
+            .fallbackToDestructiveMigrationOnDowngrade()
             .build()
     }
 
@@ -53,7 +53,6 @@ object DatabaseModule {
     @Provides fun provideChapterRevisionDao(database: OpenEDDatabase): ChapterRevisionDao = database.chapterRevisionDao()
     @Provides fun provideChapterLinkDao(database: OpenEDDatabase): ChapterLinkDao = database.chapterLinkDao()
     @Provides fun provideChapterQaDao(database: OpenEDDatabase): ChapterQaDao = database.chapterQaDao()
-    @Provides fun provideFlashcardDao(database: OpenEDDatabase): FlashcardDao = database.flashcardDao()
     @Provides fun provideMasteryQuizDao(database: OpenEDDatabase): MasteryQuizDao = database.masteryQuizDao()
     @Provides fun provideAdaptiveLearningDao(database: OpenEDDatabase): AdaptiveLearningDao = database.adaptiveLearningDao()
     @Provides fun provideDocumentDao(database: OpenEDDatabase): DocumentDao = database.documentDao()
