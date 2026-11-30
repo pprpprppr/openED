@@ -14,88 +14,124 @@ import org.opened.app.ui.platform.platformDynamicColorScheme
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = OpenEDPrimary,
-    onPrimary = OpenEDOnPrimary,
+    primary = DarkAppColors.primary,
+    onPrimary = DarkAppColors.onPrimary,
     primaryContainer = OpenEDPrimaryContainer,
     onPrimaryContainer = OpenEDOnPrimaryContainer,
-    secondary = OpenEDSecondary,
-    onSecondary = OpenEDOnSecondary,
+    secondary = DarkAppColors.secondary,
+    onSecondary = Color(0xFF001F25),
     secondaryContainer = OpenEDSecondaryContainer,
     onSecondaryContainer = OpenEDOnSecondaryContainer,
-    tertiary = OpenEDTertiary,
-    onTertiary = OpenEDOnTertiary,
+    tertiary = OpenEDTertiaryDark,
+    onTertiary = Color(0xFF1E103D),
     tertiaryContainer = OpenEDTertiaryContainer,
     onTertiaryContainer = OpenEDOnTertiaryContainer,
-    background = OpenEDDarkBackground,
-    onBackground = OpenEDOnPrimary,
-    surface = OpenEDDarkSurface,
-    onSurface = OpenEDOnPrimary,
-    surfaceVariant = OpenEDDarkSurfaceVariant,
-    onSurfaceVariant = OpenEDOnPrimaryContainer
+    background = DarkAppColors.background,
+    onBackground = DarkAppColors.textPrimary,
+    surface = DarkAppColors.surface,
+    onSurface = DarkAppColors.textPrimary,
+    surfaceVariant = DarkAppColors.surfaceSubtle,
+    onSurfaceVariant = DarkAppColors.textMuted,
+    outline = DarkAppColors.borderStrong,
+    outlineVariant = DarkAppColors.border,
+    error = DarkAppColors.danger,
+    onError = Color(0xFF1F0909),
+    errorContainer = Color(0xFF450A0A),
+    onErrorContainer = Color(0xFFFECACA),
+    surfaceContainerLowest = Color(0xFF080B11),
+    surfaceContainerLow = DarkAppColors.sidebar,
+    surfaceContainer = DarkAppColors.surface,
+    surfaceContainerHigh = DarkAppColors.surfaceSubtle,
+    surfaceContainerHighest = OpenEDDarkSurfaceHighlight
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = OpenEDPrimary,
-    onPrimary = OpenEDOnPrimary,
-    primaryContainer = OpenEDPrimaryContainer,
-    onPrimaryContainer = OpenEDOnPrimaryContainer,
-    secondary = OpenEDSecondary,
+    primary = LightAppColors.primary,
+    onPrimary = LightAppColors.onPrimary,
+    primaryContainer = OpenEDLightPrimaryContainer,
+    onPrimaryContainer = OpenEDLightOnPrimaryContainer,
+    secondary = LightAppColors.secondary,
     onSecondary = OpenEDOnSecondary,
-    secondaryContainer = OpenEDSecondaryContainer,
-    onSecondaryContainer = OpenEDOnSecondaryContainer,
+    secondaryContainer = OpenEDLightSecondaryContainer,
+    onSecondaryContainer = OpenEDLightOnSecondaryContainer,
     tertiary = OpenEDTertiary,
     onTertiary = OpenEDOnTertiary,
-    tertiaryContainer = OpenEDTertiaryContainer,
-    onTertiaryContainer = OpenEDOnTertiaryContainer,
-    background = OpenEDLightBackground,
-    onBackground = OpenEDDarkBackground,
-    surface = OpenEDLightSurface,
-    onSurface = OpenEDDarkBackground,
-    surfaceVariant = OpenEDLightSurfaceVariant,
-    onSurfaceVariant = OpenEDDarkSurfaceVariant
+    tertiaryContainer = OpenEDLightTertiaryContainer,
+    onTertiaryContainer = OpenEDLightOnTertiaryContainer,
+    background = LightAppColors.background,
+    onBackground = LightAppColors.textPrimary,
+    surface = LightAppColors.surface,
+    onSurface = LightAppColors.textPrimary,
+    surfaceVariant = LightAppColors.surfaceSubtle,
+    onSurfaceVariant = LightAppColors.textMuted,
+    outline = LightAppColors.borderStrong,
+    outlineVariant = LightAppColors.border,
+    error = LightAppColors.danger,
+    onError = Color.White,
+    errorContainer = LightAppColors.dangerSoft,
+    onErrorContainer = Color(0xFF7F1D1D),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainer = Color(0xFFF1F5F9),
+    surfaceContainerHigh = Color(0xFFE2E8F0),
+    surfaceContainerHighest = Color(0xFFCBD5E1)
 )
 
-// Phase 8: High-Contrast Color Schemes for accessibility (WCAG AAA compliance)
+private val ClassicDarkColorScheme = DarkColorScheme.copy(
+    background = ClassicDarkAppColors.background,
+    onBackground = ClassicDarkAppColors.textPrimary,
+    surface = ClassicDarkAppColors.surface,
+    onSurface = ClassicDarkAppColors.textPrimary,
+    surfaceVariant = ClassicDarkAppColors.surfaceSubtle,
+    onSurfaceVariant = ClassicDarkAppColors.textMuted,
+    outline = ClassicDarkAppColors.borderStrong,
+    outlineVariant = ClassicDarkAppColors.border
+)
+
 private val HighContrastDarkColorScheme = darkColorScheme(
-    primary = Color(0xFFA5B4FC), // High-visibility indigo
-    onPrimary = Color(0xFF000000),
-    primaryContainer = Color(0xFF312E81),
-    onPrimaryContainer = Color(0xFFFFFFFF),
-    secondary = Color(0xFF67E8F9), // High-visibility cyan
-    onSecondary = Color(0xFF000000),
+    primary = HighContrastDarkAppColors.primary,
+    onPrimary = HighContrastDarkAppColors.onPrimary,
+    primaryContainer = HighContrastDarkAppColors.primarySoft,
+    onPrimaryContainer = HighContrastDarkAppColors.onPrimarySoft,
+    secondary = HighContrastDarkAppColors.secondary,
+    onSecondary = Color.Black,
     secondaryContainer = Color(0xFF0E7490),
-    onSecondaryContainer = Color(0xFFFFFFFF),
-    tertiary = Color(0xFFC4B5FD), // High-visibility lavender
-    onTertiary = Color(0xFF000000),
+    onSecondaryContainer = Color.White,
+    tertiary = Color(0xFFC4B5FD),
+    onTertiary = Color.Black,
     tertiaryContainer = Color(0xFF5B21B6),
-    onTertiaryContainer = Color(0xFFFFFFFF),
-    background = Color(0xFF000000), // Pure Black for maximum OLED contrast
-    onBackground = Color(0xFFFFFFFF),
-    surface = Color(0xFF080808),
-    onSurface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFF171717),
-    onSurfaceVariant = Color(0xFFFFFFFF)
+    onTertiaryContainer = Color.White,
+    background = HighContrastDarkAppColors.background,
+    onBackground = HighContrastDarkAppColors.textPrimary,
+    surface = HighContrastDarkAppColors.surface,
+    onSurface = HighContrastDarkAppColors.textPrimary,
+    surfaceVariant = HighContrastDarkAppColors.surfaceSubtle,
+    onSurfaceVariant = HighContrastDarkAppColors.textMuted,
+    outline = HighContrastDarkAppColors.borderStrong,
+    outlineVariant = HighContrastDarkAppColors.border
 )
 
 private val HighContrastLightColorScheme = lightColorScheme(
-    primary = Color(0xFF1E1B4B), // Deepest indigo for maximum text contrast
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF000000),
-    secondary = Color(0xFF164E63),
-    onSecondary = Color(0xFFFFFFFF),
+    primary = HighContrastLightAppColors.primary,
+    onPrimary = HighContrastLightAppColors.onPrimary,
+    primaryContainer = HighContrastLightAppColors.primarySoft,
+    onPrimaryContainer = HighContrastLightAppColors.onPrimarySoft,
+    secondary = HighContrastLightAppColors.secondary,
+    onSecondary = Color.White,
     secondaryContainer = Color(0xFFCFFAFE),
-    onSecondaryContainer = Color(0xFF000000),
+    onSecondaryContainer = Color.Black,
     tertiary = Color(0xFF4C1D95),
-    onTertiary = Color(0xFFFFFFFF),
+    onTertiary = Color.White,
     tertiaryContainer = Color(0xFFEDE9FE),
-    onTertiaryContainer = Color(0xFF000000),
-    background = Color(0xFFFFFFFF), // Pure White
-    onBackground = Color(0xFF000000),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF000000),
-    surfaceVariant = Color(0xFFF0F0F0),
-    onSurfaceVariant = Color(0xFF000000)
+    onTertiaryContainer = Color.Black,
+    background = HighContrastLightAppColors.background,
+    onBackground = HighContrastLightAppColors.textPrimary,
+    surface = HighContrastLightAppColors.surface,
+    onSurface = HighContrastLightAppColors.textPrimary,
+    surfaceVariant = HighContrastLightAppColors.surfaceSubtle,
+    onSurfaceVariant = HighContrastLightAppColors.textMuted,
+    outline = HighContrastLightAppColors.borderStrong,
+    outlineVariant = HighContrastLightAppColors.border
 )
 
 @Composable
@@ -104,6 +140,8 @@ fun OpenEDTheme(
     dynamicColor: Boolean = false,
     highContrast: Boolean = false,
     reducedMotion: Boolean = false,
+    density: AppDensity = AppDensity.COMPACT,
+    themeVariant: AppThemeVariant = AppThemeVariant.DEFAULT,
     content: @Composable () -> Unit
 ) {
     val dynamicScheme = if (dynamicColor) platformDynamicColorScheme(darkTheme) else null
@@ -111,16 +149,41 @@ fun OpenEDTheme(
         highContrast && darkTheme -> HighContrastDarkColorScheme
         highContrast && !darkTheme -> HighContrastLightColorScheme
         dynamicScheme != null -> dynamicScheme
+        darkTheme && themeVariant == AppThemeVariant.DESKTOP_CLASSIC -> ClassicDarkColorScheme
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
 
+    val appColors = when {
+        highContrast && darkTheme -> HighContrastDarkAppColors
+        highContrast && !darkTheme -> HighContrastLightAppColors
+        darkTheme && themeVariant == AppThemeVariant.DESKTOP_CLASSIC -> ClassicDarkAppColors
+        darkTheme -> DarkAppColors
+        else -> LightAppColors
+    }
+
+    val spacing = when (density) {
+        AppDensity.COMPACT -> CompactAppSpacing
+        AppDensity.COMFORTABLE -> ComfortableAppSpacing
+    }
+    val sizes = when (density) {
+        AppDensity.COMPACT -> CompactAppSizes
+        AppDensity.COMFORTABLE -> ComfortableAppSizes
+    }
+
     PlatformThemeSideEffect(colorScheme = colorScheme, darkTheme = darkTheme)
 
-    CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+    CompositionLocalProvider(
+        LocalReducedMotion provides reducedMotion,
+        LocalAppDensity provides density,
+        LocalAppSpacing provides spacing,
+        LocalAppSizes provides sizes,
+        LocalAppColors provides appColors
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = OpenEDShapes,
             content = content
         )
     }
@@ -132,6 +195,8 @@ fun OpenEdTheme(
     dynamicColor: Boolean = false,
     highContrast: Boolean = false,
     reducedMotion: Boolean = false,
+    density: AppDensity = AppDensity.COMPACT,
+    themeVariant: AppThemeVariant = AppThemeVariant.DEFAULT,
     content: @Composable () -> Unit
 ) {
     OpenEDTheme(
@@ -139,6 +204,8 @@ fun OpenEdTheme(
         dynamicColor = dynamicColor,
         highContrast = highContrast,
         reducedMotion = reducedMotion,
+        density = density,
+        themeVariant = themeVariant,
         content = content
     )
 }

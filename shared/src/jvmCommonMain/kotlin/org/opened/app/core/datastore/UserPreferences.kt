@@ -24,7 +24,9 @@ data class UserPreferences(
     val webDavUsername: String = "",
     val linkedBackupUri: String? = null,
     // Mock Test / AI Output Token Override (0 = Auto/Model Default)
-    val maxOutputTokensOverride: Int = 0
+    val maxOutputTokensOverride: Int = 0,
+    // UI Density ("compact" default, or "comfortable")
+    val uiDensity: String = DEFAULT_UI_DENSITY
 ) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"
@@ -32,6 +34,7 @@ data class UserPreferences(
         val SUPPORTED_MODELS = AiProviderModels.GEMINI_MODELS
         const val DEFAULT_LEARNING_LANGUAGE = "English"
         const val DEFAULT_SYNC_PROVIDER = "LOCAL"
+        const val DEFAULT_UI_DENSITY = "compact"
         val SUPPORTED_LANGUAGES = listOf("English", "Spanish", "French", "German", "Mandarin", "Hindi", "Arabic", "Portuguese", "Japanese")
         val SUPPORTED_SYNC_PROVIDERS = listOf("LOCAL", "GOOGLE_DRIVE", "WEBDAV")
         const val DEFAULT_SYSTEM_INSTRUCTIONS =

@@ -21,6 +21,7 @@ import org.opened.app.ui.navigation.OpenEDNavHost
 import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
 import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.settings.AndroidBackupAndExportSection
+import org.opened.app.ui.theme.AppDensity
 import org.opened.app.ui.theme.OpenEDTheme
 import javax.inject.Inject
 
@@ -48,7 +49,8 @@ class MainActivity : ComponentActivity() {
 
             OpenEDTheme(
                 highContrast = userPrefs.highContrastEnabled,
-                reducedMotion = userPrefs.reducedMotionEnabled
+                reducedMotion = userPrefs.reducedMotionEnabled,
+                density = AppDensity.fromId(userPrefs.uiDensity)
             ) {
                 CompositionLocalProvider(
                     LocalOpenEdViewModelFactory provides viewModelFactory,

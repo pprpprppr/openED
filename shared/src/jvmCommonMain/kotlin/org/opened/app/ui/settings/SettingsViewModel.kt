@@ -31,6 +31,7 @@ import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.core.sync.SyncManager
 import org.opened.app.core.sync.SyncResult
 import org.opened.app.domain.repository.OpenEDRepository
+import org.opened.app.ui.theme.AppDensity
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -175,6 +176,7 @@ class SettingsViewModel @Inject constructor(
                             bilingualTerminologyEnabled = prefs.bilingualTerminologyEnabled,
                             highContrastEnabled = prefs.highContrastEnabled,
                             reducedMotionEnabled = prefs.reducedMotionEnabled,
+                            uiDensity = AppDensity.fromId(prefs.uiDensity),
                             syncProviderId = prefs.syncProviderId,
                             webDavServerUrl = prefs.webDavServerUrl,
                             webDavUsername = prefs.webDavUsername,
@@ -973,6 +975,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
             preferencesRepository.setReducedMotionEnabled(enabled)
             _uiState.update { it.copy(reducedMotionEnabled = enabled) }
+        }
+    }
+
+    fun setUiDensity(density: AppDensity) {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            preferencesRepository.setUiDensity(density.id)
+            _uiState.update { it.copy(uiDensity = density) }
         }
     }
 

@@ -55,6 +55,7 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
         val WEBDAV_USERNAME = stringPreferencesKey("webdav_username")
         val LINKED_BACKUP_URI = stringPreferencesKey("linked_backup_uri")
         val MAX_OUTPUT_TOKENS_OVERRIDE = intPreferencesKey("max_output_tokens_override")
+        val UI_DENSITY = stringPreferencesKey("ui_density")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -83,7 +84,8 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
                 webDavServerUrl = p[Keys.WEBDAV_SERVER_URL] ?: "",
                 webDavUsername = p[Keys.WEBDAV_USERNAME] ?: "",
                 linkedBackupUri = p[Keys.LINKED_BACKUP_URI],
-                maxOutputTokensOverride = p[Keys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0
+                maxOutputTokensOverride = p[Keys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0,
+                uiDensity = p[Keys.UI_DENSITY] ?: UserPreferences.DEFAULT_UI_DENSITY
             )
         }
 
@@ -130,5 +132,9 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
             if (maxTokens <= 0) it.remove(Keys.MAX_OUTPUT_TOKENS_OVERRIDE)
             else it[Keys.MAX_OUTPUT_TOKENS_OVERRIDE] = maxTokens
         }
+    }
+
+    override suspend fun setUiDensity(density: String) {
+        dataStore.edit { it[Keys.UI_DENSITY] = density }
     }
 }

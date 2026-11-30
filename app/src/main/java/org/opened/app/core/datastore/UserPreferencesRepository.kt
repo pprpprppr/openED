@@ -49,6 +49,7 @@ class UserPreferencesRepository @Inject constructor(
         val WEBDAV_USERNAME = stringPreferencesKey("webdav_username")
         val LINKED_BACKUP_URI = stringPreferencesKey("linked_backup_uri")
         val MAX_OUTPUT_TOKENS_OVERRIDE = intPreferencesKey("max_output_tokens_override")
+        val UI_DENSITY = stringPreferencesKey("ui_density")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -81,7 +82,8 @@ class UserPreferencesRepository @Inject constructor(
                 webDavServerUrl = preferences[PreferencesKeys.WEBDAV_SERVER_URL] ?: "",
                 webDavUsername = preferences[PreferencesKeys.WEBDAV_USERNAME] ?: "",
                 linkedBackupUri = preferences[PreferencesKeys.LINKED_BACKUP_URI],
-                maxOutputTokensOverride = preferences[PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0
+                maxOutputTokensOverride = preferences[PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0,
+                uiDensity = preferences[PreferencesKeys.UI_DENSITY] ?: UserPreferences.DEFAULT_UI_DENSITY
             )
         }
 
@@ -201,6 +203,12 @@ class UserPreferencesRepository @Inject constructor(
             } else {
                 preferences[PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE] = maxTokens
             }
+        }
+    }
+
+    override suspend fun setUiDensity(density: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.UI_DENSITY] = density
         }
     }
 }

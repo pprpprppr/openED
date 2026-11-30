@@ -7,6 +7,7 @@ import org.opened.app.core.ai.provider.ModelSelectionMode
 import org.opened.app.core.ai.provider.ProviderDiagnostics
 import org.opened.app.core.ai.provider.TokenCostSummary
 import org.opened.app.core.datastore.UserPreferences
+import org.opened.app.ui.theme.AppDensity
 
 @Immutable
 data class SettingsUiState(
@@ -38,6 +39,7 @@ data class SettingsUiState(
     val bilingualTerminologyEnabled: Boolean = false,
     val highContrastEnabled: Boolean = false,
     val reducedMotionEnabled: Boolean = false,
+    val uiDensity: AppDensity = AppDensity.COMPACT,
     // Phase 9: Sync Architecture
     val syncProviderId: String = UserPreferences.DEFAULT_SYNC_PROVIDER,
     val webDavServerUrl: String = "",

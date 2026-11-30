@@ -29,6 +29,7 @@ kotlin {
                 api(compose.material3)
                 api(compose.ui)
                 api(compose.materialIconsExtended)
+                api(compose.components.uiToolingPreview)
                 api(libs.kotlinx.serialization.json)
                 api(libs.kotlinx.coroutines.core)
                 api(libs.jetbrains.lifecycle.viewmodel.compose)

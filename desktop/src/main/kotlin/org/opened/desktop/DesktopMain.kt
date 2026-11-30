@@ -33,6 +33,7 @@ import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
 import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.platform.LocalPlatformExamReminderSync
 import org.opened.app.ui.platform.LocalPlatformFileExporter
+import org.opened.app.ui.theme.AppDensity
 import org.opened.desktop.ui.DesktopAppShell
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
 import java.awt.Color
@@ -115,7 +116,8 @@ fun main() {
             DesktopOpenEDTheme(
                 themeMode = themeMode,
                 highContrast = userPrefs.highContrastEnabled,
-                reducedMotion = userPrefs.reducedMotionEnabled
+                reducedMotion = userPrefs.reducedMotionEnabled,
+                density = AppDensity.fromId(userPrefs.uiDensity)
             ) {
                 CompositionLocalProvider(
                     LocalDesktopWindow provides window,

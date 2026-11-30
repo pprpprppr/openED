@@ -90,6 +90,7 @@ interface UserPreferencesStore {
     suspend fun setWebDavConfig(url: String, username: String)
     suspend fun setLinkedBackupUri(uri: String?)
     suspend fun setMaxOutputTokensOverride(maxTokens: Int)
+    suspend fun setUiDensity(density: String) {}
 }
 
 /**
