@@ -46,6 +46,10 @@ data class MockTestListUiState(
     val maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     val savedQuestionCounts: Map<String, Int> = emptyMap(),
     val testCosts: Map<String, TestCostBreakdown> = emptyMap(),
+    val scoreTrend: List<org.opened.app.core.analytics.ScoreTrendPoint> = emptyList(),
+    val topicTrends: List<org.opened.app.core.analytics.TopicAccuracyTrend> = emptyList(),
+    val totalFastGuesses: Int = 0,
+    val avgSecondsPerQuestion: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -77,6 +81,11 @@ class MockTestListViewModel @Inject constructor(
             } else {
                 repository.getAllMockTestsFlow()
             }
+            val attemptsFlow = if (pathId.isNotBlank()) {
+                repository.getMockTestAttemptsForPathFlow(pathId)
+            } else {
+                repository.getAllMockTestAttemptsFlow()
+            }
             combine(
                 repository.getVisibleCoursesFlow(),
                 repository.getStudyPathSummariesFlow(),
@@ -91,7 +100,9 @@ class MockTestListViewModel @Inject constructor(
                     .byTest
                     .associateBy { it.testId }
                 listOf(visibleCourses, grouping, specificCourse, tests, counts, costByTest)
-            }.collectLatest { tuple ->
+            }.combine(attemptsFlow) { tuple, attempts ->
+                tuple to attempts
+            }.collectLatest { (tuple, attempts) ->
                 @Suppress("UNCHECKED_CAST")
                 val visibleCourses = tuple[0] as List<StudyPathSummary>
                 @Suppress("UNCHECKED_CAST")
@@ -103,6 +114,15 @@ class MockTestListViewModel @Inject constructor(
                 val counts = tuple[4] as Map<String, Int>
                 @Suppress("UNCHECKED_CAST")
                 val costByTest = tuple[5] as Map<String, TestCostBreakdown>
+                val scoreTrend = org.opened.app.core.analytics.MockTestAnalyticsEngine.buildScoreTrend(
+                    attempts = attempts,
+                    completedTestsFallback = tests
+                )
+                val topicTrends = org.opened.app.core.analytics.MockTestAnalyticsEngine.buildTopicAccuracyTrends(attempts)
+                val totalFastGuesses = attempts.sumOf { it.guessCount }
+                val avgPaceSec = if (scoreTrend.any { it.avgSecondsPerQuestion > 0 }) {
+                    scoreTrend.filter { it.avgSecondsPerQuestion > 0 }.map { it.avgSecondsPerQuestion }.average().toInt()
+                } else 0
                 _uiState.update { state ->
                     val filtered = applyFilters(tests, state.selectedCategory, state.selectedCourseFilter)
                     state.copy(
@@ -113,6 +133,10 @@ class MockTestListViewModel @Inject constructor(
                         mockTests = filtered,
                         savedQuestionCounts = counts,
                         testCosts = costByTest,
+                        scoreTrend = scoreTrend,
+                        topicTrends = topicTrends,
+                        totalFastGuesses = totalFastGuesses,
+                        avgSecondsPerQuestion = avgPaceSec,
                         isLoading = false
                     )
                 }

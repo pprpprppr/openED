@@ -22,7 +22,8 @@ enum class ResultFilter(val label: String) {
     ALL("All Questions"),
     INCORRECT("Incorrect"),
     CORRECT("Correct"),
-    FLAGGED("Flagged")
+    FLAGGED("Flagged"),
+    FAST_GUESSES("Fast Guesses")
 }
 
 data class TopicMasteryItem(
@@ -38,6 +39,10 @@ data class MockTestResultUiState(
     val testId: String = "",
     val testWithQuestions: MockTestWithQuestions? = null,
     val tokenCost: TestCostBreakdown? = null,
+    val questionTimingSummary: org.opened.app.core.analytics.QuestionTimingSummary =
+        org.opened.app.core.analytics.QuestionTimingSummary(),
+    val scoreTrend: List<org.opened.app.core.analytics.ScoreTrendPoint> = emptyList(),
+    val topicTrends: List<org.opened.app.core.analytics.TopicAccuracyTrend> = emptyList(),
     val selectedFilter: ResultFilter = ResultFilter.ALL,
     val isLoading: Boolean = false,
     val regeneratingQuestionId: String? = null,
@@ -53,6 +58,9 @@ data class MockTestResultUiState(
             ResultFilter.INCORRECT -> questions.filter { !it.isCorrect }
             ResultFilter.CORRECT -> questions.filter { it.isCorrect }
             ResultFilter.FLAGGED -> questions.filter { it.isFlagged }
+            ResultFilter.FAST_GUESSES -> questions.filter {
+                org.opened.app.core.analytics.MockTestAnalyticsEngine.isFastGuess(it)
+            }
         }
 
     val topicMasteryList: List<TopicMasteryItem>
@@ -79,16 +87,54 @@ class MockTestResultViewModel @Inject constructor(
             val directTwq = repository.getMockTestWithQuestions(testId)
             if (directTwq != null) {
                 val sorted = directTwq.copy(questions = directTwq.questions.sortedBy { it.questionIndex })
-                _uiState.update { it.copy(testWithQuestions = sorted, isLoading = false) }
+                val timing = org.opened.app.core.analytics.MockTestAnalyticsEngine.analyzeQuestionTiming(sorted.questions)
+                _uiState.update { it.copy(testWithQuestions = sorted, questionTimingSummary = timing, isLoading = false) }
             }
             combine(
                 repository.getMockTestWithQuestionsFlow(testId),
-                repository.getAiUsageLogsForTestFlow(testId)
-            ) { twq, logs -> twq to logs }.collect { (twq, logs) ->
+                repository.getAiUsageLogsForTestFlow(testId),
+                repository.getAllMockTestAttemptsFlow(),
+                repository.getAllMockTestsFlow()
+            ) { twq, logs, allAttempts, allTests ->
+                listOf(twq, logs, allAttempts, allTests)
+            }.collect { tuple ->
+                val twq = tuple[0] as MockTestWithQuestions?
+                @Suppress("UNCHECKED_CAST")
+                val logs = tuple[1] as List<org.opened.app.core.database.entity.AiUsageLogEntity>
+                @Suppress("UNCHECKED_CAST")
+                val allAttempts = tuple[2] as List<org.opened.app.core.database.entity.MockTestAttemptEntity>
+                @Suppress("UNCHECKED_CAST")
+                val allTests = tuple[3] as List<org.opened.app.core.database.entity.MockTestEntity>
                 if (twq != null) {
                     val sorted = twq.copy(questions = twq.questions.sortedBy { it.questionIndex })
                     val testCost = AiCostAggregator.aggregate(logs, mapOf(twq.test.id to twq.test)).byTest.firstOrNull()
-                    _uiState.update { it.copy(testWithQuestions = sorted, tokenCost = testCost, isLoading = false) }
+                    val timing = org.opened.app.core.analytics.MockTestAnalyticsEngine.analyzeQuestionTiming(sorted.questions)
+                    val pathAttempts = allAttempts.filter { it.pathId == twq.test.pathId }
+                    val scopedAttempts = if (pathAttempts.size >= 2 || allAttempts.size <= pathAttempts.size) {
+                        pathAttempts
+                    } else {
+                        allAttempts
+                    }
+                    val scopedTests = if (pathAttempts.size >= 2) {
+                        allTests.filter { it.pathId == twq.test.pathId }
+                    } else {
+                        allTests
+                    }
+                    val trend = org.opened.app.core.analytics.MockTestAnalyticsEngine.buildScoreTrend(
+                        attempts = scopedAttempts,
+                        completedTestsFallback = scopedTests
+                    )
+                    val topicTrendList = org.opened.app.core.analytics.MockTestAnalyticsEngine.buildTopicAccuracyTrends(scopedAttempts)
+                    _uiState.update {
+                        it.copy(
+                            testWithQuestions = sorted,
+                            tokenCost = testCost,
+                            questionTimingSummary = timing,
+                            scoreTrend = trend,
+                            topicTrends = topicTrendList,
+                            isLoading = false
+                        )
+                    }
                 } else if (directTwq == null) {
                     _uiState.update { it.copy(isLoading = false) }
                 }

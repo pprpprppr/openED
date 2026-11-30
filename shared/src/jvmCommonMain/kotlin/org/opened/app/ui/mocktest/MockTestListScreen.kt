@@ -250,6 +250,17 @@ fun MockTestListScreen(
                     )
                 }
 
+                if (uiState.scoreTrend.isNotEmpty() || uiState.topicTrends.isNotEmpty()) {
+                    item {
+                        ExamHubAnalyticsSection(
+                            scoreTrend = uiState.scoreTrend,
+                            topicTrends = uiState.topicTrends,
+                            totalFastGuesses = uiState.totalFastGuesses,
+                            avgSecondsPerQuestion = uiState.avgSecondsPerQuestion
+                        )
+                    }
+                }
+
                 // Category Filter Chips
                 item {
                     Surface(

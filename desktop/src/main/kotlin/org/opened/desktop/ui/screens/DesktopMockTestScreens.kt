@@ -239,6 +239,17 @@ fun DesktopMockTestListScreen(
                     }
                 }
 
+                if (uiState.scoreTrend.isNotEmpty() || uiState.topicTrends.isNotEmpty()) {
+                    item {
+                        org.opened.app.ui.mocktest.ExamHubAnalyticsSection(
+                            scoreTrend = uiState.scoreTrend,
+                            topicTrends = uiState.topicTrends,
+                            totalFastGuesses = uiState.totalFastGuesses,
+                            avgSecondsPerQuestion = uiState.avgSecondsPerQuestion
+                        )
+                    }
+                }
+
                 // Filters
                 item {
                     DesktopCard(subtle = true, contentPadding = 14.dp) {
@@ -1739,6 +1750,21 @@ fun DesktopMockTestResultScreen(
                                     }
                                 }
                             }
+
+                            org.opened.app.ui.mocktest.QuestionTimingAndGuessCard(
+                                summary = uiState.questionTimingSummary,
+                                onFilterGuesses = if (uiState.questionTimingSummary.fastGuessCount > 0) {
+                                    { viewModel.setFilter(ResultFilter.FAST_GUESSES) }
+                                } else null
+                            )
+
+                            if (uiState.scoreTrend.isNotEmpty()) {
+                                org.opened.app.ui.mocktest.ScoreTrendChartCard(points = uiState.scoreTrend)
+                            }
+
+                            if (uiState.topicTrends.isNotEmpty()) {
+                                org.opened.app.ui.mocktest.TopicAccuracyOverTimeCard(trends = uiState.topicTrends)
+                            }
                         }
 
                         Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(tokens.border))
@@ -1750,10 +1776,19 @@ fun DesktopMockTestResultScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ResultFilter.entries.forEach { filter ->
+                                    val count = when (filter) {
+                                        ResultFilter.ALL -> uiState.questions.size
+                                        ResultFilter.INCORRECT -> uiState.questions.count { !it.isCorrect }
+                                        ResultFilter.CORRECT -> uiState.questions.count { it.isCorrect }
+                                        ResultFilter.FLAGGED -> uiState.questions.count { it.isFlagged }
+                                        ResultFilter.FAST_GUESSES -> uiState.questions.count {
+                                            org.opened.app.core.analytics.MockTestAnalyticsEngine.isFastGuess(it)
+                                        }
+                                    }
                                     FilterChip(
                                         selected = uiState.selectedFilter == filter,
                                         onClick = { viewModel.setFilter(filter) },
-                                        label = { Text(filter.label) }
+                                        label = { Text("${filter.label} ($count)") }
                                     )
                                 }
                             }
@@ -1852,6 +1887,12 @@ private fun DesktopResultQuestionCard(
                 )
                 if (question.topic.isNotBlank()) {
                     DesktopPillBadge(text = question.topic)
+                }
+                if (question.timeSpentSeconds > 0) {
+                    DesktopPillBadge(text = "⏱ ${question.timeSpentSeconds}s", color = tokens.accent)
+                }
+                if (org.opened.app.core.analytics.MockTestAnalyticsEngine.isFastGuess(question)) {
+                    DesktopPillBadge(text = "⚡ Fast Guess", color = tokens.warning)
                 }
             }
             if (question.isFlagged) {

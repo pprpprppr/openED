@@ -344,6 +344,28 @@ fun MockTestResultScreen(
                         }
                     }
 
+                    // Timing Pacing & Guess Detection Card
+                    item {
+                        QuestionTimingAndGuessCard(
+                            summary = uiState.questionTimingSummary,
+                            onFilterGuesses = if (uiState.questionTimingSummary.fastGuessCount > 0) {
+                                { viewModel.setFilter(ResultFilter.FAST_GUESSES) }
+                            } else null
+                        )
+                    }
+
+                    if (uiState.scoreTrend.isNotEmpty()) {
+                        item {
+                            ScoreTrendChartCard(points = uiState.scoreTrend)
+                        }
+                    }
+
+                    if (uiState.topicTrends.isNotEmpty()) {
+                        item {
+                            TopicAccuracyOverTimeCard(trends = uiState.topicTrends)
+                        }
+                    }
+
                     // Filter Chips Row
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -364,6 +386,9 @@ fun MockTestResultScreen(
                                         ResultFilter.INCORRECT -> uiState.questions.count { !it.isCorrect }
                                         ResultFilter.CORRECT -> uiState.questions.count { it.isCorrect }
                                         ResultFilter.FLAGGED -> uiState.questions.count { it.isFlagged }
+                                        ResultFilter.FAST_GUESSES -> uiState.questions.count {
+                                            org.opened.app.core.analytics.MockTestAnalyticsEngine.isFastGuess(it)
+                                        }
                                     }
 
                                     FilterChip(
@@ -375,6 +400,7 @@ fun MockTestResultScreen(
                                                 ResultFilter.INCORRECT -> MaterialTheme.colorScheme.errorContainer
                                                 ResultFilter.CORRECT -> MaterialTheme.colorScheme.primaryContainer
                                                 ResultFilter.FLAGGED -> MaterialTheme.colorScheme.tertiaryContainer
+                                                ResultFilter.FAST_GUESSES -> Color(0xFFF59E0B).copy(alpha = 0.25f)
                                                 ResultFilter.ALL -> MaterialTheme.colorScheme.secondaryContainer
                                             }
                                         )
@@ -704,6 +730,42 @@ private fun QuestionSolutionCard(
                                 else -> MaterialTheme.colorScheme.error
                             }
                         )
+                    }
+                }
+            }
+
+            if (question.timeSpentSeconds > 0 || org.opened.app.core.analytics.MockTestAnalyticsEngine.isFastGuess(question)) {
+                val isGuess = org.opened.app.core.analytics.MockTestAnalyticsEngine.isFastGuess(question)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (question.timeSpentSeconds > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "⏱ ${question.timeSpentSeconds}s spent",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    if (isGuess) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFF59E0B).copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "⚡ Fast Guess",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFD97706),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -938,6 +938,15 @@ class TakeMockTestViewModel @Inject constructor(
                     )
 
                     repository.updateMockTest(completedTest)
+
+                    runCatching {
+                        val attempt = org.opened.app.core.analytics.MockTestAnalyticsEngine.buildAttemptEntity(
+                            test = completedTest,
+                            questions = questions,
+                            evaluation = evaluation
+                        )
+                        repository.recordMockTestAttempt(attempt)
+                    }
                 }
 
                 val submittedTestId = _uiState.value.testWithQuestions?.test?.id ?: _uiState.value.testId
