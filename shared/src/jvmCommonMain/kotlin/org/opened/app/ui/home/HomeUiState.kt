@@ -1,6 +1,8 @@
 package org.opened.app.ui.home
 
 import androidx.compose.runtime.Immutable
+import org.opened.app.core.database.entity.ExamPlanEntity
+import org.opened.app.core.database.entity.StudyPlanTaskEntity
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.StudyPathSummary
 
@@ -13,5 +15,9 @@ data class HomeUiState(
     val isLoading: Boolean = false,
     val hasApiKey: Boolean = true,
     val activeProviderName: String = "AI",
+    val activeExamPlan: ExamPlanEntity? = null,
+    val examCountdownDays: Int = 0,
+    val todayPlanTasks: List<StudyPlanTaskEntity> = emptyList(),
+    val overduePlanTasksCount: Int = 0,
     val errorMessage: String? = null
 )

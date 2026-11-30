@@ -25,10 +25,13 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.opened.app.core.datastore.UserPreferences
+import org.opened.app.core.plan.StudyPlanScheduler
 import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
 import org.opened.app.ui.platform.LocalPlatformBackupSection
+import org.opened.app.ui.platform.LocalPlatformExamReminderSync
 import org.opened.app.ui.platform.LocalPlatformFileExporter
 import org.opened.desktop.ui.DesktopAppShell
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
@@ -89,6 +92,26 @@ fun main() {
                 }
             }
 
+            LaunchedEffect(Unit) {
+                runCatching {
+                    val plans = container.repository.getAllExamPlans()
+                    val activeReminderPlans = plans.filter { it.reminderEnabled }
+                    if (activeReminderPlans.isNotEmpty()) {
+                        val todayKey = StudyPlanScheduler.formatDateKey(System.currentTimeMillis())
+                        val primary = activeReminderPlans.minByOrNull { it.targetExamDateMillis } ?: return@runCatching
+                        val tasks = container.repository.getTasksForPlanFlow(primary.id).first()
+                        val dueCount = tasks.count { !it.isCompleted && it.scheduledDateKey <= todayKey }
+                        val daysLeft = StudyPlanScheduler.daysRemaining(primary.targetExamDateMillis)
+                        if (dueCount > 0) {
+                            showDesktopTrayReminder(
+                                title = "openED Exam Countdown: ${primary.examName}",
+                                message = "$daysLeft day(s) left • $dueCount study block(s) due today"
+                            )
+                        }
+                    }
+                }
+            }
+
             DesktopOpenEDTheme(
                 themeMode = themeMode,
                 highContrast = userPrefs.highContrastEnabled,
@@ -99,6 +122,24 @@ fun main() {
                     LocalOpenEdViewModelFactory provides container.viewModelFactory,
                     LocalPlatformBackupSection provides { uiState, vm ->
                         DesktopBackupAndExportSection(uiState = uiState, viewModel = vm)
+                    },
+                    LocalPlatformExamReminderSync provides { updatedPlans ->
+                        val enabled = updatedPlans.filter { it.reminderEnabled }
+                        if (enabled.isNotEmpty()) {
+                            val nextPlan = enabled.minByOrNull { it.targetExamDateMillis }
+                            if (nextPlan != null) {
+                                val daysLeft = StudyPlanScheduler.daysRemaining(nextPlan.targetExamDateMillis)
+                                showDesktopTrayReminder(
+                                    title = "Study Plan Reminder Armed",
+                                    message = String.format(
+                                        "%s (%d days left) daily reminder set for %02d:00",
+                                        nextPlan.examName,
+                                        daysLeft,
+                                        nextPlan.reminderHour
+                                    )
+                                )
+                            }
+                        }
                     },
                     LocalPlatformFileExporter provides { request, onCompleted ->
                         saveExportedFileWithSystemFileChooser(
@@ -154,4 +195,17 @@ private fun createOpenEdAppIcon(): BufferedImage {
     g.drawString(label, x, y)
     g.dispose()
     return img
+}
+
+private fun showDesktopTrayReminder(title: String, message: String) {
+    runCatching {
+        if (!java.awt.SystemTray.isSupported()) return
+        val tray = java.awt.SystemTray.getSystemTray()
+        val existingIcon = tray.trayIcons.firstOrNull { it.toolTip == "openED Study Plan" }
+        val icon = existingIcon ?: java.awt.TrayIcon(createOpenEdAppIcon(), "openED Study Plan").apply {
+            isImageAutoSize = true
+            tray.add(this)
+        }
+        icon.displayMessage(title, message, java.awt.TrayIcon.MessageType.INFO)
+    }
 }

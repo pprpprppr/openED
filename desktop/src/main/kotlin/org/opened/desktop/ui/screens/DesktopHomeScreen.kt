@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
@@ -67,6 +68,7 @@ import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.ui.home.HomeViewModel
+import org.opened.app.ui.plan.HomeExamCountdownBanner
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.desktop.ui.components.DesktopCard
 import org.opened.desktop.ui.components.DesktopEmptyState
@@ -83,6 +85,7 @@ fun DesktopHomeScreen(
     onNavigateToWorkspace: (String, String?) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToMockTests: (String) -> Unit,
+    onNavigateToStudyPlan: () -> Unit = {},
     viewModel: HomeViewModel = openEdViewModel()
 ) {
     val tokens = LocalDesktopTokens.current
@@ -115,6 +118,15 @@ fun DesktopHomeScreen(
                 title = "Courses & Knowledge Library",
                 subtitle = "${uiState.studyPaths.size} courses • Engine: ${uiState.activeProviderName}",
                 actions = {
+                    OutlinedButton(
+                        onClick = onNavigateToStudyPlan,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, tokens.border)
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Study Plan")
+                    }
                     OutlinedButton(
                         onClick = onNavigateToSettings,
                         shape = RoundedCornerShape(10.dp),
@@ -209,6 +221,17 @@ fun DesktopHomeScreen(
                         unfocusedBorderColor = tokens.border
                     )
                 )
+
+                if (uiState.searchQuery.isBlank()) {
+                    HomeExamCountdownBanner(
+                        activePlan = uiState.activeExamPlan,
+                        daysRemaining = uiState.examCountdownDays,
+                        todayTasks = uiState.todayPlanTasks,
+                        overdueCount = uiState.overduePlanTasksCount,
+                        onToggleTask = viewModel::toggleTodayPlanTask,
+                        onOpenStudyPlan = onNavigateToStudyPlan
+                    )
+                }
 
                 // Content Grid
                 when {

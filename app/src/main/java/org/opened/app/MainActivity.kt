@@ -52,6 +52,9 @@ class MainActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(
                     LocalOpenEdViewModelFactory provides viewModelFactory,
+                    org.opened.app.ui.platform.LocalPlatformExamReminderSync provides { plans ->
+                        org.opened.app.core.worker.ExamReminderScheduler.syncFromPlans(this@MainActivity, plans)
+                    },
                     LocalPlatformBackupSection provides { uiState, vm ->
                         AndroidBackupAndExportSection(uiState = uiState, viewModel = vm)
                     }

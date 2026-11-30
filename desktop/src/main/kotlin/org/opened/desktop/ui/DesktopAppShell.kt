@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -51,6 +52,7 @@ import org.opened.app.ui.navigation.Screen
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
+import org.opened.desktop.ui.screens.DesktopExamPlanScreen
 import org.opened.desktop.ui.screens.DesktopHomeScreen
 import org.opened.desktop.ui.screens.DesktopMockTestListScreen
 import org.opened.desktop.ui.screens.DesktopMockTestResultScreen
@@ -159,6 +161,12 @@ fun DesktopAppShell(
                     selected = currentRoute.startsWith("mock_tests") || currentRoute.startsWith("take_mock_test") || currentRoute.startsWith("mock_test_result"),
                     onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
                 )
+                SidebarNavItem(
+                    icon = Icons.Default.CalendarMonth,
+                    label = "Study Plan",
+                    selected = currentRoute == Screen.ExamPlan.route,
+                    onClick = { navigateTopLevel(Screen.ExamPlan.route) }
+                )
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -209,7 +217,8 @@ fun DesktopAppShell(
                         onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                         onNavigateToMockTests = { pathId ->
                             navController.navigate(Screen.MockTestList.createRoute(pathId))
-                        }
+                        },
+                        onNavigateToStudyPlan = { navigateTopLevel(Screen.ExamPlan.route) }
                     )
                 }
 
@@ -314,6 +323,18 @@ fun DesktopAppShell(
                         currentThemeMode = themeMode,
                         onSelectThemeMode = onSelectThemeMode,
                         onNavigateBack = { navigateTopLevel(Screen.Home.route) }
+                    )
+                }
+
+                composable(Screen.ExamPlan.route) {
+                    DesktopExamPlanScreen(
+                        onNavigateBack = { navigateTopLevel(Screen.Home.route) },
+                        onOpenWorkspace = { pathId, chapterId ->
+                            navController.navigate(Screen.Workspace.createRoute(pathId, chapterId))
+                        },
+                        onOpenMockTests = { pathId ->
+                            navController.navigate(Screen.MockTestList.createRoute(pathId))
+                        }
                     )
                 }
             }

@@ -11,6 +11,7 @@ import org.opened.app.ui.home.HomeScreen
 import org.opened.app.ui.mocktest.MockTestListScreen
 import org.opened.app.ui.mocktest.MockTestResultScreen
 import org.opened.app.ui.mocktest.TakeMockTestScreen
+import org.opened.app.ui.plan.ExamPlanScreen
 import org.opened.app.ui.settings.SettingsScreen
 import org.opened.app.ui.wizard.DiagnosticWizardScreen
 import org.opened.app.ui.workspace.CourseWorkspaceScreen
@@ -130,6 +131,19 @@ fun OpenEDNavHost(
         composable(Screen.Settings.route) {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.ExamPlan.route) {
+            ExamPlanScreen(
+                isTab = false,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenWorkspace = { pathId, chapterId ->
+                    navController.navigate(Screen.Workspace.createRoute(pathId, chapterId))
+                },
+                onOpenMockTests = { pathId ->
+                    navController.navigate(Screen.MockTestList.createRoute(pathId))
+                }
             )
         }
     }

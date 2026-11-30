@@ -11,11 +11,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.formatUserFriendlyAiError
+import org.opened.app.core.database.entity.StudyPlanTaskEntity
+import org.opened.app.core.plan.StudyPlanScheduler
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
@@ -46,6 +49,56 @@ class HomeViewModel @Inject constructor(
     init {
         checkApiKey()
         loadStudyPaths()
+        observeActiveExamPlan()
+    }
+
+    private fun observeActiveExamPlan() {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            combine(
+                repository.getAllExamPlansFlow(),
+                repository.getAllStudyPlanTasksFlow()
+            ) { plans, tasks -> plans to tasks }
+                .catch { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                }
+                .collectLatest { (plans, allTasks) ->
+                    val primary = plans.minByOrNull { it.targetExamDateMillis }
+                    if (primary == null) {
+                        _uiState.update {
+                            it.copy(
+                                activeExamPlan = null,
+                                examCountdownDays = 0,
+                                todayPlanTasks = emptyList(),
+                                overduePlanTasksCount = 0
+                            )
+                        }
+                    } else {
+                        val todayKey = StudyPlanScheduler.formatDateKey(System.currentTimeMillis())
+                        val planTasks = allTasks.filter { it.planId == primary.id }
+                        val todayList = planTasks.filter { it.scheduledDateKey == todayKey }
+                        val overdue = planTasks.count { !it.isCompleted && it.scheduledDateKey < todayKey }
+                        val daysLeft = StudyPlanScheduler.daysRemaining(primary.targetExamDateMillis)
+                        _uiState.update {
+                            it.copy(
+                                activeExamPlan = primary,
+                                examCountdownDays = daysLeft,
+                                todayPlanTasks = todayList,
+                                overduePlanTasksCount = overdue
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    fun toggleTodayPlanTask(task: StudyPlanTaskEntity) {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            repository.toggleStudyPlanTaskCompleted(task.id, !task.isCompleted)
+            val plan = repository.getExamPlanById(task.planId) ?: return@launch
+            val updatedTasks = repository.getTasksForPlanFlow(plan.id).first()
+            val updatedPlan = StudyPlanScheduler.applyStreakToPlan(plan, updatedTasks)
+            repository.updateExamPlan(updatedPlan)
+        }
     }
 
     fun checkApiKey() {

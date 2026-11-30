@@ -15,6 +15,7 @@ import org.opened.app.ui.mastery.MasteryViewModel
 import org.opened.app.ui.mocktest.MockTestListViewModel
 import org.opened.app.ui.mocktest.MockTestResultViewModel
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
+import org.opened.app.ui.plan.ExamPlanViewModel
 import org.opened.app.ui.settings.SettingsViewModel
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
@@ -50,6 +51,8 @@ class AndroidViewModelFactory @Inject constructor(
                 MockTestResultViewModel(repository, aiLearningEngine) as T
             modelClass.isAssignableFrom(MasteryViewModel::class.java) ->
                 MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
+            modelClass.isAssignableFrom(ExamPlanViewModel::class.java) ->
+                ExamPlanViewModel(repository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                 SettingsViewModel(apiKeyStore, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine, repository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

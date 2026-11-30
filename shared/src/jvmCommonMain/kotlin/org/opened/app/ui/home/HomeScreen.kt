@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
@@ -79,6 +80,8 @@ import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.ui.mocktest.MockTestListScreen
+import org.opened.app.ui.plan.ExamPlanScreen
+import org.opened.app.ui.plan.HomeExamCountdownBanner
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,7 +114,8 @@ fun HomeScreen(
 
     val tabTitles = listOf(
         "openED" to "Self-Learning & Knowledge Studio",
-        "Exam Prep & Mock Tests" to "Entrance, Competitive & Certifications"
+        "Exam Prep & Mock Tests" to "Entrance, Competitive & Certifications",
+        "Exam Countdown & Plan" to "Backward Daily Schedule & Streaks"
     )
     val activeTab = if (selectedTab in tabTitles.indices) selectedTab else 0
 
@@ -130,6 +134,7 @@ fun HomeScreen(
                                 val icon = when (activeTab) {
                                     0 -> Icons.Default.AutoAwesome
                                     1 -> Icons.AutoMirrored.Filled.Assignment
+                                    2 -> Icons.Default.CalendarMonth
                                     else -> Icons.Default.AutoAwesome
                                 }
                                 Icon(
@@ -182,6 +187,12 @@ fun HomeScreen(
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = "Exam Prep") },
                     label = { Text("Exam Prep") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = "Study Plan") },
+                    label = { Text("Study Plan") }
                 )
             }
         },
@@ -286,6 +297,15 @@ fun HomeScreen(
                                 }
                             )
                         } else {
+                            HomeExamCountdownBanner(
+                                activePlan = uiState.activeExamPlan,
+                                daysRemaining = uiState.examCountdownDays,
+                                todayTasks = uiState.todayPlanTasks,
+                                overdueCount = uiState.overduePlanTasksCount,
+                                onToggleTask = viewModel::toggleTodayPlanTask,
+                                onOpenStudyPlan = { selectedTab = 2 }
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
                             // Course Library Grid / List
                             if (uiState.isLoading && uiState.studyPaths.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -316,6 +336,13 @@ fun HomeScreen(
                         isTab = true,
                         onTakeTest = onTakeMockTest,
                         onViewResult = onViewMockTestResult
+                    )
+                }
+                2 -> {
+                    ExamPlanScreen(
+                        isTab = true,
+                        onOpenWorkspace = onNavigateToWorkspace,
+                        onOpenMockTests = onNavigateToMockTests
                     )
                 }
             }
