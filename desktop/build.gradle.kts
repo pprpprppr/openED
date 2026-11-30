@@ -33,7 +33,7 @@ compose.desktop {
                 TargetFormat.Exe
             )
             packageName = "openED"
-            packageVersion = "1.12.0"
+            packageVersion = "1.13.0"
             description = "openED — Self-Learning & Knowledge Studio"
             vendor = "openED"
 
