@@ -192,7 +192,7 @@ fun DesktopAppShell(
 
             SidebarNavItem(
                 icon = Icons.Default.Settings,
-                label = "Settings & Backup",
+                label = "Settings",
                 selected = currentRoute == Screen.Settings.route,
                 onClick = { navigateTopLevel(Screen.Settings.route) }
             )

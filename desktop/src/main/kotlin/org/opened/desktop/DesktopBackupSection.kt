@@ -1,47 +1,41 @@
 package org.opened.desktop
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.formdev.flatlaf.util.SystemFileChooser
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
 import org.opened.app.ui.settings.RestoreConflictDialog
 import org.opened.app.ui.settings.SettingsUiState
 import org.opened.app.ui.settings.SettingsViewModel
-import org.opened.desktop.ui.components.DesktopCard
-import org.opened.desktop.ui.theme.LocalDesktopTokens
+import org.opened.app.ui.theme.AppTheme
 import java.awt.Desktop
 import java.awt.Window
 import java.io.File
@@ -55,129 +49,94 @@ fun DesktopBackupAndExportSection(
     uiState: SettingsUiState,
     viewModel: SettingsViewModel
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val parentWindow = LocalDesktopWindow.current
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        // Multi-Device Sync Architecture Card
-        DesktopCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = 22.dp
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Devices,
-                    contentDescription = null,
-                    tint = tokens.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Multi-Device Sync Architecture",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
-                )
-            }
+    val syncProviders = remember {
+        listOf(
+            SelectionChipOption("LOCAL", "Local Archive"),
+            SelectionChipOption("WEBDAV", "WebDAV")
+        )
+    }
 
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sectionGap)) {
+        // Multi-Device Sync
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(
+                title = "Multi-Device Sync",
+                icon = Icons.Default.Devices,
+                infoText = "Local SQLite remains the source of truth and syncs with Android backups (opened_backup_v1.zip) or WebDAV/Nextcloud."
+            )
             Text(
-                text = "Local SQLite database stays on this PC and syncs seamlessly with Android backups ('opened_backup_v1.zip') or WebDAV/Nextcloud.",
+                text = "Local-first sync across PC and mobile",
                 style = MaterialTheme.typography.bodySmall,
-                color = tokens.textMuted,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
-            Text(
-                text = "Active Sync Provider",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.textPrimary
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            SelectionChips(
+                options = syncProviders,
+                isSelected = { id -> if (id == "LOCAL") uiState.syncProviderId != "WEBDAV" else uiState.syncProviderId == "WEBDAV" },
+                onSelect = viewModel::setSyncProviderId
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = uiState.syncProviderId != "WEBDAV",
-                    onClick = { viewModel.setSyncProviderId("LOCAL") },
-                    label = { Text("Local Archive", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                )
-                FilterChip(
-                    selected = uiState.syncProviderId == "WEBDAV",
-                    onClick = { viewModel.setSyncProviderId("WEBDAV") },
-                    label = { Text("WebDAV", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                )
-            }
 
             if (uiState.syncProviderId == "WEBDAV") {
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(spacing.sm))
+                AppTextField(
                     value = uiState.webDavServerUrl,
                     onValueChange = { viewModel.setWebDavConfig(it, uiState.webDavUsername) },
-                    label = { Text("WebDAV / Nextcloud Server URL") },
-                    placeholder = { Text("https://nextcloud.example.com/remote.php/webdav") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
+                    label = "WebDAV / Nextcloud URL",
+                    placeholder = "https://nextcloud.example.com/remote.php/webdav",
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(spacing.xs))
+                AppTextField(
                     value = uiState.webDavUsername,
                     onValueChange = { viewModel.setWebDavConfig(uiState.webDavServerUrl, it) },
-                    label = { Text("WebDAV Username (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
+                    label = "Username (Optional)",
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-            Button(
+            AppButton(
+                text = "Sync Now",
                 onClick = { viewModel.syncWithActiveProvider() },
-                modifier = Modifier.fillMaxWidth(),
+                leadingIcon = Icons.Default.Sync,
                 enabled = !uiState.isBusy,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Synchronize Now")
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
-        // Local File Backup & Restore Card
-        DesktopCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = 22.dp
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CloudSync,
-                    contentDescription = null,
-                    tint = tokens.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "PC Local Backup & Restore",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
-                )
-            }
-
-            Text(
-                text = "Export or restore your full knowledge base as 'opened_backup_v1.zip' (100% cross-compatible between Windows, Linux, and Android). API keys are never included.",
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textMuted,
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        // Local Backup & Restore
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(
+                title = "Local Backup & Restore",
+                icon = Icons.Default.CloudQueue,
+                infoText = "Exports or restores opened_backup_v1.zip (compatible across Windows, Linux, and Android). API keys are never included."
             )
+            Text(
+                text = "Archive or restore library (keys excluded)",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(spacing.sm))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
-                Button(
+                AppButton(
+                    text = "Backup",
                     onClick = {
                         pickSaveFile(
                             parentWindow = parentWindow,
@@ -191,19 +150,15 @@ fun DesktopBackupAndExportSection(
                             viewModel.backupToFile(file)
                         }
                     },
+                    variant = AppButtonVariant.PRIMARY,
+                    leadingIcon = Icons.Default.CloudUpload,
                     enabled = !uiState.isBusy,
-                    modifier = Modifier.weight(1f).height(46.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    if (uiState.isBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text("Save Backup (.zip)", maxLines = 1, softWrap = false)
-                    }
-                }
+                    loading = uiState.isBusy,
+                    modifier = Modifier.weight(1f)
+                )
 
-                OutlinedButton(
+                AppButton(
+                    text = "Restore",
                     onClick = {
                         pickOpenFile(
                             parentWindow = parentWindow,
@@ -215,80 +170,59 @@ fun DesktopBackupAndExportSection(
                             pendingRestoreFile = file
                         }
                     },
+                    variant = AppButtonVariant.OUTLINED,
+                    leadingIcon = Icons.Default.Restore,
                     enabled = !uiState.isBusy,
-                    modifier = Modifier.weight(1f).height(46.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    border = BorderStroke(1.dp, tokens.border),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Restore (.zip)", maxLines = 1, softWrap = false)
-                }
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (uiState.lastBackupTimestamp > 0L) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(spacing.xs))
                 val sdf = remember { SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.getDefault()) }
                 Text(
-                    text = "Last Backup: ${sdf.format(Date(uiState.lastBackupTimestamp))}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.accent,
+                    text = "Last backup: ${sdf.format(Date(uiState.lastBackupTimestamp))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary,
                     fontWeight = FontWeight.Medium
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(spacing.xs))
             Text(
-                text = "Local Data Folder: ${viewModel.getAppDataDirectoryPath()}",
+                text = "Data folder: ${viewModel.getAppDataDirectoryPath()}",
                 style = MaterialTheme.typography.labelSmall,
-                color = tokens.textMuted
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
+            Spacer(modifier = Modifier.height(spacing.sm))
+            AppButton(
+                text = "Open Folder",
                 onClick = { openDirectoryInSystemExplorer(DesktopPaths.dataDir) },
-                modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, tokens.border),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Open Data Folder")
-            }
+                variant = AppButtonVariant.OUTLINED,
+                leadingIcon = Icons.Default.FolderOpen,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
-        // Export Knowledge Base Card
-        DesktopCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = 22.dp
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CloudSync,
-                    contentDescription = null,
-                    tint = tokens.accent
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Export Knowledge Base",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
-                )
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "Export as Obsidian Markdown Vault (.zip)",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.textPrimary
+        // Export Knowledge Base
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(
+                title = "Export Knowledge Base",
+                icon = Icons.Default.Archive,
+                infoText = "Exports all courses as folders of .md files with YAML frontmatter and [[WikiLinks]] compatible with Obsidian."
             )
             Text(
-                text = "Exports all courses as folders of .md files with YAML frontmatter and [[WikiLinks]].",
+                text = "Obsidian Markdown Vault (.zip)",
                 style = MaterialTheme.typography.bodySmall,
-                color = tokens.textMuted
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            FilledTonalButton(
+            Spacer(modifier = Modifier.height(spacing.sm))
+            AppButton(
+                text = "Export Vault",
                 onClick = {
                     viewModel.exportObsidianVault { generatedFile ->
                         pickSaveFile(
@@ -303,14 +237,11 @@ fun DesktopBackupAndExportSection(
                         }
                     }
                 },
+                variant = AppButtonVariant.TONAL,
+                leadingIcon = Icons.Default.Archive,
                 enabled = !uiState.isBusy,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.CloudSync, null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Export Obsidian Vault")
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 

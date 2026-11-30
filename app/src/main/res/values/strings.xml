@@ -56,23 +56,23 @@
     <string name="remedial_lesson_title">Remedial Micro-Lesson</string>
 
     <!-- Settings & Customization -->
-    <string name="settings_title">Settings &amp; Preferences</string>
-    <string name="settings_ai_provider">AI Intelligence Provider</string>
-    <string name="settings_api_key">API Key (Stored in Android Keystore AES-256-GCM)</string>
-    <string name="settings_save_key">Save Key</string>
-    <string name="settings_model_selection">Model Selection</string>
-    <string name="settings_connection_test">Test Connection</string>
-    <string name="settings_learning_language">Learning Language</string>
-    <string name="settings_bilingual_terms">Bilingual Terminology</string>
-    <string name="settings_bilingual_terms_desc">Display native and English technical terms in tandem</string>
-    <string name="settings_high_contrast">High-Contrast Theme</string>
-    <string name="settings_high_contrast_desc">Enhance legibility with WCAG AAA contrast</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_ai_provider">AI Engine &amp; API Keys</string>
+    <string name="settings_api_key">API Key (Encrypted On-Device)</string>
+    <string name="settings_save_key">Save</string>
+    <string name="settings_model_selection">Active Model</string>
+    <string name="settings_connection_test">Test</string>
+    <string name="settings_learning_language">Teaching Language</string>
+    <string name="settings_bilingual_terms">Bilingual Technical Terms</string>
+    <string name="settings_bilingual_terms_desc">Pair native terms with English domain terms</string>
+    <string name="settings_high_contrast">High-Contrast Palette</string>
+    <string name="settings_high_contrast_desc">WCAG AAA contrast and stronger borders</string>
     <string name="settings_reduced_motion">Reduced Motion</string>
-    <string name="settings_reduced_motion_desc">Minimize animations and dynamic transitions</string>
-    <string name="settings_sync_backup">Multi-Device Sync &amp; Backup</string>
-    <string name="settings_sync_provider">Sync Engine</string>
+    <string name="settings_reduced_motion_desc">Minimize animations and transitions</string>
+    <string name="settings_sync_backup">Sync, Backup &amp; Export</string>
+    <string name="settings_sync_provider">Sync Provider</string>
     <string name="settings_sync_now">Sync Now</string>
-    <string name="settings_sync_auto">Automatic Periodic Backup</string>
+    <string name="settings_sync_auto">Automated Daily Backup</string>
 
     <!-- Accessibility & TalkBack Semantics -->
     <string name="cd_math_formula">Mathematical formulation: %1$s</string>

@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,30 +11,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,13 +35,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
+import org.opened.app.ui.designsystem.SettingsToggleRow
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
+import org.opened.app.ui.theme.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,6 +62,8 @@ fun AndroidBackupAndExportSection(
     viewModel: SettingsViewModel
 ) {
     val context = LocalContext.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     var showRestoreDialog by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -125,333 +125,264 @@ fun AndroidBackupAndExportSection(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Multi-Device Sync Architecture Card
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Devices,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Multi-Device Sync Architecture",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+    val syncProviders = remember {
+        listOf(
+            SelectionChipOption("LOCAL", "Local Archive"),
+            SelectionChipOption("GOOGLE_DRIVE", "Google Drive"),
+            SelectionChipOption("WEBDAV", "WebDAV")
+        )
+    }
 
-                Text(
-                    text = "Keep your local Room database as the source of truth with record-level conflict resolution, revision ancestry, and deletion tombstones.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sectionGap)) {
+        // Multi-Device Sync
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(
+                title = "Multi-Device Sync",
+                icon = Icons.Default.Devices,
+                infoText = "Your local Room SQLite database stays the source of truth with record-level conflict resolution, revision history, and deletion tombstones."
+            )
+            Text(
+                text = "Local-first sync across devices",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            SelectionChips(
+                options = syncProviders,
+                isSelected = { it == uiState.syncProviderId },
+                onSelect = viewModel::setSyncProviderId
+            )
+
+            if (uiState.syncProviderId == "WEBDAV") {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                AppTextField(
+                    value = uiState.webDavServerUrl,
+                    onValueChange = { viewModel.setWebDavConfig(it, uiState.webDavUsername) },
+                    label = "WebDAV / Nextcloud URL",
+                    placeholder = "https://nextcloud.example.com/remote.php/webdav",
+                    modifier = Modifier.fillMaxWidth()
                 )
-
-                Text(
-                    text = "Active Sync Provider",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
+                Spacer(modifier = Modifier.height(spacing.xs))
+                AppTextField(
+                    value = uiState.webDavUsername,
+                    onValueChange = { viewModel.setWebDavConfig(uiState.webDavServerUrl, it) },
+                    label = "Username (Optional)",
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = uiState.syncProviderId == "LOCAL",
-                        onClick = { viewModel.setSyncProviderId("LOCAL") },
-                        label = { Text("Local Archive", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                    )
-                    FilterChip(
-                        selected = uiState.syncProviderId == "GOOGLE_DRIVE",
-                        onClick = { viewModel.setSyncProviderId("GOOGLE_DRIVE") },
-                        label = { Text("Google Drive", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                    )
-                    FilterChip(
-                        selected = uiState.syncProviderId == "WEBDAV",
-                        onClick = { viewModel.setSyncProviderId("WEBDAV") },
-                        label = { Text("WebDAV", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                    )
-                }
+            }
 
-                if (uiState.syncProviderId == "WEBDAV") {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = uiState.webDavServerUrl,
-                        onValueChange = { viewModel.setWebDavConfig(it, uiState.webDavUsername) },
-                        label = { Text("WebDAV / Nextcloud Server URL") },
-                        placeholder = { Text("https://nextcloud.example.com/remote.php/webdav") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = uiState.webDavUsername,
-                        onValueChange = { viewModel.setWebDavConfig(uiState.webDavServerUrl, it) },
-                        label = { Text("WebDAV Username (optional)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                }
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-                Spacer(modifier = Modifier.height(12.dp))
+            AppButton(
+                text = "Sync Now",
+                onClick = {
+                    if (uiState.hasLinkedBackupFile) {
+                        viewModel.backupToLinkedUri(uiState.linkedBackupUri!!)
+                    } else if (uiState.syncProviderId == "LOCAL" || (uiState.syncProviderId == "GOOGLE_DRIVE" && !uiState.isDriveAuthorized)) {
+                        createBackupLauncher.launch("opened_backup_v1.zip")
+                    } else {
+                        viewModel.syncWithActiveProvider()
+                    }
+                },
+                leadingIcon = Icons.Default.Sync,
+                enabled = !uiState.isBusy,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-                Button(
+        // Google Drive & Local Backup
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(
+                title = "Local & Cloud Backup",
+                icon = Icons.Default.CloudQueue,
+                infoText = "Exports courses, chapters, links, edits, and Q&A history as opened_backup_v1.zip. API keys are always excluded."
+            )
+            Text(
+                text = "Archive or restore library (keys excluded)",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(spacing.sm))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                AppButton(
+                    text = "Backup",
                     onClick = {
                         if (uiState.hasLinkedBackupFile) {
                             viewModel.backupToLinkedUri(uiState.linkedBackupUri!!)
-                        } else if (uiState.syncProviderId == "LOCAL" || (uiState.syncProviderId == "GOOGLE_DRIVE" && !uiState.isDriveAuthorized)) {
-                            createBackupLauncher.launch("opened_backup_v1.zip")
+                        } else if (uiState.isDriveAuthorized) {
+                            viewModel.backupToGoogleDrive()
                         } else {
-                            viewModel.syncWithActiveProvider()
+                            createBackupLauncher.launch("opened_backup_v1.zip")
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    variant = AppButtonVariant.PRIMARY,
+                    leadingIcon = Icons.Default.CloudUpload,
                     enabled = !uiState.isBusy,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Synchronize Now")
-                }
-            }
-        }
-
-        // Google Drive & Local Backup Section
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.CloudSync,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Google Drive & Local Backup",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Text(
-                    text = "Backup your complete knowledge studio (courses, chapters, cross-refs, edits, and Q&A history) into your private Google Drive or local storage as 'opened_backup_v1.zip'. Raw API keys are never included in the backup bundle.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                    loading = uiState.isBusy,
+                    modifier = Modifier.weight(1f)
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            if (uiState.hasLinkedBackupFile) {
-                                viewModel.backupToLinkedUri(uiState.linkedBackupUri!!)
-                            } else if (uiState.isDriveAuthorized) {
-                                viewModel.backupToGoogleDrive()
-                            } else {
-                                createBackupLauncher.launch("opened_backup_v1.zip")
-                            }
-                        },
-                        enabled = !uiState.isBusy,
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        if (uiState.isBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                AppButton(
+                    text = "Restore",
+                    onClick = {
+                        if (uiState.isDriveAuthorized) {
+                            pendingRestoreUri = null
+                            showRestoreDialog = true
                         } else {
-                            Text("☁️ Backup", maxLines = 1, softWrap = false)
+                            openBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                         }
-                    }
+                    },
+                    variant = AppButtonVariant.OUTLINED,
+                    leadingIcon = Icons.Default.Restore,
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-                    OutlinedButton(
-                        onClick = {
-                            if (uiState.isDriveAuthorized) {
-                                pendingRestoreUri = null
-                                showRestoreDialog = true
-                            } else {
-                                openBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                            }
-                        },
-                        enabled = !uiState.isBusy,
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("📥 Restore", maxLines = 1, softWrap = false)
-                    }
-                }
+            if (uiState.hasLinkedBackupFile) {
+                Spacer(modifier = Modifier.height(spacing.sm))
+                StatusBanner(
+                    message = "Linked backup file ready",
+                    severity = StatusSeverity.SUCCESS,
+                    icon = Icons.Default.CheckCircle,
+                    actionLabel = "Change",
+                    onAction = { createBackupLauncher.launch("opened_backup_v1.zip") }
+                )
+            }
 
-                if (uiState.hasLinkedBackupFile) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "✅ Linked to Google Drive / Storage Backup File",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            TextButton(
-                                onClick = { createBackupLauncher.launch("opened_backup_v1.zip") },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                            ) {
-                                Text("Change Sync File Location", fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
+            if (uiState.lastBackupTimestamp > 0L) {
+                Spacer(modifier = Modifier.height(spacing.xs))
+                val sdf = remember { SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.getDefault()) }
+                Text(
+                    text = "Last backup: ${sdf.format(Date(uiState.lastBackupTimestamp))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary,
+                    fontWeight = FontWeight.Medium
+                )
+            }
 
-                if (uiState.lastBackupTimestamp > 0L) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val sdf = remember { SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.getDefault()) }
-                    Text(
-                        text = "Last Backup: ${sdf.format(Date(uiState.lastBackupTimestamp))}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+            Spacer(modifier = Modifier.height(spacing.sm))
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Spacer(modifier = Modifier.height(14.dp))
+            SectionHeader(
+                title = "Background Auto-Sync",
+                infoText = "Sign in with Google or link a Drive file to run automated daily backups via WorkManager while charging."
+            )
 
-                Text("Background Auto-Sync (Optional)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text("Sign in with Google to enable background automated daily backups to your Drive.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                if (uiState.googleAccountEmail != null) {
+            if (uiState.googleAccountEmail != null) {
+                AppCard(
+                    subtle = true,
+                    contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .padding(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("Signed in as", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(uiState.googleAccountEmail.orEmpty(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Signed in as", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
+                            Text(
+                                text = uiState.googleAccountEmail.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        TextButton(onClick = { viewModel.signOutGoogle() }) {
-                            Text("Disconnect")
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { createBackupLauncher.launch("opened_backup_v1.zip") },
-                            modifier = Modifier.weight(1f).height(42.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("🔗 Link Drive File", maxLines = 1, softWrap = false, fontSize = 12.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                    .requestEmail()
-                                    .requestScopes(Scope(DriveScopes.DRIVE_FILE), Scope(DriveScopes.DRIVE_APPDATA))
-                                    .build()
-                                val client = GoogleSignIn.getClient(context, gso)
-                                googleSignInLauncher.launch(client.signInIntent)
-                            },
-                            modifier = Modifier.weight(1f).height(42.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Connect Google", maxLines = 1, softWrap = false, fontSize = 12.sp)
-                        }
+                        AppButton(
+                            text = "Disconnect",
+                            onClick = viewModel::signOutGoogle,
+                            variant = AppButtonVariant.GHOST,
+                            compactHeight = true
+                        )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
+            } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Automated Daily Backup", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Triggered via WorkManager while connected to network and charging", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = uiState.autoBackupEnabled, onCheckedChange = { viewModel.toggleAutoBackup(it) })
+                    AppButton(
+                        text = "Link File",
+                        onClick = { createBackupLauncher.launch("opened_backup_v1.zip") },
+                        variant = AppButtonVariant.TONAL,
+                        leadingIcon = Icons.Default.Link,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AppButton(
+                        text = "Google",
+                        onClick = {
+                            val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                                .requestEmail()
+                                .requestScopes(Scope(DriveScopes.DRIVE_FILE), Scope(DriveScopes.DRIVE_APPDATA))
+                                .build()
+                            val client = GoogleSignIn.getClient(context, gso)
+                            googleSignInLauncher.launch(client.signInIntent)
+                        },
+                        variant = AppButtonVariant.OUTLINED,
+                        leadingIcon = Icons.Default.AccountCircle,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
+
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            SettingsToggleRow(
+                title = "Automated Daily Backup",
+                subtitle = "Runs on Wi-Fi while charging",
+                checked = uiState.autoBackupEnabled,
+                onCheckedChange = viewModel::toggleAutoBackup
+            )
         }
 
-        // Export Section
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Export Knowledge Base", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Text("Export as Obsidian Markdown Vault (.zip)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text("Exports all courses as folders of .md files with YAML frontmatter and [[WikiLinks]] compatible with Obsidian.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(10.dp))
-                FilledTonalButton(
-                    onClick = {
-                        viewModel.exportObsidianVault { file ->
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/zip"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share Obsidian Vault"))
+        // Export Knowledge Base
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            SectionHeader(
+                title = "Export Knowledge Base",
+                icon = Icons.Default.Archive,
+                infoText = "Exports all courses as folders of Markdown files with YAML frontmatter and [[WikiLinks]] compatible with Obsidian."
+            )
+            Text(
+                text = "Obsidian Markdown Vault (.zip)",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(spacing.sm))
+            AppButton(
+                text = "Export Vault",
+                onClick = {
+                    viewModel.exportObsidianVault { file ->
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                    },
-                    enabled = !uiState.isBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.CloudSync, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export Obsidian Vault")
-                }
-            }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Obsidian Vault"))
+                    }
+                },
+                variant = AppButtonVariant.TONAL,
+                leadingIcon = Icons.Default.Archive,
+                enabled = !uiState.isBusy,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
