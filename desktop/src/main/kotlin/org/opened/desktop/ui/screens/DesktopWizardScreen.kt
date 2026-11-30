@@ -1,6 +1,5 @@
 package org.opened.desktop.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,30 +19,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,19 +40,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.DiagnosticQuestion
 import org.opened.app.core.ai.SyllabusResponse
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppChip
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.wizard.DiagnosticWizardUiState
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.wizard.WizardStep
-import org.opened.desktop.ui.components.DesktopCard
 import org.opened.desktop.ui.components.DesktopPageHeader
-import org.opened.desktop.ui.components.DesktopPillBadge
-import org.opened.desktop.ui.theme.LocalDesktopTokens
 
 @Composable
 fun DesktopWizardScreen(
@@ -72,7 +68,8 @@ fun DesktopWizardScreen(
     onCourseCreated: (String) -> Unit,
     viewModel: DiagnosticWizardViewModel = openEdViewModel()
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val handleBack = {
@@ -85,16 +82,16 @@ fun DesktopWizardScreen(
 
     PlatformBackHandler(onBack = handleBack)
 
-    Scaffold(containerColor = tokens.canvas) { innerPadding ->
+    Scaffold(containerColor = colors.background) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(tokens.canvas)
+                .background(colors.background)
         ) {
             DesktopPageHeader(
-                title = "Create Personalized Course",
-                subtitle = "Engine: ${uiState.activeProviderName} • Adaptive Diagnostic & Curriculum Architect",
+                title = "New Course",
+                subtitle = "${uiState.activeProviderName} • Adaptive Diagnostic & Syllabus Architect",
                 onBack = handleBack,
                 actions = {
                     DesktopWizardStepPills(currentStep = uiState.currentStep)
@@ -104,10 +101,14 @@ fun DesktopWizardScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
                 contentAlignment = Alignment.TopCenter
             ) {
-                Box(modifier = Modifier.widthIn(max = 1080.dp).fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = AppTheme.sizes.maxContentWidth)
+                        .fillMaxSize()
+                ) {
                     when (uiState.currentStep) {
                         WizardStep.ENTER_TOPIC -> {
                             DesktopWizardTopicStep(
@@ -144,8 +145,8 @@ fun DesktopWizardScreen(
 
                         WizardStep.GENERATING_SYLLABUS -> {
                             DesktopWizardLoadingStep(
-                                title = "Synthesizing Tailored Curriculum...",
-                                subtitle = "Structuring prerequisite modules, lessons, and estimated reading times...",
+                                title = "Synthesizing Curriculum...",
+                                subtitle = "Structuring modules, chapters, and estimated study durations...",
                                 onCancel = viewModel::cancelCurrentGeneration
                             )
                         }
@@ -175,15 +176,15 @@ private fun DesktopWizardStepPills(currentStep: WizardStep) {
         WizardStep.ANSWERING_QUESTIONS, WizardStep.GENERATING_SYLLABUS -> 1
         WizardStep.REVIEW_SYLLABUS -> 2
     }
-    val labels = listOf("1. Topic & Persona", "2. Diagnostic", "3. Syllabus")
-    val tokens = LocalDesktopTokens.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val labels = listOf("1. Topic", "2. Diagnostic", "3. Syllabus")
+    val colors = AppTheme.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
         labels.forEachIndexed { idx, label ->
-            val color = if (idx <= activeIdx) tokens.accent else tokens.textMuted
-            DesktopPillBadge(
+            val color = if (idx <= activeIdx) colors.primary else colors.textMuted
+            AppBadge(
                 text = label,
                 color = color,
-                containerColor = if (idx == activeIdx) tokens.accentSoft else tokens.cardSubtle
+                containerColor = if (idx == activeIdx) colors.primarySoft else colors.surfaceSubtle
             )
         }
     }
@@ -200,225 +201,184 @@ private fun DesktopWizardTopicStep(
     onGeneratePrompt: () -> Unit,
     onStart: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val sampleTopics = listOf(
         "eBPF Kernel Programming",
         "Nutritional Biochemistry",
         "Distributed Systems & Raft Consensus",
-        "Deep Learning Transformer Architectures",
+        "Transformer Architectures",
         "Quantum Computing & Qiskit"
     )
     val levelOptions = listOf(
-        "BEGINNER" to "Beginner",
-        "INTERMEDIATE" to "Intermediate",
-        "ADVANCED" to "Advanced"
+        SelectionChipOption("BEGINNER", "Beginner"),
+        SelectionChipOption("INTERMEDIATE", "Intermediate"),
+        SelectionChipOption("ADVANCED", "Advanced")
     )
     val templates = listOf(
-        "Socratic Inquirer" to "Act as a rigorous Socratic mentor: prompt me with thought-provoking questions and challenge my assumptions rather than just presenting facts.",
-        "Rigorous Derivations" to "Emphasize first-principles derivations, formal mathematical and theoretical proofs, and step-by-step logic.",
-        "Intuitive Analogies" to "Explain complex concepts through intuitive, vivid real-world analogies before diving into technical details.",
-        "Practical Engineering" to "Ground every concept in practical engineering trade-offs, architecture patterns, and production scenarios.",
+        "Socratic" to "Act as a rigorous Socratic mentor: prompt me with thought-provoking questions and challenge my assumptions rather than just presenting facts.",
+        "First-Principles" to "Emphasize first-principles derivations, formal mathematical and theoretical proofs, and step-by-step logic.",
+        "Analogies" to "Explain complex concepts through intuitive, vivid real-world analogies before diving into technical details.",
+        "Engineering" to "Ground every concept in practical engineering trade-offs, architecture patterns, and production scenarios.",
         "3 Takeaways" to "Always conclude each lesson with 3 concise summary takeaways and bulleted key points.",
-        "Self-Test Quiz" to "At the end of each chapter, provide 3 multiple-choice self-test questions with detailed answer explanations."
+        "Self-Test" to "At the end of each chapter, provide 3 multiple-choice self-test questions with detailed answer explanations."
     )
 
     Row(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
         verticalAlignment = Alignment.Top
     ) {
-        // Left Pane: Subject & Difficulty
-        DesktopCard(
+        AppCard(
             modifier = Modifier.weight(1.05f),
-            contentPadding = 22.dp
+            contentPadding = PaddingValues(spacing.lg)
         ) {
             Text(
                 text = "What do you want to master?",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary
+                color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(spacing.xxs))
             Text(
-                text = "Enter any discipline, skill, or certification goal. AI will run a tailored diagnostic interview to design your syllabus.",
+                text = "Choose starting depth and enter any discipline for a quick diagnostic interview.",
                 style = MaterialTheme.typography.bodySmall,
-                color = tokens.textMuted
+                color = colors.textMuted
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            Text(
-                text = "DIFFICULTY LEVEL",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.accent
+            SectionHeader(title = "Difficulty Level")
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            SelectionChips(
+                options = levelOptions,
+                isSelected = { uiState.userLevel.equals(it, ignoreCase = true) },
+                onSelect = onLevelChange,
+                scrollable = true
             )
-            Spacer(modifier = Modifier.height(8.dp))
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                levelOptions.forEachIndexed { index, (lvl, label) ->
-                    val selected = uiState.userLevel.equals(lvl, ignoreCase = true)
-                    SegmentedButton(
-                        selected = selected,
-                        onClick = { onLevelChange(lvl) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = levelOptions.size)
-                    ) {
-                        Text(label, maxLines = 1)
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            OutlinedTextField(
+            AppTextField(
                 value = uiState.topic,
                 onValueChange = onTopicChange,
-                label = { Text("Topic or Subject") },
-                placeholder = { Text("e.g. Molecular Biology, Constitutional Law, Rust Concurrency") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                isError = uiState.errorMessage != null
+                label = "Topic or Subject",
+                placeholder = "e.g. Molecular Biology, Constitutional Law, Rust Concurrency",
+                errorText = uiState.errorMessage,
+                singleLine = false,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth()
             )
 
-            if (uiState.errorMessage != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = uiState.errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.danger
-                )
-            }
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "POPULAR DOMAINS",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textMuted
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            SectionHeader(title = "Popular Domains")
+            Spacer(modifier = Modifier.height(spacing.xs))
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 sampleTopics.forEach { sample ->
-                    val active = uiState.topic.equals(sample, ignoreCase = true)
-                    FilterChip(
-                        selected = active,
+                    AppChip(
+                        label = sample,
+                        selected = uiState.topic.equals(sample, ignoreCase = true),
                         onClick = { onTopicChange(sample) },
-                        label = { Text(sample, style = MaterialTheme.typography.labelMedium) }
+                        showCheckWhenSelected = false
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(spacing.lg))
 
-            Button(
+            AppButton(
+                text = "Start Interview",
                 onClick = onStart,
                 enabled = uiState.topic.isNotBlank() && !uiState.isBusy,
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Start Diagnostic Interview", fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(18.dp))
-            }
+                trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                variant = AppButtonVariant.PRIMARY,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
-        // Right Pane: Custom System Prompt / Tutor Persona
-        DesktopCard(
+        AppCard(
             modifier = Modifier.weight(0.95f),
-            contentPadding = 22.dp
+            contentPadding = PaddingValues(spacing.lg)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Tune, null, tint = tokens.accent, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    Icons.Default.Tune,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(AppTheme.sizes.iconMd)
+                )
+                Spacer(modifier = Modifier.width(spacing.xs))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Custom Tutor Persona (Optional)",
+                        text = "Tutor Persona (Optional)",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.textPrimary
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
                     )
                     Text(
-                        text = "Customize teaching tone, depth, and examples for this course.",
+                        text = "Customize tone, proofs, analogies, and examples.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textMuted
+                        color = colors.textMuted
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            Text(
-                text = "QUICK TEMPLATES",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.accent
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            SectionHeader(title = "Quick Templates")
+            Spacer(modifier = Modifier.height(spacing.xs))
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 templates.forEach { (label, snippet) ->
                     val isSelected = uiState.customInstructions.contains(snippet, ignoreCase = true)
-                    FilterChip(
+                    AppChip(
+                        label = label,
                         selected = isSelected,
-                        onClick = { onToggleTemplate(snippet) },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                        leadingIcon = if (isSelected) {
-                            { Icon(Icons.Default.Check, null, modifier = Modifier.size(14.dp)) }
-                        } else null
+                        onClick = { onToggleTemplate(snippet) }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            OutlinedTextField(
+            AppTextField(
                 value = uiState.customInstructions,
                 onValueChange = onCustomInstructionsChange,
-                label = { Text("Custom System Prompt") },
-                placeholder = { Text("Optional mentorship rules, case study focus, mathematical depth...") },
-                modifier = Modifier.fillMaxWidth(),
+                label = "Custom System Prompt",
+                placeholder = "Optional mentorship rules, case studies, mathematical depth...",
+                errorText = uiState.promptGenerationError,
+                singleLine = false,
                 minLines = 5,
                 maxLines = 9,
-                shape = RoundedCornerShape(10.dp)
+                modifier = Modifier.fillMaxWidth()
             )
 
-            if (uiState.promptGenerationError != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = uiState.promptGenerationError.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.danger
-                )
-            }
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FilledTonalButton(
+            AppButton(
+                text = when {
+                    uiState.isGeneratingPrompt -> "Generating Prompt..."
+                    uiState.customInstructions.isBlank() -> "Generate from Topic"
+                    else -> "Polish with AI"
+                },
                 onClick = onGeneratePrompt,
                 enabled = !uiState.isGeneratingPrompt && !uiState.isBusy,
-                shape = RoundedCornerShape(10.dp),
+                loading = uiState.isGeneratingPrompt,
+                leadingIcon = Icons.Default.AutoAwesome,
+                variant = AppButtonVariant.TONAL,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                if (uiState.isGeneratingPrompt) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generating Persona Prompt...")
-                } else {
-                    Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generate Custom Prompt with AI")
-                }
-            }
+            )
         }
     }
 }
@@ -429,39 +389,43 @@ private fun DesktopWizardLoadingStep(
     subtitle: String,
     onCancel: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        DesktopCard(
-            modifier = Modifier.width(460.dp),
-            contentPadding = 28.dp
+        AppCard(
+            modifier = Modifier.widthIn(max = 460.dp),
+            contentPadding = PaddingValues(spacing.xl)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(44.dp), strokeWidth = 3.dp)
+                CircularProgressIndicator(
+                    modifier = Modifier.size(40.dp),
+                    strokeWidth = 3.dp,
+                    color = colors.primary
+                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textMuted,
+                    color = colors.textMuted,
                     textAlign = TextAlign.Center
                 )
-                OutlinedButton(
+                AppButton(
+                    text = "Cancel",
                     onClick = onCancel,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, tokens.border)
-                ) {
-                    Icon(Icons.Default.Close, null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cancel")
-                }
+                    leadingIcon = Icons.Default.Close,
+                    variant = AppButtonVariant.DESTRUCTIVE,
+                    compactHeight = true
+                )
             }
         }
     }
@@ -479,115 +443,90 @@ private fun DesktopWizardQuestionsStep(
     onBack: () -> Unit,
     onSubmit: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 20.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            contentPadding = PaddingValues(bottom = spacing.lg)
         ) {
             if (errorMessage != null) {
                 item {
-                    DesktopCard(borderColor = tokens.danger, contentPadding = 12.dp) {
-                        Text(errorMessage, color = tokens.danger, style = MaterialTheme.typography.bodySmall)
-                    }
+                    StatusBanner(message = errorMessage, severity = StatusSeverity.ERROR)
                 }
             }
 
             itemsIndexed(questions, key = { index, q -> "${index}_${q.id}" }) { index, q ->
                 val selected = selectedAnswers[q.id].orEmpty()
                 val customText = customTextAnswers[q.id].orEmpty()
-                DesktopCard(contentPadding = 18.dp) {
+                AppCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DesktopPillBadge(text = "Question ${index + 1} of ${questions.size}")
+                        AppBadge(text = "Question ${index + 1} of ${questions.size}", color = colors.primary)
                         if (q.isMultiSelect) {
-                            DesktopPillBadge(text = "Multi-Select", color = tokens.secondaryAccent)
+                            AppBadge(text = "Multi-Select", color = colors.secondary)
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     Text(
                         text = q.question,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
+                        color = colors.textPrimary
                     )
                     if (q.rationale.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(spacing.xxs))
                         Text(
-                            text = "Goal: ${q.rationale}",
+                            text = q.rationale,
                             style = MaterialTheme.typography.bodySmall,
-                            color = tokens.accent
+                            color = colors.primary
                         )
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(spacing.sm))
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs)
                     ) {
                         q.options.forEach { option ->
-                            val isChecked = selected.contains(option)
-                            Surface(
-                                onClick = { onToggleOption(q.id, option, q.isMultiSelect) },
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (isChecked) tokens.accentSoft else tokens.cardSubtle,
-                                border = BorderStroke(1.dp, if (isChecked) tokens.accent else tokens.border)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (isChecked) {
-                                        Icon(Icons.Default.Check, null, tint = tokens.accent, modifier = Modifier.size(15.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
-                                    Text(
-                                        text = option,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isChecked) tokens.accent else tokens.textPrimary
-                                    )
-                                }
-                            }
+                            AppChip(
+                                label = option,
+                                selected = selected.contains(option),
+                                onClick = { onToggleOption(q.id, option, q.isMultiSelect) }
+                            )
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
+                    Spacer(modifier = Modifier.height(spacing.sm))
+                    AppTextField(
                         value = customText,
                         onValueChange = { onCustomAnswer(q.id, it) },
-                        placeholder = { Text("Optional personal context or specific goal...") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(9.dp)
+                        placeholder = "Optional personal context or specific goal...",
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = tokens.border)
+        HorizontalDivider(color = colors.border)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth().padding(top = spacing.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(
+            AppButton(
+                text = "Edit Topic",
                 onClick = onBack,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, tokens.border)
-            ) {
-                Text("Edit Topic")
-            }
-            Button(
+                variant = AppButtonVariant.OUTLINED
+            )
+            AppButton(
+                text = "Generate Syllabus",
                 onClick = onSubmit,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(44.dp)
-            ) {
-                Text("Generate Tailored Curriculum", fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(18.dp))
-            }
+                trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                variant = AppButtonVariant.PRIMARY
+            )
         }
     }
 }
@@ -600,77 +539,84 @@ private fun DesktopWizardReviewStep(
     onBack: () -> Unit,
     onAccept: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 20.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            contentPadding = PaddingValues(bottom = spacing.lg)
         ) {
             if (errorMessage != null) {
                 item {
-                    DesktopCard(borderColor = tokens.danger, contentPadding = 12.dp) {
-                        Text(errorMessage, color = tokens.danger, style = MaterialTheme.typography.bodySmall)
-                    }
+                    StatusBanner(message = errorMessage, severity = StatusSeverity.ERROR)
                 }
             }
 
             item {
-                DesktopCard(borderColor = tokens.accent.copy(alpha = 0.45f), contentPadding = 22.dp) {
+                AppCard(
+                    containerColor = colors.primarySoft.copy(alpha = 0.25f),
+                    borderColor = colors.primary.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = syllabus.title,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.textPrimary
+                        color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(spacing.xxs))
                     Text(
                         text = syllabus.targetAudience,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.textMuted
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Spacer(modifier = Modifier.height(spacing.sm))
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Timer, null, tint = tokens.accent, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("${syllabus.estimatedTotalHours} Total Hours", style = MaterialTheme.typography.labelLarge, color = tokens.textPrimary)
+                            Icon(Icons.Default.Timer, null, tint = colors.primary, modifier = Modifier.size(AppTheme.sizes.iconSm))
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                            Text(
+                                text = "${syllabus.estimatedTotalHours} Total Hours",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textPrimary
+                            )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = tokens.secondaryAccent, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = colors.secondary, modifier = Modifier.size(AppTheme.sizes.iconSm))
+                            Spacer(modifier = Modifier.width(spacing.xs))
                             Text(
-                                "${syllabus.modules.size} Modules • ${syllabus.modules.sumOf { it.chapters.size }} Chapters",
+                                text = "${syllabus.modules.size} Modules • ${syllabus.modules.sumOf { it.chapters.size }} Chapters",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = tokens.textPrimary
+                                color = colors.textPrimary
                             )
                         }
                     }
                 }
             }
 
-            itemsIndexed(syllabus.modules) { mIdx, module ->
-                DesktopCard(contentPadding = 18.dp) {
+            itemsIndexed(syllabus.modules, key = { idx, mod -> "${idx}_${mod.title}" }) { mIdx, module ->
+                AppCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "Module ${mIdx + 1}: ${module.title}",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.textPrimary
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
                     )
                     if (module.summary.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(module.summary, style = MaterialTheme.typography.bodySmall, color = tokens.textMuted)
+                        Spacer(modifier = Modifier.height(spacing.xxs))
+                        Text(module.summary, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(modifier = Modifier.height(spacing.sm))
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                         module.chapters.forEachIndexed { cIdx, ch ->
-                            Surface(
-                                shape = RoundedCornerShape(9.dp),
-                                color = tokens.cardSubtle,
+                            AppCard(
+                                subtle = true,
+                                contentPadding = PaddingValues(horizontal = spacing.sm, vertical = spacing.xs),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -678,25 +624,19 @@ private fun DesktopWizardReviewStep(
                                         Text(
                                             text = "${mIdx + 1}.${cIdx + 1}  ${ch.title}",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = tokens.textPrimary
+                                            fontWeight = FontWeight.Medium,
+                                            color = colors.textPrimary
                                         )
                                         if (ch.summary.isNotBlank()) {
                                             Text(
                                                 text = ch.summary,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = tokens.textMuted
+                                                color = colors.textMuted
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "${ch.estimatedMinutes} min",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = tokens.accent,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp
-                                    )
+                                    Spacer(modifier = Modifier.width(spacing.sm))
+                                    AppBadge(text = "${ch.estimatedMinutes}m", color = colors.primary)
                                 }
                             }
                         }
@@ -705,33 +645,25 @@ private fun DesktopWizardReviewStep(
             }
         }
 
-        HorizontalDivider(color = tokens.border)
+        HorizontalDivider(color = colors.border)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth().padding(top = spacing.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(
+            AppButton(
+                text = "Back to Interview",
                 onClick = onBack,
                 enabled = !isBusy,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, tokens.border)
-            ) {
-                Text("Back to Interview")
-            }
-            Button(
+                variant = AppButtonVariant.OUTLINED
+            )
+            AppButton(
+                text = if (isBusy) "Creating Course..." else "Create Course & Start",
                 onClick = onAccept,
                 enabled = !isBusy,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(44.dp)
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Creating Course...")
-                } else {
-                    Text("Create Course & Start Learning", fontWeight = FontWeight.Bold)
-                }
-            }
+                loading = isBusy,
+                variant = AppButtonVariant.PRIMARY
+            )
         }
     }
 }

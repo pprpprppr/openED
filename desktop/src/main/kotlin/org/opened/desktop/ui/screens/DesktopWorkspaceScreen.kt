@@ -5,6 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,8 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Assignment
@@ -42,16 +44,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -79,15 +76,18 @@ import org.opened.app.ui.components.InlineRefineBottomSheet
 import org.opened.app.ui.components.RichMarkdownRenderer
 import org.opened.app.ui.components.SocraticQaBottomSheet
 import org.opened.app.ui.components.SocraticQaSection
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.EmptyState
 import org.opened.app.ui.mastery.MasteryBottomSheet
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
 import org.opened.app.ui.workspace.RevisionHistoryBottomSheet
-import org.opened.desktop.ui.components.DesktopCard
-import org.opened.desktop.ui.components.DesktopEmptyState
-import org.opened.desktop.ui.components.DesktopPillBadge
-import org.opened.desktop.ui.theme.LocalDesktopTokens
 
 @Composable
 fun DesktopWorkspaceScreen(
@@ -97,7 +97,8 @@ fun DesktopWorkspaceScreen(
     onNavigateToMockTests: () -> Unit,
     viewModel: CourseWorkspaceViewModel = openEdViewModel()
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showSyllabusSidebar by remember { mutableStateOf(true) }
@@ -128,16 +129,15 @@ fun DesktopWorkspaceScreen(
     val hasContent = currentChapter != null && currentChapter.markdownContent.isNotBlank()
 
     Scaffold(
-        containerColor = tokens.canvas,
+        containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(tokens.canvas)
+                .background(colors.background)
         ) {
-            // Left Persistent Syllabus Tree Sidebar
             AnimatedVisibility(visible = showSyllabusSidebar && uiState.pathWithModules != null) {
                 uiState.pathWithModules?.let { path ->
                     DesktopSyllabusPanel(
@@ -151,18 +151,17 @@ fun DesktopWorkspaceScreen(
                 }
             }
 
-            // Right Main Workspace Pane
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                // Dedicated Desktop Toolbar Header (Zero floating overlap on content)
                 Surface(
-                    color = tokens.header,
+                    color = colors.header,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .heightIn(min = AppTheme.sizes.topBarHeight)
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -170,124 +169,117 @@ fun DesktopWorkspaceScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                IconButton(
+                                AppIconButton(
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = colors.textPrimary,
                                     onClick = {
                                         if (uiState.isStreaming) viewModel.cancelChapterStreaming()
                                         onNavigateBack()
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = tokens.textPrimary)
-                                }
-                                IconButton(
-                                    onClick = { showSyllabusSidebar = !showSyllabusSidebar },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.MenuOpen, "Toggle Syllabus", tint = tokens.accent)
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                )
+                                AppIconButton(
+                                    icon = Icons.AutoMirrored.Filled.MenuOpen,
+                                    contentDescription = "Toggle Syllabus",
+                                    tint = colors.primary,
+                                    onClick = { showSyllabusSidebar = !showSyllabusSidebar }
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xs))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = currentChapter?.title ?: uiState.pathWithModules?.studyPath?.title ?: "Workspace",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = tokens.textPrimary,
+                                        color = colors.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = uiState.pathWithModules?.studyPath?.title.orEmpty(),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = tokens.textMuted,
+                                        color = colors.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(spacing.sm))
 
-                            // Horizontal Scrollable Action Strip
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
                                 if (hasContent && !uiState.isStreaming) {
-                                    WorkspaceToolbarChip(
+                                    WorkspaceToolbarButton(
                                         icon = Icons.Default.School,
                                         label = "Mastery",
                                         onClick = { viewModel.openMasterySheet() }
                                     )
-                                    WorkspaceToolbarChip(
+                                    WorkspaceToolbarButton(
                                         icon = Icons.AutoMirrored.Filled.Chat,
                                         label = "Ask AI",
                                         onClick = { viewModel.openSocraticQaSheet() }
                                     )
-                                    WorkspaceToolbarChip(
+                                    WorkspaceToolbarButton(
                                         icon = Icons.Default.Tune,
                                         label = "Refine",
                                         onClick = { viewModel.openRefineSheet() }
                                     )
-                                    WorkspaceToolbarChip(
+                                    WorkspaceToolbarButton(
                                         icon = Icons.Default.History,
                                         label = "History",
                                         onClick = { viewModel.openRevisionSheet() }
                                     )
-                                    WorkspaceToolbarChip(
+                                    WorkspaceToolbarButton(
                                         icon = Icons.Default.Refresh,
                                         label = "Regen",
                                         onClick = { viewModel.generateChapterContent() }
                                     )
                                 }
-                                WorkspaceToolbarChip(
+                                WorkspaceToolbarButton(
                                     icon = Icons.AutoMirrored.Filled.Assignment,
-                                    label = "Exams",
+                                    label = "Exam Prep",
                                     onClick = onNavigateToMockTests
                                 )
                             }
                         }
-                        HorizontalDivider(color = tokens.border)
+                        HorizontalDivider(color = colors.border)
                     }
                 }
 
-                // Scrollable Editorial Reading Surface
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     val pathWithModules = uiState.pathWithModules
                     when {
                         pathWithModules != null && pathWithModules.allChapters.isEmpty() -> {
-                            DesktopEmptyState(
-                                icon = Icons.AutoMirrored.Filled.MenuBook,
-                                title = "Exam Prep Study Path",
-                                description = "\"${pathWithModules.studyPath.title}\" was created for Mock Exams. Generate a full chapter curriculum or open Exam Prep.",
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedButton(
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                                    modifier = Modifier.widthIn(max = 520.dp).padding(spacing.lg)
+                                ) {
+                                    EmptyState(
+                                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                                        title = "Exam Prep Course",
+                                        description = "\"${pathWithModules.studyPath.title}\" is set up for mock exams. Generate study modules or open Exam Prep.",
+                                        actionLabel = if (uiState.isExpandingCourse) "Generating Syllabus..." else "Generate Syllabus",
+                                        actionIcon = Icons.Default.AutoAwesome,
+                                        onAction = { if (!uiState.isExpandingCourse) viewModel.generateSyllabusForCourse() }
+                                    )
+                                    AppButton(
+                                        text = "Open Exam Prep",
                                         onClick = onNavigateToMockTests,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, tokens.border)
-                                    ) {
-                                        Text("Open Exam Prep")
-                                    }
-                                    Button(
-                                        onClick = { viewModel.generateSyllabusForCourse() },
-                                        enabled = !uiState.isExpandingCourse,
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        if (uiState.isExpandingCourse) {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Text("Generate Curriculum")
-                                    }
+                                        leadingIcon = Icons.AutoMirrored.Filled.Assignment,
+                                        variant = AppButtonVariant.OUTLINED
+                                    )
                                 }
                             }
                         }
 
                         currentChapter == null -> {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
+                                CircularProgressIndicator(color = colors.primary)
                             }
                         }
 
@@ -309,32 +301,33 @@ fun DesktopWorkspaceScreen(
 
                             Column(modifier = Modifier.fillMaxSize()) {
                                 if (uiState.isStreaming) {
-                                    Surface(color = tokens.accentSoft, modifier = Modifier.fillMaxWidth()) {
+                                    Surface(color = colors.primarySoft, modifier = Modifier.fillMaxWidth()) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                                            modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.xs),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.accent)
-                                                Spacer(modifier = Modifier.width(10.dp))
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = colors.primary
+                                                )
+                                                Spacer(modifier = Modifier.width(spacing.sm))
                                                 Text(
                                                     text = "Streaming lesson via ${uiState.activeProviderName}...",
                                                     style = MaterialTheme.typography.labelLarge,
-                                                    color = tokens.accent,
+                                                    color = colors.primary,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                             }
-                                            OutlinedButton(
+                                            AppButton(
+                                                text = "Stop",
                                                 onClick = { viewModel.cancelChapterStreaming() },
-                                                shape = RoundedCornerShape(8.dp),
-                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.danger),
-                                                border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.45f))
-                                            ) {
-                                                Icon(Icons.Default.Stop, null, modifier = Modifier.size(15.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Stop")
-                                            }
+                                                leadingIcon = Icons.Default.Stop,
+                                                variant = AppButtonVariant.DESTRUCTIVE,
+                                                compactHeight = true
+                                            )
                                         }
                                     }
                                 }
@@ -345,30 +338,31 @@ fun DesktopWorkspaceScreen(
                                 ) {
                                     LazyColumn(
                                         state = readerListState,
-                                        modifier = Modifier.widthIn(max = 900.dp).fillMaxSize(),
-                                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 22.dp),
-                                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                                        modifier = Modifier
+                                            .widthIn(max = AppTheme.sizes.maxReadingWidth)
+                                            .fillMaxSize(),
+                                        contentPadding = PaddingValues(horizontal = spacing.lg, vertical = spacing.md),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.md)
                                     ) {
                                         if (displayMarkdown.isBlank() && !uiState.isStreaming) {
                                             item {
-                                                DesktopEmptyState(
+                                                EmptyState(
                                                     icon = Icons.Default.AutoAwesome,
                                                     title = currentChapter.title,
-                                                    description = currentChapter.summary.ifBlank { "Ready to synthesize rich explanations, code/math blocks, diagrams, and interactive cross-links." }
-                                                ) {
-                                                    Button(
-                                                        onClick = { viewModel.generateChapterContent() },
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    ) {
-                                                        Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
-                                                        Spacer(modifier = Modifier.width(8.dp))
-                                                        Text("Generate Full Lesson with AI")
-                                                    }
-                                                }
+                                                    description = currentChapter.summary.ifBlank {
+                                                        "Generate rich explanations, code/math blocks, diagrams, and interactive cross-links."
+                                                    },
+                                                    actionLabel = "Generate Lesson",
+                                                    actionIcon = Icons.Default.AutoAwesome,
+                                                    onAction = { viewModel.generateChapterContent() }
+                                                )
                                             }
                                         } else {
                                             item(key = "chapter_body_${currentChapter.id}") {
-                                                DesktopCard(contentPadding = 26.dp) {
+                                                AppCard(
+                                                    contentPadding = PaddingValues(spacing.lg),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
                                                     RichMarkdownRenderer(
                                                         markdown = displayMarkdown,
                                                         onChapterClick = { targetTitle ->
@@ -391,9 +385,10 @@ fun DesktopWorkspaceScreen(
                                                 }
 
                                                 item(key = "mastery_footer_${currentChapter.id}") {
-                                                    DesktopCard(
-                                                        borderColor = tokens.accent.copy(alpha = 0.4f),
-                                                        contentPadding = 20.dp
+                                                    AppCard(
+                                                        containerColor = colors.primarySoft.copy(alpha = 0.28f),
+                                                        borderColor = colors.primary.copy(alpha = 0.35f),
+                                                        modifier = Modifier.fillMaxWidth()
                                                     ) {
                                                         Row(
                                                             modifier = Modifier.fillMaxWidth(),
@@ -404,23 +399,23 @@ fun DesktopWorkspaceScreen(
                                                                 Text(
                                                                     text = "Mastery Check & Recall",
                                                                     style = MaterialTheme.typography.titleMedium,
-                                                                    fontWeight = FontWeight.Bold,
-                                                                    color = tokens.textPrimary
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = colors.textPrimary
                                                                 )
                                                                 Text(
-                                                                    text = "Validate retention with an adaptive quiz or Feynman evaluation.",
+                                                                    text = "Test retention with an adaptive quiz or Feynman explanation.",
                                                                     style = MaterialTheme.typography.bodySmall,
-                                                                    color = tokens.textMuted
+                                                                    color = colors.textMuted
                                                                 )
                                                             }
-                                                            Button(
+                                                            Spacer(modifier = Modifier.width(spacing.sm))
+                                                            AppButton(
+                                                                text = "Test Mastery",
                                                                 onClick = { viewModel.openMasterySheet() },
-                                                                shape = RoundedCornerShape(10.dp)
-                                                            ) {
-                                                                Icon(Icons.Default.School, null, modifier = Modifier.size(16.dp))
-                                                                Spacer(modifier = Modifier.width(6.dp))
-                                                                Text("Test Mastery")
-                                                            }
+                                                                leadingIcon = Icons.Default.School,
+                                                                variant = AppButtonVariant.PRIMARY,
+                                                                compactHeight = true
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -436,7 +431,6 @@ fun DesktopWorkspaceScreen(
         }
     }
 
-    // Workspace Shared Interactive Tools
     val activeDomain = remember(uiState.pathWithModules, currentChapter) {
         AcademicDomainClassifier.detectAcademicDomain(
             topic = uiState.pathWithModules?.studyPath?.topic.orEmpty(),
@@ -447,7 +441,7 @@ fun DesktopWorkspaceScreen(
 
     if (uiState.showRefineSheet) {
         InlineRefineBottomSheet(
-            selectedSnippet = uiState.refineSnippet,
+            selectedSnippet = uiState.refineSnippet.orEmpty(),
             isRefining = uiState.isRefining,
             onDismiss = { viewModel.closeRefineSheet() },
             onApplyRefinement = { snippet, action, customPrompt ->
@@ -493,7 +487,8 @@ private fun DesktopSyllabusPanel(
     onExpandCourse: () -> Unit,
     onNavigateToMockTests: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val expandedModules = remember(pathWithModules.studyPath.id) {
         mutableStateMapOf<String, Boolean>().apply {
             pathWithModules.modules.forEach { put(it.module.id, true) }
@@ -502,25 +497,25 @@ private fun DesktopSyllabusPanel(
     val sortedModules = remember(pathWithModules) { pathWithModules.sortedModules }
     val progress = pathWithModules.calculatedProgress.coerceIn(0f, 1f)
 
-    Row(modifier = Modifier.width(292.dp).fillMaxHeight()) {
+    Row(modifier = Modifier.width(280.dp).fillMaxHeight()) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .background(tokens.sidebar)
+                .background(colors.sidebar)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                DesktopPillBadge(text = pathWithModules.studyPath.userLevel)
-                Spacer(modifier = Modifier.height(8.dp))
+            Column(modifier = Modifier.padding(spacing.md)) {
+                AppBadge(text = pathWithModules.studyPath.userLevel, color = colors.primary)
+                Spacer(modifier = Modifier.height(spacing.xs))
                 Text(
                     text = pathWithModules.studyPath.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary,
+                    color = colors.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(spacing.xs))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -528,60 +523,73 @@ private fun DesktopSyllabusPanel(
                     Text(
                         text = "${pathWithModules.completedChaptersCount}/${pathWithModules.totalChaptersCount} chapters",
                         style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textMuted
+                        color = colors.textMuted
                     )
                     Text(
                         text = "${(progress * 100).toInt()}%",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = tokens.accent
+                        color = colors.primary
                     )
                 }
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(spacing.xxs))
                 LinearProgressIndicator(
                     progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                    color = tokens.accent,
-                    trackColor = tokens.cardSubtle
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(MaterialTheme.shapes.small),
+                    color = colors.primary,
+                    trackColor = colors.surfaceSubtle
                 )
             }
 
-            HorizontalDivider(color = tokens.border)
+            HorizontalDivider(color = colors.border)
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 items(sortedModules, key = { it.module.id }) { mod ->
                     val isExpanded = expandedModules[mod.module.id] != false
+                    val modInteraction = remember { MutableInteractionSource() }
+                    val modHovered by modInteraction.collectIsHoveredAsState()
+                    val modFocused by modInteraction.collectIsFocusedAsState()
+
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable { expandedModules[mod.module.id] = !isExpanded },
-                        shape = RoundedCornerShape(9.dp),
-                        color = tokens.cardSubtle
+                            .heightIn(min = AppTheme.sizes.minTouchTarget)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(
+                                interactionSource = modInteraction,
+                                indication = androidx.compose.material3.ripple(),
+                                onClick = { expandedModules[mod.module.id] = !isExpanded }
+                            ),
+                        shape = MaterialTheme.shapes.small,
+                        color = if (modHovered) colors.surfaceHover else colors.surfaceSubtle,
+                        border = if (modFocused) BorderStroke(1.5.dp, colors.primary) else null
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
                                 text = mod.module.title,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
                                 imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = tokens.textMuted,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = if (isExpanded) "Collapse module" else "Expand module",
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(AppTheme.sizes.iconSm)
                             )
                         }
                     }
@@ -589,42 +597,58 @@ private fun DesktopSyllabusPanel(
                     if (isExpanded) {
                         mod.sortedChapters.forEach { ch ->
                             val isActive = ch.id == activeChapterId
+                            val chInteraction = remember(ch.id) { MutableInteractionSource() }
+                            val chHovered by chInteraction.collectIsHoveredAsState()
+                            val chFocused by chInteraction.collectIsFocusedAsState()
                             val statusIcon = when (ch.status) {
                                 ChapterStatus.COMPLETED -> Icons.Default.CheckCircle
                                 ChapterStatus.GENERATING -> Icons.Default.AutoAwesome
                                 ChapterStatus.PENDING -> Icons.Default.RadioButtonUnchecked
                             }
                             val statusColor = when (ch.status) {
-                                ChapterStatus.COMPLETED -> tokens.success
-                                ChapterStatus.GENERATING -> tokens.warning
-                                ChapterStatus.PENDING -> tokens.textMuted
+                                ChapterStatus.COMPLETED -> colors.success
+                                ChapterStatus.GENERATING -> colors.warning
+                                ChapterStatus.PENDING -> colors.textMuted
                             }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 6.dp, top = 2.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSelectChapter(ch.id) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isActive) tokens.accentSoft else tokens.sidebar,
-                                border = if (isActive) BorderStroke(1.dp, tokens.accent.copy(alpha = 0.5f)) else null
+                                    .heightIn(min = AppTheme.sizes.minTouchTarget)
+                                    .padding(start = spacing.xs, top = 2.dp)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(
+                                        interactionSource = chInteraction,
+                                        indication = androidx.compose.material3.ripple(),
+                                        onClick = { onSelectChapter(ch.id) }
+                                    ),
+                                shape = MaterialTheme.shapes.small,
+                                color = when {
+                                    isActive -> colors.primarySoft
+                                    chHovered -> colors.surfaceHover
+                                    else -> colors.sidebar
+                                },
+                                border = when {
+                                    chFocused -> BorderStroke(1.5.dp, colors.primary)
+                                    isActive -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
+                                    else -> null
+                                }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = statusIcon,
                                         contentDescription = null,
-                                        tint = if (isActive) tokens.accent else statusColor,
-                                        modifier = Modifier.size(14.dp)
+                                        tint = if (isActive) colors.primary else statusColor,
+                                        modifier = Modifier.size(AppTheme.sizes.iconXs)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(spacing.xs))
                                     Text(
                                         text = ch.title,
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isActive) tokens.accent else tokens.textPrimary,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isActive) colors.primary else colors.textPrimary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -635,86 +659,50 @@ private fun DesktopSyllabusPanel(
                 }
             }
 
-            HorizontalDivider(color = tokens.border)
+            HorizontalDivider(color = colors.border)
 
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
-                OutlinedButton(
+                AppButton(
+                    text = if (isExpandingCourse) "Expanding..." else "Add 2 Modules",
                     onClick = onExpandCourse,
                     enabled = !isExpandingCourse,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(9.dp),
-                    border = BorderStroke(1.dp, tokens.border)
-                ) {
-                    if (isExpandingCourse) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Expanding...")
-                    } else {
-                        Icon(Icons.Default.Add, null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Expand +2 Modules", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-                FilledTonalButton(
+                    loading = isExpandingCourse,
+                    leadingIcon = Icons.Default.Add,
+                    variant = AppButtonVariant.OUTLINED,
+                    compactHeight = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AppButton(
+                    text = "Exam Prep",
                     onClick = onNavigateToMockTests,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(9.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Assignment, null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Course Mock Exams", style = MaterialTheme.typography.labelMedium)
-                }
+                    leadingIcon = Icons.AutoMirrored.Filled.Assignment,
+                    variant = AppButtonVariant.TONAL,
+                    compactHeight = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
-        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(tokens.border))
+        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
     }
 }
 
 @Composable
-private fun WorkspaceToolbarChip(
+private fun WorkspaceToolbarButton(
     icon: ImageVector,
     label: String,
     active: Boolean = false,
-    busy: Boolean = false,
     onClick: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
-    Surface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = !busy, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = if (active) tokens.accentSoft else tokens.cardSubtle,
-        border = BorderStroke(1.dp, if (active) tokens.accent else tokens.border)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (busy) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = tokens.accent)
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (active) tokens.accent else tokens.textPrimary,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                color = if (active) tokens.accent else tokens.textPrimary,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
+    AppButton(
+        text = label,
+        onClick = onClick,
+        leadingIcon = icon,
+        variant = if (active) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+        compactHeight = true
+    )
 }
 
 private val DESKTOP_CHAPTER_PREFIX_REGEX = Regex("^Chapter\\s+\\d+[:\\.\\-]?\\s*", RegexOption.IGNORE_CASE)

@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,18 +16,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,14 +43,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.navigation.Screen
+import org.opened.app.ui.theme.AppTheme
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
@@ -60,7 +66,6 @@ import org.opened.desktop.ui.screens.DesktopSettingsScreen
 import org.opened.desktop.ui.screens.DesktopTakeMockTestScreen
 import org.opened.desktop.ui.screens.DesktopWizardScreen
 import org.opened.desktop.ui.screens.DesktopWorkspaceScreen
-import org.opened.desktop.ui.theme.LocalDesktopTokens
 
 private const val ROUTE_GLOBAL_MOCK_TESTS = "mock_tests/"
 
@@ -72,7 +77,9 @@ fun DesktopAppShell(
     themeMode: DesktopThemeMode,
     onSelectThemeMode: (DesktopThemeMode) -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val sizes = AppTheme.sizes
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Home.route
 
@@ -83,72 +90,77 @@ fun DesktopAppShell(
         }
     }
 
-    Row(modifier = Modifier.fillMaxSize().background(tokens.canvas)) {
-        // Persistent Modern Desktop Sidebar Rail
+    Row(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Column(
             modifier = Modifier
-                .width(244.dp)
+                .width(sizes.sidebarWidth)
                 .fillMaxHeight()
-                .background(tokens.sidebar)
-                .padding(14.dp)
+                .background(colors.sidebar)
+                .padding(spacing.md)
         ) {
-            // Brand Header
-            Row(
+            val brandInteraction = remember { MutableInteractionSource() }
+            val brandHovered by brandInteraction.collectIsHoveredAsState()
+            val brandFocused by brandInteraction.collectIsFocusedAsState()
+
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { navigateTopLevel(Screen.Home.route) }
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .heightIn(min = sizes.minTouchTarget)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(
+                        interactionSource = brandInteraction,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = { navigateTopLevel(Screen.Home.route) }
+                    ),
+                shape = MaterialTheme.shapes.small,
+                color = if (brandHovered) colors.surfaceHover else Color.Transparent,
+                border = if (brandFocused) BorderStroke(1.5.dp, colors.primary) else null
             ) {
-                Image(
-                    painter = appIcon,
-                    contentDescription = "openED",
-                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "openED",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.textPrimary
+                Row(
+                    modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = appIcon,
+                        contentDescription = "openED",
+                        modifier = Modifier.size(32.dp).clip(MaterialTheme.shapes.small)
                     )
-                    Text(
-                        text = "PC Knowledge Studio",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.textMuted
-                    )
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "openED",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Desktop Studio",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textMuted
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            // Primary Create Course Action
-            Button(
+            AppButton(
+                text = "New Course",
                 onClick = { navigateTopLevel(Screen.Wizard.route) },
-                modifier = Modifier.fillMaxWidth().height(42.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("New Course", fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = "WORKSPACE",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textMuted,
-                letterSpacing = 0.8.sp,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                leadingIcon = Icons.Default.Add,
+                variant = AppButtonVariant.PRIMARY,
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(spacing.lg))
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionHeader(
+                title = "Workspace",
+                modifier = Modifier.padding(horizontal = spacing.xs)
+            )
+            Spacer(modifier = Modifier.height(spacing.xs))
+
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
                 SidebarNavItem(
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     label = "Courses",
@@ -158,7 +170,9 @@ fun DesktopAppShell(
                 SidebarNavItem(
                     icon = Icons.AutoMirrored.Filled.Assignment,
                     label = "Exam Prep",
-                    selected = currentRoute.startsWith("mock_tests") || currentRoute.startsWith("take_mock_test") || currentRoute.startsWith("mock_test_result"),
+                    selected = currentRoute.startsWith("mock_tests") ||
+                        currentRoute.startsWith("take_mock_test") ||
+                        currentRoute.startsWith("mock_test_result"),
                     onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
                 )
                 SidebarNavItem(
@@ -171,24 +185,20 @@ fun DesktopAppShell(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            HorizontalDivider(color = tokens.border)
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = colors.border)
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-            Text(
-                text = "APPEARANCE",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textMuted,
-                letterSpacing = 0.8.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+            SectionHeader(
+                title = "Appearance",
+                modifier = Modifier.padding(horizontal = spacing.xs)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(spacing.xs))
             DesktopThemeSwitcher(
                 currentMode = themeMode,
                 onSelectMode = onSelectThemeMode
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(spacing.sm))
 
             SidebarNavItem(
                 icon = Icons.Default.Settings,
@@ -198,10 +208,8 @@ fun DesktopAppShell(
             )
         }
 
-        // Hairline Sidebar Divider
-        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(tokens.border))
+        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
 
-        // Main Content Frame
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             NavHost(
                 navController = navController,
@@ -350,43 +358,63 @@ private fun SidebarNavItem(
     badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isFocused by interactionSource.collectIsFocusedAsState()
+
+    val bg = when {
+        selected -> colors.primarySoft
+        isHovered -> colors.surfaceHover
+        else -> Color.Transparent
+    }
+    val border = when {
+        isFocused -> BorderStroke(1.5.dp, colors.primary)
+        selected -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f))
+        else -> null
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) tokens.accentSoft else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, tokens.accent.copy(alpha = 0.45f)) else null
+            .heightIn(min = AppTheme.sizes.minTouchTarget)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            ),
+        shape = MaterialTheme.shapes.small,
+        color = bg,
+        border = border
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (selected) tokens.accent else tokens.textMuted,
-                modifier = Modifier.size(18.dp)
+                tint = if (selected) colors.primary else colors.textMuted,
+                modifier = Modifier.size(AppTheme.sizes.iconMd)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(spacing.sm))
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) tokens.accent else tokens.textPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) colors.primary else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (badgeCount > 0) {
-                Badge(
-                    containerColor = tokens.accent,
-                    contentColor = Color.White
-                ) {
-                    Text(badgeCount.toString(), fontSize = 10.sp)
-                }
+                AppBadge(
+                    text = badgeCount.toString(),
+                    color = colors.onPrimary,
+                    containerColor = colors.primary
+                )
             }
         }
     }

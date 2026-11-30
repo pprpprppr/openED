@@ -1,9 +1,7 @@
 package org.opened.desktop.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,41 +14,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,14 +52,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.EmptyState
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.plan.HomeExamCountdownBanner
 import org.opened.app.ui.platform.openEdViewModel
-import org.opened.desktop.ui.components.DesktopCard
-import org.opened.desktop.ui.components.DesktopEmptyState
+import org.opened.app.ui.theme.AppTheme
 import org.opened.desktop.ui.components.DesktopPageHeader
-import org.opened.desktop.ui.components.DesktopPillBadge
-import org.opened.desktop.ui.theme.LocalDesktopTokens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,7 +80,8 @@ fun DesktopHomeScreen(
     onNavigateToStudyPlan: () -> Unit = {},
     viewModel: HomeViewModel = openEdViewModel()
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var courseToDelete by remember { mutableStateOf<StudyPathSummary?>(null) }
@@ -105,180 +98,123 @@ fun DesktopHomeScreen(
     }
 
     Scaffold(
-        containerColor = tokens.canvas,
+        containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(tokens.canvas)
+                .background(colors.background)
         ) {
             DesktopPageHeader(
-                title = "Courses & Knowledge Library",
-                subtitle = "${uiState.studyPaths.size} courses • Engine: ${uiState.activeProviderName}",
+                title = "Courses",
+                subtitle = if (uiState.studyPaths.isEmpty()) {
+                    "Provider: ${uiState.activeProviderName}"
+                } else {
+                    "${uiState.studyPaths.size} courses • ${uiState.activeProviderName}"
+                },
                 actions = {
-                    OutlinedButton(
-                        onClick = onNavigateToStudyPlan,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, tokens.border)
-                    ) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Study Plan")
-                    }
-                    OutlinedButton(
-                        onClick = onNavigateToSettings,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, tokens.border)
-                    ) {
-                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Settings")
-                    }
-                    Button(
-                        onClick = onNavigateToWizard,
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("New Course")
+                    if (uiState.studyPaths.isNotEmpty()) {
+                        AppButton(
+                            text = "New Course",
+                            onClick = onNavigateToWizard,
+                            leadingIcon = Icons.Default.Add,
+                            variant = AppButtonVariant.PRIMARY,
+                            compactHeight = true
+                        )
                     }
                 }
             )
 
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = spacing.lg, vertical = spacing.md),
+                contentAlignment = Alignment.TopCenter
             ) {
-                // Contextual Status Banners Row
-                if (!uiState.hasApiKey) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        AnimatedVisibility(
-                            visible = !uiState.hasApiKey,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            DesktopCard(
-                                onClick = onNavigateToSettings,
-                                borderColor = tokens.danger.copy(alpha = 0.55f),
-                                contentPadding = 14.dp
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = tokens.danger.copy(alpha = 0.14f),
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Key, null, tint = tokens.danger, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${uiState.activeProviderName} API Key Required",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = tokens.textPrimary
-                                        )
-                                        Text(
-                                            text = "Click to configure your BYOK key in Settings.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = tokens.textMuted
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Global Search Bar
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = { viewModel.onSearchQueryChanged(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search across all chapters, revision snapshots, notes & Socratic Q&A...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = tokens.textMuted) },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.clearSearch() }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = tokens.card,
-                        unfocusedContainerColor = tokens.card,
-                        focusedBorderColor = tokens.accent,
-                        unfocusedBorderColor = tokens.border
-                    )
-                )
-
-                if (uiState.searchQuery.isBlank()) {
-                    HomeExamCountdownBanner(
-                        activePlan = uiState.activeExamPlan,
-                        daysRemaining = uiState.examCountdownDays,
-                        todayTasks = uiState.todayPlanTasks,
-                        overdueCount = uiState.overduePlanTasksCount,
-                        onToggleTask = viewModel::toggleTodayPlanTask,
-                        onOpenStudyPlan = onNavigateToStudyPlan
-                    )
-                }
-
-                // Content Grid
-                when {
-                    uiState.searchQuery.isNotBlank() -> {
-                        DesktopSearchResultsGrid(
-                            results = uiState.searchResults,
-                            isSearching = uiState.isSearching,
-                            onResultClick = { item -> onNavigateToWorkspace(item.pathId, item.chapterId) }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = AppTheme.sizes.maxContentWidth)
+                        .fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md)
+                ) {
+                    AnimatedVisibility(visible = !uiState.hasApiKey) {
+                        StatusBanner(
+                            title = "${uiState.activeProviderName} API Key Required",
+                            message = "Add your personal API key in Settings to generate courses and mock tests.",
+                            severity = StatusSeverity.ERROR,
+                            icon = Icons.Default.Key,
+                            onClick = onNavigateToSettings,
+                            actionLabel = "Open Settings",
+                            onAction = onNavigateToSettings
                         )
                     }
-                    uiState.isLoading && uiState.studyPaths.isEmpty() -> {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
+
+                    AppTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = { viewModel.onSearchQueryChanged(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "Search chapters, revisions, notes & Q&A...",
+                        leadingIcon = Icons.Default.Search,
+                        showClearButton = true
+                    )
+
+                    if (uiState.searchQuery.isBlank()) {
+                        HomeExamCountdownBanner(
+                            activePlan = uiState.activeExamPlan,
+                            daysRemaining = uiState.examCountdownDays,
+                            todayTasks = uiState.todayPlanTasks,
+                            overdueCount = uiState.overduePlanTasksCount,
+                            onToggleTask = viewModel::toggleTodayPlanTask,
+                            onOpenStudyPlan = onNavigateToStudyPlan
+                        )
                     }
-                    uiState.studyPaths.isEmpty() -> {
-                        DesktopEmptyState(
-                            icon = Icons.Default.AutoAwesome,
-                            title = "Your Knowledge Studio Is Ready",
-                            description = "Create your first AI-personalized curriculum or launch Exam Prep mock tests to start building your local knowledge base.",
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Button(
-                                onClick = onNavigateToWizard,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Create First Course")
+
+                    when {
+                        uiState.searchQuery.isNotBlank() -> {
+                            DesktopSearchResultsGrid(
+                                results = uiState.searchResults,
+                                isSearching = uiState.isSearching,
+                                onResultClick = { item -> onNavigateToWorkspace(item.pathId, item.chapterId) }
+                            )
+                        }
+                        uiState.isLoading && uiState.studyPaths.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = colors.primary)
                             }
                         }
-                    }
-                    else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 320.dp),
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(bottom = 24.dp)
-                        ) {
-                            items(uiState.studyPaths, key = { it.studyPath.id }) { item ->
-                                DesktopCourseCard(
-                                    item = item,
-                                    onOpenCourse = { onNavigateToWorkspace(item.studyPath.id, null) },
-                                    onOpenMockTests = { onNavigateToMockTests(item.studyPath.id) },
-                                    onDeleteRequest = { courseToDelete = item }
+                        uiState.studyPaths.isEmpty() -> {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                EmptyState(
+                                    icon = Icons.Default.AutoAwesome,
+                                    title = "No courses yet",
+                                    description = "Create a personalized curriculum or launch Exam Prep mock tests.",
+                                    actionLabel = "Create Course",
+                                    actionIcon = Icons.Default.Add,
+                                    onAction = onNavigateToWizard
                                 )
+                            }
+                        }
+                        else -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 310.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                contentPadding = PaddingValues(bottom = spacing.lg)
+                            ) {
+                                items(uiState.studyPaths, key = { it.studyPath.id }) { item ->
+                                    DesktopCourseCard(
+                                        item = item,
+                                        onOpenCourse = { onNavigateToWorkspace(item.studyPath.id, null) },
+                                        onOpenMockTests = { onNavigateToMockTests(item.studyPath.id) },
+                                        onDeleteRequest = { courseToDelete = item }
+                                    )
+                                }
                             }
                         }
                     }
@@ -292,23 +228,26 @@ fun DesktopHomeScreen(
             onDismissRequest = { courseToDelete = null },
             title = { Text("Delete Course?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("This permanently removes \"${pending.studyPath.title}\", its chapters, revisions, and mock tests from your local library.")
+                Text("Remove \"${pending.studyPath.title}\", its chapters, revisions, and mock tests?")
             },
             confirmButton = {
-                Button(
+                AppButton(
+                    text = "Delete",
                     onClick = {
                         viewModel.deleteStudyPath(pending.studyPath.id)
                         courseToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.danger)
-                ) {
-                    Text("Delete")
-                }
+                    variant = AppButtonVariant.DESTRUCTIVE,
+                    compactHeight = true
+                )
             },
             dismissButton = {
-                TextButton(onClick = { courseToDelete = null }) {
-                    Text("Cancel")
-                }
+                AppButton(
+                    text = "Cancel",
+                    onClick = { courseToDelete = null },
+                    variant = AppButtonVariant.GHOST,
+                    compactHeight = true
+                )
             }
         )
     }
@@ -321,129 +260,127 @@ private fun DesktopCourseCard(
     onOpenMockTests: () -> Unit,
     onDeleteRequest: () -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val path = item.studyPath
     val totalChapters = item.totalChapters
     val completedChapters = item.completedChapters
     val progress = item.calculatedProgress.coerceIn(0f, 1f)
     val sdf = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
-    DesktopCard(
+    AppCard(
         onClick = onOpenCourse,
-        contentPadding = 18.dp
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DesktopPillBadge(text = path.userLevel.replace('_', ' '))
+            AppBadge(
+                text = path.userLevel.replace('_', ' '),
+                color = colors.primary
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = sdf.format(Date(path.updatedAt)),
                     style = MaterialTheme.typography.labelSmall,
-                    color = tokens.textMuted
+                    color = colors.textMuted
                 )
-                IconButton(
-                    onClick = onDeleteRequest,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Delete course",
-                        tint = tokens.textMuted,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                AppIconButton(
+                    icon = Icons.Default.DeleteOutline,
+                    contentDescription = "Delete course",
+                    tint = colors.textMuted,
+                    onClick = onDeleteRequest
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(spacing.xs))
 
         Text(
             text = path.title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = tokens.textPrimary,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
         if (path.topic.isNotBlank() && !path.topic.equals(path.title, ignoreCase = true)) {
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(spacing.xxs))
             Text(
                 text = path.topic,
                 style = MaterialTheme.typography.bodySmall,
-                color = tokens.textMuted,
+                color = colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(spacing.sm))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = tokens.textMuted, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(5.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(AppTheme.sizes.iconXs)
+                )
+                Spacer(modifier = Modifier.width(spacing.xxs))
                 Text(
                     text = "${item.totalModules} modules • $totalChapters chapters",
                     style = MaterialTheme.typography.labelSmall,
-                    color = tokens.textMuted
+                    color = colors.textMuted
                 )
             }
             Text(
                 text = "${(progress * 100).toInt()}%",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = tokens.accent
+                color = colors.primary
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(spacing.xs))
 
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-            color = tokens.accent,
-            trackColor = tokens.cardSubtle
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(MaterialTheme.shapes.small),
+            color = colors.primary,
+            trackColor = colors.surfaceSubtle
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(spacing.sm))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
         ) {
-            OutlinedButton(
+            AppButton(
+                text = "Exam Prep",
                 onClick = onOpenMockTests,
-                shape = RoundedCornerShape(9.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                border = BorderStroke(1.dp, tokens.border),
-                modifier = Modifier.height(36.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Assignment, null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text("Exams", style = MaterialTheme.typography.labelMedium)
-            }
+                leadingIcon = Icons.AutoMirrored.Filled.Assignment,
+                variant = AppButtonVariant.OUTLINED,
+                compactHeight = true
+            )
 
-            FilledTonalButton(
+            AppButton(
+                text = if (completedChapters > 0) "Continue" else "Open",
                 onClick = onOpenCourse,
-                shape = RoundedCornerShape(9.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier.weight(1f).height(36.dp)
-            ) {
-                Icon(Icons.Default.School, null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = if (completedChapters > 0) "Continue" else "Open Course",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                leadingIcon = Icons.Default.School,
+                variant = AppButtonVariant.TONAL,
+                compactHeight = true,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -454,69 +391,74 @@ private fun DesktopSearchResultsGrid(
     isSearching: Boolean,
     onResultClick: (SearchResultItem) -> Unit
 ) {
-    val tokens = LocalDesktopTokens.current
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     when {
         isSearching -> {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = colors.primary)
             }
         }
         results.isEmpty() -> {
-            DesktopEmptyState(
+            EmptyState(
                 icon = Icons.Default.Search,
                 title = "No Matches Found",
-                description = "Try another keyword across your chapter notes, revision history, or Socratic Q&A threads."
+                description = "Try another keyword across chapters, revisions, or Q&A."
             )
         }
         else -> {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 340.dp),
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
-            ) {
-                items(results, key = { "${it.type}_${it.id}" }) { result ->
-                    val typeLabel = when (result.type) {
-                        SearchResultType.CHAPTER -> "Chapter"
-                        SearchResultType.REVISION_NOTE -> "Revision Note"
-                        SearchResultType.QA_THREAD -> "Socratic Q&A"
-                    }
-                    DesktopCard(
-                        onClick = { onResultClick(result) },
-                        contentPadding = 16.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                SectionHeader(title = "Search Results", count = results.size)
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 320.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    contentPadding = PaddingValues(bottom = spacing.lg)
+                ) {
+                    items(results, key = { "${it.type}_${it.id}" }) { result ->
+                        val typeLabel = when (result.type) {
+                            SearchResultType.CHAPTER -> "Chapter"
+                            SearchResultType.REVISION_NOTE -> "Revision Note"
+                            SearchResultType.QA_THREAD -> "Q&A"
+                        }
+                        AppCard(
+                            onClick = { onResultClick(result) },
+                            subtle = true,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            DesktopPillBadge(text = typeLabel)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AppBadge(text = typeLabel, color = colors.primary)
+                                Text(
+                                    text = result.pathTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(spacing.xs))
                             Text(
-                                text = result.pathTitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textMuted,
+                                text = result.chapterTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(spacing.xxs))
+                            Text(
+                                text = result.snippet,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = result.chapterTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = result.snippet,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textMuted,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
