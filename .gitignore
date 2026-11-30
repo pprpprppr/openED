@@ -53,6 +53,7 @@ captures/
 # Keystore files
 *.jks
 *.keystore
+keystore.properties
 
 # API Keys, secrets & environment files
 *.env

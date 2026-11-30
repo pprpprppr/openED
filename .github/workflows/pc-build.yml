@@ -49,7 +49,7 @@ jobs:
           dpkg-deb --info "$DEB_FILE"
           VERSION="${GITHUB_REF_NAME#v}"
           if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
-            VERSION="1.14.0"
+            VERSION="1.14.1"
           fi
           mkdir -p dist-linux
           cp "$DEB_FILE" "dist-linux/openED-${VERSION}-linux-amd64.deb"
@@ -111,7 +111,7 @@ jobs:
         run: |
           $exe = Get-ChildItem -Path "desktop\build\compose\binaries\main\exe" -Filter "*.exe" | Select-Object -First 1
           if (-not $exe) { throw "No .exe installer found!" }
-          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "1.14.0" }
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { "1.14.1" }
           New-Item -ItemType Directory -Force -Path "dist-windows" | Out-Null
           Copy-Item $exe.FullName "dist-windows\openED-${ver}-windows-x64.exe"
           Get-ChildItem "dist-windows"
@@ -140,8 +140,35 @@ jobs:
       - name: Grant Execute Permission to Gradlew
         run: chmod +x gradlew
 
+      - name: Prepare Persistent Release Keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/opened-release.jks"
+            chmod 600 "${RUNNER_TEMP}/opened-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/opened-release.jks" >> "$GITHUB_ENV"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]] || { [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_tag }}" ]; }; then
+            echo "ERROR: Missing Android release signing secrets (ANDROID_KEYSTORE_BASE64/PASSWORD/ALIAS/KEY_PASSWORD)."
+            exit 1
+          else
+            echo "No release signing secrets configured for PR; falling back to debug signing."
+          fi
+
       - name: Run Android Unit Tests & Build Release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+
+      - name: Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/opened-release.jks"
 
       - name: Upload Android Release APK
         uses: actions/upload-artifact@v4
