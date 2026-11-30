@@ -1,38 +1,30 @@
 package org.opened.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BookmarkAdded
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PostAdd
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,12 +33,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.opened.app.core.database.entity.ChapterQaEntity
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.theme.AppTheme
 
 @Composable
 fun SocraticQaSection(
@@ -59,111 +55,116 @@ fun SocraticQaSection(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var questionInput by remember { mutableStateOf("") }
+    val spacing = AppTheme.spacing
+    val colors = AppTheme.colors
 
-    ElevatedCard(
+    AppCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp)
+        contentPadding = PaddingValues(spacing.cardPadding)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // Header Toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = AppTheme.sizes.minTouchTarget)
+                .clickable { expanded = !expanded },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Chat,
-                        contentDescription = "Socratic Q&A",
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "In-Chapter Socratic Q&A (${qas.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                    contentDescription = "Socratic Q&A",
+                    tint = colors.secondary,
+                    modifier = Modifier.size(AppTheme.sizes.iconMd)
+                )
+                Text(
+                    text = "In-Chapter Socratic Q&A",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                if (qas.isNotEmpty()) {
+                    AppBadge(
+                        text = qas.size.toString(),
+                        color = colors.secondary
                     )
                 }
-
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
-            AnimatedVisibility(visible = expanded) {
-                Column(modifier = Modifier.padding(top = 14.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(12.dp))
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = colors.textMuted
+            )
+        }
 
-                    // Previous Questions and Answers
-                    if (qas.isEmpty()) {
-                        Text(
-                            text = "No questions asked yet for this chapter. Ask anything to clarify concepts, explore edge cases, or request code walkthroughs.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            qas.forEach { qa ->
-                                QaThreadCard(
-                                    qa = qa,
-                                    onAppendToChapter = { onAppendToChapter(qa) },
-                                    onChapterClick = onChapterClick
-                                )
-                            }
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.padding(top = spacing.sm)) {
+                HorizontalDivider(color = colors.border)
+                Spacer(modifier = Modifier.height(spacing.sm))
+
+                if (qas.isEmpty()) {
+                    Text(
+                        text = "No questions asked yet for this chapter. Ask anything to clarify concepts or request examples.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                        modifier = Modifier.padding(vertical = spacing.xs)
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                        qas.forEach { qa ->
+                            QaThreadCard(
+                                qa = qa,
+                                onAppendToChapter = { onAppendToChapter(qa) },
+                                onChapterClick = onChapterClick
+                            )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(spacing.md))
 
-                    // Input Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .imePadding(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = questionInput,
-                            onValueChange = { questionInput = it },
-                            placeholder = { Text("Ask a question about this chapter...") },
-                            modifier = Modifier.weight(1f),
-                            maxLines = 3,
-                            enabled = !isAskingQuestion
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                ) {
+                    AppTextField(
+                        value = questionInput,
+                        onValueChange = { questionInput = it },
+                        placeholder = "Ask a question about this chapter...",
+                        modifier = Modifier.weight(1f),
+                        singleLine = false,
+                        maxLines = 3,
+                        enabled = !isAskingQuestion
+                    )
+
+                    if (isAskingQuestion) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(spacing.sm)
+                                .size(24.dp),
+                            strokeWidth = 2.5.dp,
+                            color = colors.secondary
                         )
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        if (isAskingQuestion) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                strokeWidth = 3.dp,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    if (questionInput.isNotBlank()) {
-                                        onAskQuestion(questionInput.trim())
-                                        questionInput = ""
-                                    }
-                                },
-                                enabled = questionInput.isNotBlank()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Send,
-                                    contentDescription = "Send Question",
-                                    tint = if (questionInput.isNotBlank()) MaterialTheme.colorScheme.tertiary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                )
+                    } else {
+                        AppIconButton(
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send Question",
+                            enabled = questionInput.isNotBlank(),
+                            tint = if (questionInput.isNotBlank()) colors.secondary else colors.textMuted,
+                            onClick = {
+                                if (questionInput.isNotBlank()) {
+                                    onAskQuestion(questionInput.trim())
+                                    questionInput = ""
+                                }
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -177,95 +178,80 @@ private fun QaThreadCard(
     onAppendToChapter: () -> Unit,
     onChapterClick: (String) -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        shape = RoundedCornerShape(12.dp)
+    val spacing = AppTheme.spacing
+    val colors = AppTheme.colors
+    AppCard(
+        subtle = true,
+        contentPadding = PaddingValues(spacing.md),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            // User Question
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    text = "Q:",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = qa.userQuestion,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = "Q:",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.secondary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(spacing.xs))
+            Text(
+                text = qa.userQuestion,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(spacing.xs))
+
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = "A:",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.width(spacing.xs))
+            Column(modifier = Modifier.weight(1f)) {
+                RichMarkdownRenderer(
+                    markdown = qa.aiAnswer,
+                    onChapterClick = onChapterClick
                 )
             }
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(spacing.sm))
 
-            // AI Answer rendered with markdown support
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    text = "A:",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    RichMarkdownRenderer(
-                        markdown = qa.aiAnswer,
-                        onChapterClick = onChapterClick
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (qa.isMergedIntoContent) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkAdded,
+                        contentDescription = null,
+                        tint = colors.success,
+                        modifier = Modifier.size(AppTheme.sizes.iconSm)
+                    )
+                    Text(
+                        text = "Appended to Chapter",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.success,
+                        fontWeight = FontWeight.Medium
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Append to Chapter button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (qa.isMergedIntoContent) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.BookmarkAdded,
-                            contentDescription = null,
-                            tint = Color(0xFF10B981),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Appended to Chapter",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF10B981),
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = onAppendToChapter,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PostAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Append Answer as Callout Block",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
+            } else {
+                AppButton(
+                    text = "Append as Callout",
+                    onClick = onAppendToChapter,
+                    leadingIcon = Icons.Default.PostAdd,
+                    variant = AppButtonVariant.TONAL,
+                    compactHeight = true
+                )
             }
         }
     }

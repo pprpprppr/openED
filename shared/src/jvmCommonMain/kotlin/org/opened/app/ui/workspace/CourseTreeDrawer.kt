@@ -1,43 +1,36 @@
 package org.opened.app.ui.workspace
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,11 +40,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.database.model.ModuleWithChapters
 import org.opened.app.core.database.model.StudyPathWithModules
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.theme.AppTheme
 
 @Composable
 fun CourseTreeDrawer(
@@ -65,6 +62,8 @@ fun CourseTreeDrawer(
 ) {
     if (pathWithModules == null) return
 
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val path = pathWithModules.studyPath
     val expandedModules = remember(path.id) {
         mutableStateMapOf<String, Boolean>().apply {
@@ -76,34 +75,32 @@ fun CourseTreeDrawer(
     }
 
     ModalDrawerSheet(
-        modifier = modifier.width(320.dp),
-        drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+        modifier = modifier.width(312.dp),
+        drawerContainerColor = colors.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(16.dp)
+                .padding(spacing.screenHorizontal)
         ) {
-            // Course Header
             Text(
                 text = path.topic.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+                color = colors.primary,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(spacing.xxs))
             Text(
                 text = path.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-            // Progress Bar
             val progress = pathWithModules.calculatedProgress
             val completed = pathWithModules.completedChaptersCount
             val total = pathWithModules.totalChaptersCount
@@ -116,44 +113,37 @@ fun CourseTreeDrawer(
                 Text(
                     text = "$completed / $total completed",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.textMuted
                 )
                 Text(
                     text = "${(progress * 100).toInt()}%",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = colors.primary
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(spacing.xxs))
             LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(5.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    .clip(MaterialTheme.shapes.small),
+                color = colors.primary,
+                trackColor = colors.surfaceSubtle
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
+            HorizontalDivider(color = colors.border)
+            Spacer(modifier = Modifier.height(spacing.xs))
 
-            Text(
-                text = "COURSE SYLLABUS",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
+            SectionHeader(title = "Syllabus")
+            Spacer(modifier = Modifier.height(spacing.xs))
 
-            // Modules & Chapters Tree
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 items(sortedModules, key = { it.module.id }) { modWithChapters ->
                     val isExpanded = expandedModules[modWithChapters.module.id] ?: true
@@ -169,57 +159,25 @@ fun CourseTreeDrawer(
                 }
 
                 item {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
+                    Spacer(modifier = Modifier.height(spacing.sm))
+                    AppButton(
+                        text = "Exam Prep & Mock Tests",
                         onClick = onNavigateToMockTests,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Assignment,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Exam Prep & Mock Tests",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
+                        leadingIcon = Icons.AutoMirrored.Filled.Assignment,
+                        variant = AppButtonVariant.PRIMARY,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    AppButton(
+                        text = if (isExpandingCourse) "Generating 2 Modules..." else "Add 2 Modules",
                         onClick = onExpandCourse,
                         enabled = !isExpandingCourse,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        if (isExpandingCourse) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Generating 2 Modules...",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "+ Generate 2 More Modules",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
+                        loading = isExpandingCourse,
+                        leadingIcon = Icons.Default.Add,
+                        variant = AppButtonVariant.OUTLINED,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(spacing.md))
                 }
             }
         }
@@ -236,60 +194,54 @@ private fun ModuleTreeItem(
 ) {
     val module = moduleWithChapters.module
     val chapters = remember(moduleWithChapters) { moduleWithChapters.sortedChapters }
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Module Row Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .heightIn(min = AppTheme.sizes.minTouchTarget)
+                .clip(MaterialTheme.shapes.small)
                 .clickable { onToggleExpand() }
-                .padding(vertical = 8.dp, horizontal = 6.dp),
+                .padding(vertical = spacing.xs, horizontal = spacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                contentDescription = if (isExpanded) "Collapse module" else "Expand module",
+                tint = colors.textMuted,
+                modifier = Modifier.size(AppTheme.sizes.iconSm)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(spacing.xs))
             Text(
                 text = module.title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = CircleShape
-            ) {
-                Text(
-                    text = "${chapters.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            Spacer(modifier = Modifier.width(spacing.xs))
+            AppBadge(
+                text = "${chapters.size}",
+                color = colors.textMuted,
+                containerColor = colors.surfaceSubtle
+            )
         }
 
-        // Chapters List inside Module
         AnimatedVisibility(visible = isExpanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, top = 2.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = spacing.md, top = spacing.xxs, bottom = spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs)
             ) {
                 chapters.forEach { chapter ->
-                    val isSelected = chapter.id == activeChapterId
                     ChapterTreeItem(
                         chapter = chapter,
-                        isSelected = isSelected,
+                        isSelected = chapter.id == activeChapterId,
                         onClick = { onChapterSelect(chapter.id) }
                     )
                 }
@@ -304,50 +256,53 @@ private fun ChapterTreeItem(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        shape = RoundedCornerShape(8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AppTheme.sizes.minTouchTarget),
+        color = if (isSelected) colors.primarySoft else Color.Transparent,
+        shape = MaterialTheme.shapes.small
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = spacing.sm, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Status Icon
             when (chapter.status) {
                 ChapterStatus.COMPLETED -> {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Completed",
-                        tint = Color(0xFF10B981),
-                        modifier = Modifier.size(16.dp)
+                        tint = colors.success,
+                        modifier = Modifier.size(AppTheme.sizes.iconSm)
                     )
                 }
                 ChapterStatus.GENERATING -> {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
+                        color = colors.primary
                     )
                 }
                 ChapterStatus.PENDING -> {
                     Icon(
                         imageVector = Icons.Default.RadioButtonUnchecked,
                         contentDescription = "Pending",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(16.dp)
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(AppTheme.sizes.iconSm)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(spacing.xs))
 
             Text(
                 text = chapter.title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) colors.onPrimarySoft else colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)

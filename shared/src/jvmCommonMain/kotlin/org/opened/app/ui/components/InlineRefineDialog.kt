@@ -1,42 +1,35 @@
 package org.opened.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -46,13 +39,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.opened.app.core.ai.AcademicDomain
 import org.opened.app.core.ai.RefineAction
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppChip
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.theme.AppTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -83,17 +81,18 @@ fun InlineRefineBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = AppTheme.colors.surface
     ) {
+        val spacing = AppTheme.spacing
+        val colors = AppTheme.colors
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .padding(bottom = spacing.xl)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,42 +102,43 @@ fun InlineRefineBottomSheet(
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        tint = colors.primary,
+                        modifier = Modifier.size(AppTheme.sizes.iconMd)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(spacing.sm))
                     Text(
                         text = "Refine & Correct Passage",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
                     )
                 }
 
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
-                }
+                AppIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close",
+                    onClick = onDismiss
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(spacing.sm))
 
-            // 1-Tap Depth Level Switcher
-            Text(
-                text = "DEPTH LEVEL SWITCHER (ONE-TAP CONVERSION)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
+            SectionHeader(
+                title = "Depth Presets",
+                infoTitle = "Depth Level Switcher",
+                infoText = "Rewrite the entire chapter at a beginner, practical, or deep academic/technical level in one tap."
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(spacing.xs))
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
                 if (isCsDomain) {
                     DepthPresetCard(
-                        title = "🌱 Explain for Beginners (Step-by-Step + Examples)",
-                        description = "Clear real-world analogies, zero obscure compiler/C internals, 3-4 code walkthroughs, visual diagram & pitfalls table.",
+                        icon = Icons.Default.School,
+                        title = "Explain for Beginners",
+                        description = "Real-world analogies, progressive code walkthroughs, diagram, and pitfalls table.",
                         isEnabled = !isRefining,
                         onClick = {
                             onApplyRefinement(
@@ -150,8 +150,9 @@ fun InlineRefineBottomSheet(
                     )
 
                     DepthPresetCard(
-                        title = "⚡ Practical & Hands-On (More Code & Real-World Use Cases)",
-                        description = "Idiomatic patterns, realistic architectures, practical trade-offs, and production debugging scenarios.",
+                        icon = Icons.Default.Build,
+                        title = "Practical & Hands-On",
+                        description = "Idiomatic patterns, realistic architectures, and production debugging scenarios.",
                         isEnabled = !isRefining,
                         onClick = {
                             onApplyRefinement(
@@ -163,8 +164,9 @@ fun InlineRefineBottomSheet(
                     )
 
                     DepthPresetCard(
-                        title = "🔬 Deep Technical Dive",
-                        description = "Under-the-hood systems internals, memory layout, algorithmic complexity proofs, and advanced scaling.",
+                        icon = Icons.Default.Science,
+                        title = "Deep Technical Dive",
+                        description = "Systems internals, memory layout, complexity proofs, and scaling optimizations.",
                         isEnabled = !isRefining,
                         onClick = {
                             onApplyRefinement(
@@ -176,8 +178,9 @@ fun InlineRefineBottomSheet(
                     )
                 } else {
                     DepthPresetCard(
-                        title = "🌱 Explain for Beginners (Foundational & Accessible)",
-                        description = "Clear real-world analogies, zero unexplained jargon, step-by-step conceptual walkthroughs, and visual diagram.",
+                        icon = Icons.Default.School,
+                        title = "Explain for Beginners",
+                        description = "Clear analogies, zero unexplained jargon, step-by-step walkthroughs, and diagram.",
                         isEnabled = !isRefining,
                         onClick = {
                             onApplyRefinement(
@@ -189,8 +192,9 @@ fun InlineRefineBottomSheet(
                     )
 
                     DepthPresetCard(
-                        title = "⚡ Practical & Applied (Real-World Case Studies)",
-                        description = "Applied case studies, real-world dynamics, concrete examples, and practical trade-offs.",
+                        icon = Icons.Default.Build,
+                        title = "Practical & Applied",
+                        description = "Applied case studies, real-world mechanisms, and concrete worked examples.",
                         isEnabled = !isRefining,
                         onClick = {
                             onApplyRefinement(
@@ -202,8 +206,9 @@ fun InlineRefineBottomSheet(
                     )
 
                     DepthPresetCard(
-                        title = "🔬 Deep Academic Dive",
-                        description = "Scholarly rigor, primary literature, advanced theoretical models, and boundary condition analysis.",
+                        icon = Icons.Default.Science,
+                        title = "Deep Academic Dive",
+                        description = "Scholarly rigor, primary literature, theoretical models, and boundary analysis.",
                         isEnabled = !isRefining,
                         onClick = {
                             onApplyRefinement(
@@ -216,88 +221,75 @@ fun InlineRefineBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
+            HorizontalDivider(color = colors.border)
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            // Passage to refine (editable snippet)
-            Text(
-                text = "SELECTED PASSAGE / SECTION",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            OutlinedTextField(
+            SectionHeader(title = "Selected Passage")
+            Spacer(modifier = Modifier.height(spacing.xs))
+            AppTextField(
                 value = snippetText,
                 onValueChange = { snippetText = it },
                 modifier = Modifier.fillMaxWidth(),
+                singleLine = false,
+                minLines = 2,
                 maxLines = 4,
-                placeholder = { Text("Paste or type passage from chapter...") }
+                placeholder = "Paste or type passage from chapter..."
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            // Action Selection Chips
-            Text(
-                text = "TRANSFORMATION ACTION",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            SectionHeader(title = "Transformation Action")
+            Spacer(modifier = Modifier.height(spacing.xs))
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
-                RefineChip(
+                AppChip(
                     label = "Simplify",
-                    icon = Icons.Default.Psychology,
-                    isSelected = selectedAction == RefineAction.SIMPLIFY,
-                    onClick = { selectedAction = RefineAction.SIMPLIFY }
+                    selected = selectedAction == RefineAction.SIMPLIFY,
+                    onClick = { selectedAction = RefineAction.SIMPLIFY },
+                    leadingIcon = Icons.Default.Psychology
                 )
 
-                RefineChip(
+                AppChip(
                     label = addCodeMathLabel,
-                    icon = if (isCsDomain) Icons.Default.Code else Icons.Default.AutoAwesome,
-                    isSelected = selectedAction == RefineAction.ADD_CODE_MATH,
-                    onClick = { selectedAction = RefineAction.ADD_CODE_MATH }
+                    selected = selectedAction == RefineAction.ADD_CODE_MATH,
+                    onClick = { selectedAction = RefineAction.ADD_CODE_MATH },
+                    leadingIcon = if (isCsDomain) Icons.Default.Code else Icons.Default.AutoAwesome
                 )
 
-                RefineChip(
+                AppChip(
                     label = "Fact-Check & Correct",
-                    icon = Icons.Default.FactCheck,
-                    isSelected = selectedAction == RefineAction.FACT_CHECK_CORRECT,
-                    onClick = { selectedAction = RefineAction.FACT_CHECK_CORRECT }
+                    selected = selectedAction == RefineAction.FACT_CHECK_CORRECT,
+                    onClick = { selectedAction = RefineAction.FACT_CHECK_CORRECT },
+                    leadingIcon = Icons.AutoMirrored.Filled.FactCheck
                 )
 
-                RefineChip(
+                AppChip(
                     label = "Custom Prompt",
-                    icon = Icons.Default.EditNote,
-                    isSelected = selectedAction == RefineAction.CUSTOM,
-                    onClick = { selectedAction = RefineAction.CUSTOM }
+                    selected = selectedAction == RefineAction.CUSTOM,
+                    onClick = { selectedAction = RefineAction.CUSTOM },
+                    leadingIcon = Icons.Default.EditNote
                 )
             }
 
             if (selectedAction == RefineAction.CUSTOM) {
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
+                Spacer(modifier = Modifier.height(spacing.sm))
+                AppTextField(
                     value = customPrompt,
                     onValueChange = { customPrompt = it },
-                    label = { Text("Custom Refinement Instruction") },
-                    placeholder = { Text(customPlaceholder) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
+                    label = "Custom Instruction",
+                    placeholder = customPlaceholder,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(spacing.lg))
 
-            // Submit Button
-            Button(
+            AppButton(
+                text = if (isRefining) "Refining Chapter..." else "Apply & Update Chapter",
                 onClick = {
                     onApplyRefinement(
                         snippetText,
@@ -306,57 +298,10 @@ fun InlineRefineBottomSheet(
                     )
                 },
                 enabled = !isRefining && snippetText.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (isRefining) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Refining & Mutating in Place...")
-                } else {
-                    Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Apply & Update Chapter")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RefineChip(
-    label: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onClick() },
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                loading = isRefining,
+                leadingIcon = Icons.Default.AutoAwesome,
+                variant = AppButtonVariant.PRIMARY,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -364,32 +309,45 @@ private fun RefineChip(
 
 @Composable
 private fun DepthPresetCard(
+    icon: ImageVector,
     title: String,
     description: String,
     isEnabled: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = isEnabled,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    AppCard(
+        onClick = if (isEnabled) onClick else null,
+        selected = isEnabled,
+        containerColor = colors.primarySoft.copy(alpha = if (isEnabled) 0.35f else 0.18f),
+        borderColor = colors.primary.copy(alpha = if (isEnabled) 0.35f else 0.15f),
+        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(AppTheme.sizes.iconMd)
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+            }
         }
     }
 }

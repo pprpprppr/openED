@@ -1,35 +1,32 @@
 package org.opened.app.ui.mastery
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -38,13 +35,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.core.ai.FeynmanEvaluationResponse
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
+import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.theme.AppTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,43 +57,54 @@ fun MasteryBottomSheet(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spacing = AppTheme.spacing
+    val colors = AppTheme.colors
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = colors.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
         ) {
-            // Header
             Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
-                Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                Icon(
+                    imageVector = Icons.Default.School,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(AppTheme.sizes.iconMd)
+                )
                 Text(
-                    "Test Mastery",
+                    text = "Test Mastery",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(spacing.xs))
 
-            TabRow(selectedTabIndex = state.selectedTabIndex) {
+            TabRow(
+                selectedTabIndex = state.selectedTabIndex,
+                containerColor = colors.surface
+            ) {
                 Tab(
                     selected = state.selectedTabIndex == 0,
                     onClick = { viewModel.selectTab(0) },
-                    icon = { Icon(Icons.Default.Quiz, null, modifier = Modifier.size(18.dp)) },
+                    icon = { Icon(Icons.Default.Quiz, null, modifier = Modifier.size(AppTheme.sizes.iconSm)) },
                     text = { Text("Adaptive Quiz") }
                 )
                 Tab(
                     selected = state.selectedTabIndex == 1,
                     onClick = { viewModel.selectTab(1) },
-                    icon = { Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(18.dp)) },
+                    icon = { Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(AppTheme.sizes.iconSm)) },
                     text = { Text("Feynman Mode") }
                 )
             }
@@ -100,7 +113,7 @@ fun MasteryBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(spacing.screenHorizontal)
             ) {
                 when (state.selectedTabIndex) {
                     0 -> QuizTab(state = state, chapterId = chapterId, viewModel = viewModel)
@@ -114,132 +127,167 @@ fun MasteryBottomSheet(
 @Composable
 private fun QuizTab(state: MasteryUiState, chapterId: String, viewModel: MasteryViewModel) {
     val quiz = state.quizResult
+    val spacing = AppTheme.spacing
+    val colors = AppTheme.colors
+
     when {
         state.quizLoading -> {
-            Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(spacing.xl),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text("Generating quiz...", style = MaterialTheme.typography.bodyMedium)
+                    CircularProgressIndicator(color = colors.primary)
+                    Spacer(Modifier.height(spacing.sm))
+                    Text(
+                        text = "Generating quiz...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted
+                    )
                 }
             }
         }
 
         quiz == null -> {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Text(
-                    "Generate 5 scenario-based multiple-choice questions tailored to this chapter's content.",
+                    text = "Generate 5 scenario-based questions tailored to this chapter.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.textMuted
                 )
                 state.errorMessage?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(spacing.sm))
+                    StatusBanner(message = it, severity = StatusSeverity.ERROR)
                 }
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = { viewModel.generateQuiz(chapterId) }) {
-                    Icon(Icons.Default.AutoAwesome, null)
-                    Text("  Generate Quiz")
-                }
+                Spacer(Modifier.height(spacing.lg))
+                AppButton(
+                    text = "Generate Quiz",
+                    onClick = { viewModel.generateQuiz(chapterId) },
+                    leadingIcon = Icons.Default.AutoAwesome,
+                    variant = AppButtonVariant.PRIMARY,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
         else -> {
-            // Show questions
             quiz.questions.forEachIndexed { qi, question ->
                 Text(
-                    "Q${qi + 1}: ${question.question}",
+                    text = "Q${qi + 1}: ${question.question}",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(spacing.sm))
 
                 question.options.forEachIndexed { oi, option ->
                     val isSelected = state.quizAnswers[qi] == oi
                     val isCorrect = oi == question.correctIndex
                     val containerColor = when {
-                        !state.quizSubmitted && isSelected -> MaterialTheme.colorScheme.primaryContainer
-                        state.quizSubmitted && isCorrect -> Color(0xFF1B5E20).copy(alpha = 0.15f)
-                        state.quizSubmitted && isSelected && !isCorrect -> MaterialTheme.colorScheme.errorContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        !state.quizSubmitted && isSelected -> colors.primarySoft.copy(alpha = 0.45f)
+                        state.quizSubmitted && isCorrect -> colors.success.copy(alpha = 0.14f)
+                        state.quizSubmitted && isSelected && !isCorrect -> colors.danger.copy(alpha = 0.14f)
+                        else -> colors.surfaceSubtle
                     }
                     val borderColor = when {
-                        !state.quizSubmitted && isSelected -> MaterialTheme.colorScheme.primary
-                        state.quizSubmitted && isCorrect -> Color(0xFF2E7D32)
-                        state.quizSubmitted && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
-                        else -> Color.Transparent
+                        !state.quizSubmitted && isSelected -> colors.primary
+                        state.quizSubmitted && isCorrect -> colors.success
+                        state.quizSubmitted && isSelected && !isCorrect -> colors.danger
+                        else -> colors.border
                     }
 
-                    Surface(
+                    AppCard(
+                        onClick = if (!state.quizSubmitted) {
+                            { viewModel.answerQuestion(qi, oi) }
+                        } else {
+                            null
+                        },
+                        selected = !state.quizSubmitted && isSelected,
+                        containerColor = containerColor,
+                        borderColor = borderColor,
+                        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                            .then(
-                                if (!state.quizSubmitted)
-                                    Modifier.clickable { viewModel.answerQuestion(qi, oi) }
-                                else Modifier
-                            ),
-                        color = containerColor,
-                        shape = RoundedCornerShape(10.dp)
+                            .heightIn(min = AppTheme.sizes.minTouchTarget)
                     ) {
                         Text(
-                            "${('A' + oi)}. $option",
+                            text = "${('A' + oi)}. $option",
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(12.dp)
+                            color = colors.textPrimary
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(spacing.xs))
                 }
 
                 if (state.quizSubmitted) {
-                    Surface(
-                        color = Color(0xFF1B5E20).copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(8.dp),
+                    AppCard(
+                        containerColor = colors.success.copy(alpha = 0.10f),
+                        borderColor = colors.success.copy(alpha = 0.35f),
+                        contentPadding = PaddingValues(spacing.sm),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            "✓ ${question.explanation}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF1B5E20),
-                            modifier = Modifier.padding(10.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = colors.success,
+                                modifier = Modifier.size(AppTheme.sizes.iconSm)
+                            )
+                            Text(
+                                text = question.explanation,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textPrimary
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(20.dp))
+
+                Spacer(Modifier.height(spacing.md))
+                HorizontalDivider(color = colors.border)
+                Spacer(Modifier.height(spacing.md))
             }
 
             if (!state.quizSubmitted) {
-                Button(
+                AppButton(
+                    text = "Submit Quiz",
                     onClick = { viewModel.submitQuiz(chapterId) },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = state.quizAnswers.size == quiz.questions.size
-                ) { Text("Submit Quiz") }
+                    enabled = state.quizAnswers.size == quiz.questions.size,
+                    variant = AppButtonVariant.PRIMARY
+                )
             } else {
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    shape = RoundedCornerShape(12.dp),
+                AppCard(
+                    containerColor = colors.primarySoft.copy(alpha = 0.45f),
+                    borderColor = colors.primary.copy(alpha = 0.35f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Your Score: ${state.quizScore}%",
+                            text = "Your Score: ${state.quizScore}%",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                            color = colors.textPrimary
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                FilledTonalButton(
+                Spacer(Modifier.height(spacing.sm))
+                AppButton(
+                    text = "Retake Quiz",
                     onClick = { viewModel.generateQuiz(chapterId) },
+                    variant = AppButtonVariant.TONAL,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Retake Quiz") }
+                )
             }
         }
     }
@@ -248,112 +296,184 @@ private fun QuizTab(state: MasteryUiState, chapterId: String, viewModel: Mastery
 @Composable
 private fun FeynmanTab(state: MasteryUiState, chapterId: String, viewModel: MasteryViewModel) {
     val result = state.feynmanResult
+    val spacing = AppTheme.spacing
+    val colors = AppTheme.colors
+
     if (result == null) {
         Column {
             Text(
-                "Explain the core concept of this chapter in your own words, as if teaching a 10-year-old.",
+                text = "Explain the core concept of this chapter in your own words, as if teaching a beginner.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textMuted
             )
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
+            Spacer(Modifier.height(spacing.md))
+            AppTextField(
                 value = state.feynmanText,
                 onValueChange = viewModel::updateFeynmanText,
-                modifier = Modifier.fillMaxWidth().height(160.dp),
-                label = { Text("Your explanation...") },
+                modifier = Modifier.fillMaxWidth(),
+                label = "Your Explanation",
+                placeholder = "Write your explanation here...",
+                singleLine = false,
+                minLines = 5,
                 maxLines = 8
             )
             state.errorMessage?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(spacing.sm))
+                StatusBanner(message = it, severity = StatusSeverity.ERROR)
             }
-            Spacer(Modifier.height(16.dp))
-            Button(
+            Spacer(Modifier.height(spacing.md))
+            AppButton(
+                text = if (state.feynmanLoading) "Evaluating..." else "Evaluate Explanation",
                 onClick = { viewModel.evaluateFeynman(chapterId) },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !state.feynmanLoading && state.feynmanText.isNotBlank()
-            ) {
-                if (state.feynmanLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text("  Evaluating...")
-                } else {
-                    Icon(Icons.Default.AutoAwesome, null)
-                    Text("  Evaluate My Explanation")
-                }
-            }
+                enabled = !state.feynmanLoading && state.feynmanText.isNotBlank(),
+                loading = state.feynmanLoading,
+                leadingIcon = Icons.Default.AutoAwesome,
+                variant = AppButtonVariant.PRIMARY
+            )
         }
     } else {
-        FeynmanResultCard(result = result, onTryAgain = { viewModel.updateFeynmanText(""); viewModel.clearError() })
+        FeynmanResultCard(
+            result = result,
+            onTryAgain = {
+                viewModel.updateFeynmanText("")
+                viewModel.clearError()
+            }
+        )
     }
 }
 
 @Composable
 private fun FeynmanResultCard(result: FeynmanEvaluationResponse, onTryAgain: () -> Unit) {
+    val spacing = AppTheme.spacing
+    val colors = AppTheme.colors
+    val scoreColor = when {
+        result.score >= 80 -> colors.success
+        result.score >= 60 -> colors.warning
+        else -> colors.danger
+    }
+
     Column {
-        // Score
-        Surface(
-            color = when {
-                result.score >= 80 -> Color(0xFF1B5E20).copy(alpha = 0.12f)
-                result.score >= 60 -> Color(0xFFE65100).copy(alpha = 0.12f)
-                else -> MaterialTheme.colorScheme.errorContainer
-            },
-            shape = RoundedCornerShape(12.dp),
+        AppCard(
+            containerColor = scoreColor.copy(alpha = 0.12f),
+            borderColor = scoreColor.copy(alpha = 0.35f),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Mastery Score", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
-                    "${result.score}/100",
+                    text = "Mastery Score",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textMuted
+                )
+                Text(
+                    text = "${result.score}/100",
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
-                    color = when {
-                        result.score >= 80 -> Color(0xFF2E7D32)
-                        result.score >= 60 -> Color(0xFFE65100)
-                        else -> MaterialTheme.colorScheme.error
-                    }
+                    color = scoreColor
                 )
             }
         }
 
         if (result.whatYouGotRight.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text("✅ What you got right", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
-            Spacer(Modifier.height(6.dp))
-            result.whatYouGotRight.forEach { item ->
-                Text("• $item", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-            }
-        }
-
-        if (result.missingConcepts.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text("⚠️ Missing concepts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color(0xFFE65100))
-            Spacer(Modifier.height(6.dp))
-            result.missingConcepts.forEach { item ->
-                Text("• $item", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-            }
-        }
-
-        if (result.refinedExplanation.isNotBlank()) {
-            Spacer(Modifier.height(16.dp))
-            Text("📖 Refined Explanation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(spacing.md))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
             ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = colors.success,
+                    modifier = Modifier.size(AppTheme.sizes.iconSm)
+                )
                 Text(
-                    result.refinedExplanation,
+                    text = "What you got right",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.success
+                )
+            }
+            Spacer(Modifier.height(spacing.xs))
+            result.whatYouGotRight.forEach { item ->
+                Text(
+                    text = "• $item",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.textPrimary
                 )
             }
         }
 
-        Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = onTryAgain, modifier = Modifier.fillMaxWidth()) {
-            Text("Try Again")
+        if (result.missingConcepts.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.md))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = colors.warning,
+                    modifier = Modifier.size(AppTheme.sizes.iconSm)
+                )
+                Text(
+                    text = "Missing concepts",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.warning
+                )
+            }
+            Spacer(Modifier.height(spacing.xs))
+            result.missingConcepts.forEach { item ->
+                Text(
+                    text = "• $item",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textPrimary
+                )
+            }
         }
+
+        if (result.refinedExplanation.isNotBlank()) {
+            Spacer(Modifier.height(spacing.md))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(AppTheme.sizes.iconSm)
+                )
+                Text(
+                    text = "Refined Explanation",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+            }
+            Spacer(Modifier.height(spacing.xs))
+            AppCard(
+                subtle = true,
+                contentPadding = PaddingValues(spacing.sm),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = result.refinedExplanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+            }
+        }
+
+        Spacer(Modifier.height(spacing.lg))
+        AppButton(
+            text = "Try Again",
+            onClick = onTryAgain,
+            variant = AppButtonVariant.TONAL,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

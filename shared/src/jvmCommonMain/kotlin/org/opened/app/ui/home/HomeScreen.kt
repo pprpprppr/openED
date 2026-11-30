@@ -2,7 +2,6 @@ package org.opened.app.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
@@ -28,36 +24,26 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,24 +55,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.AppTopBar
+import org.opened.app.ui.designsystem.EmptyState
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
 import org.opened.app.ui.mocktest.MockTestListScreen
 import org.opened.app.ui.plan.ExamPlanScreen
 import org.opened.app.ui.plan.HomeExamCountdownBanner
+import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.theme.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onNavigateToWizard: () -> Unit,
@@ -100,6 +95,8 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
 
     LaunchedEffect(Unit) {
         viewModel.checkApiKey()
@@ -112,70 +109,39 @@ fun HomeScreen(
         }
     }
 
-    val tabTitles = listOf(
-        "openED" to "Self-Learning & Knowledge Studio",
-        "Exam Prep & Mock Tests" to "Entrance, Competitive & Certifications",
-        "Exam Countdown & Plan" to "Backward Daily Schedule & Streaks"
-    )
+    val tabTitles = listOf("openED", "Exam Prep", "Study Plan")
     val activeTab = if (selectedTab in tabTitles.indices) selectedTab else 0
 
     Scaffold(
+        containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            modifier = Modifier.size(36.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                val icon = when (activeTab) {
-                                    0 -> Icons.Default.AutoAwesome
-                                    1 -> Icons.AutoMirrored.Filled.Assignment
-                                    2 -> Icons.Default.CalendarMonth
-                                    else -> Icons.Default.AutoAwesome
-                                }
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = tabTitles[activeTab].first,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = tabTitles[activeTab].second,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+            val icon = when (activeTab) {
+                1 -> Icons.AutoMirrored.Filled.Assignment
+                2 -> Icons.Default.CalendarMonth
+                else -> Icons.Default.AutoAwesome
+            }
+            AppTopBar(
+                title = tabTitles[activeTab],
+                leadingContent = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(AppTheme.sizes.iconMd)
+                    )
                 },
                 actions = {
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Settings & Backup")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                    AppIconButton(
+                        icon = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        onClick = onNavigateToSettings
+                    )
+                }
             )
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = colors.surface) {
                 NavigationBarItem(
                     selected = activeTab == 0,
                     onClick = { selectedTab = 0 },
@@ -197,14 +163,14 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            if (activeTab == 0) {
+            if (activeTab == 0 && uiState.studyPaths.isNotEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = onNavigateToWizard,
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Learn New Topic") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    elevation = FloatingActionButtonDefaults.elevation(6.dp)
+                    text = { Text("New Course") },
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(2.dp)
                 )
             }
         }
@@ -221,74 +187,31 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp)
+                            .padding(horizontal = spacing.screenHorizontal),
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm)
                     ) {
-                        // Missing API Key Banner
                         AnimatedVisibility(visible = !uiState.hasApiKey) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onNavigateToSettings() },
-                                color = MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Key,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${uiState.activeProviderName} API Key Required",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                        Text(
-                                            text = "Tap here to configure your personal ${uiState.activeProviderName} API key in Settings.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    }
-                                }
-                            }
+                            StatusBanner(
+                                title = "${uiState.activeProviderName} API Key Required",
+                                message = "Configure your API key in Settings to generate courses and quizzes.",
+                                severity = StatusSeverity.ERROR,
+                                icon = Icons.Default.Key,
+                                onClick = onNavigateToSettings,
+                                actionLabel = "Settings",
+                                onAction = onNavigateToSettings
+                            )
                         }
 
-                        // Global Search Bar
-                        OutlinedTextField(
+                        AppTextField(
                             value = uiState.searchQuery,
                             onValueChange = { viewModel.onSearchQueryChanged(it) },
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Search chapters, revisions, notes & Q&A...") },
-                            leadingIcon = {
-                                Icon(imageVector = Icons.Default.Search, contentDescription = null)
-                            },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.clearSearch() }) {
-                                        Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear search")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                            )
+                            placeholder = "Search chapters, notes & Q&A...",
+                            leadingIcon = Icons.Default.Search,
+                            showClearButton = true
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Main Content Area
                         if (uiState.searchQuery.isNotBlank()) {
-                            // Search Results View
                             SearchResultsList(
                                 results = uiState.searchResults,
                                 isSearching = uiState.isSearching,
@@ -305,14 +228,22 @@ fun HomeScreen(
                                 onToggleTask = viewModel::toggleTodayPlanTask,
                                 onOpenStudyPlan = { selectedTab = 2 }
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            // Course Library Grid / List
+
                             if (uiState.isLoading && uiState.studyPaths.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
+                                    CircularProgressIndicator(color = colors.primary)
                                 }
                             } else if (uiState.studyPaths.isEmpty()) {
-                                EmptyLibraryPlaceholder(onStartLearning = onNavigateToWizard)
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    EmptyState(
+                                        icon = Icons.Default.Book,
+                                        title = "No courses yet",
+                                        description = "Pick any topic to generate a structured self-study course.",
+                                        actionLabel = "Create Course",
+                                        actionIcon = Icons.Default.AutoAwesome,
+                                        onAction = onNavigateToWizard
+                                    )
+                                }
                             } else {
                                 CourseLibraryList(
                                     studyPaths = uiState.studyPaths,
@@ -357,18 +288,15 @@ private fun CourseLibraryList(
     onDeleteCourse: (String) -> Unit,
     onMockTestsClick: (String) -> Unit = {}
 ) {
+    val spacing = AppTheme.spacing
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(bottom = 80.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        contentPadding = PaddingValues(bottom = 84.dp)
     ) {
         item {
-            Text(
-                text = "YOUR STUDY PATHS (${studyPaths.size})",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(vertical = 4.dp)
+            SectionHeader(
+                title = "Courses",
+                count = studyPaths.size
             )
         }
 
@@ -392,195 +320,146 @@ private fun StudyPathCard(
 ) {
     val path = pathSummary.studyPath
     var showMenu by remember { mutableStateOf(false) }
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
 
     val formattedDate = remember(path.updatedAt) {
-        val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-        sdf.format(Date(path.updatedAt))
+        SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(path.updatedAt))
     }
 
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .wrapContentHeight()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+    AppCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+            ) {
+                AppBadge(
+                    text = path.topic.uppercase(),
+                    color = colors.primary,
+                    containerColor = colors.primarySoft.copy(alpha = 0.7f)
+                )
+                AppBadge(
+                    text = path.userLevel,
+                    color = colors.textMuted,
+                    containerColor = colors.surfaceSubtle
+                )
+            }
+
+            Box {
+                AppIconButton(
+                    icon = Icons.Default.MoreVert,
+                    contentDescription = "Course options",
+                    onClick = { showMenu = true }
+                )
+
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Exam Prep & Mock Tests") },
+                        leadingIcon = {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Assignment,
+                                contentDescription = null,
+                                tint = colors.primary
+                            )
+                        },
+                        onClick = {
+                            showMenu = false
+                            onMockTestsClick()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete Course") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Delete, contentDescription = null, tint = colors.danger)
+                        },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = path.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(spacing.xs))
+
+        val progress = pathSummary.calculatedProgress
+        val completed = pathSummary.completedChapters
+        val total = pathSummary.totalChapters
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "$completed/$total chapters",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textMuted
+            )
+            Text(
+                text = "${(progress * 100).toInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.primary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(spacing.xxs))
+
+        LinearProgressIndicator(
+            progress = { progress },
             modifier = Modifier
                 .fillMaxWidth()
-                .wrapContentHeight()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = colors.primary,
+            trackColor = colors.surfaceSubtle
+        )
+
+        Spacer(modifier = Modifier.height(spacing.sm))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Header Row: [Topic Badge], [Level Badge], and [⋮] menu button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.weight(1f, fill = false),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = path.topic.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = path.userLevel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                Box {
-                    IconButton(
-                        onClick = { showMenu = true },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Menu",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Exam Prep & Mock Tests") },
-                            leadingIcon = {
-                                Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            },
-                            onClick = {
-                                showMenu = false
-                                onMockTestsClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete Course") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            },
-                            onClick = {
-                                showMenu = false
-                                onDelete()
-                            }
-                        )
-                    }
-                }
-            }
-
             Text(
-                text = path.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                text = "${pathSummary.totalModules} modules • $formattedDate",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
 
-            // Progress Bar
-            val progress = pathSummary.calculatedProgress
-            val completed = pathSummary.completedChapters
-            val total = pathSummary.totalChapters
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$completed of $total chapters completed",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${(progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            AppButton(
+                text = "Exam Prep",
+                onClick = onMockTestsClick,
+                leadingIcon = Icons.AutoMirrored.Filled.Assignment,
+                variant = AppButtonVariant.TONAL,
+                compactHeight = true
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${pathSummary.totalModules} Modules",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.clickable { onMockTestsClick() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Assignment,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Exam Prep",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Updated $formattedDate",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
     }
 }
@@ -591,37 +470,28 @@ private fun SearchResultsList(
     isSearching: Boolean,
     onResultClick: (SearchResultItem) -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     if (isSearching) {
         Box(
-            modifier = Modifier.fillMaxWidth().padding(32.dp),
+            modifier = Modifier.fillMaxWidth().padding(spacing.xl),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+            CircularProgressIndicator(modifier = Modifier.size(28.dp), color = colors.primary)
         }
     } else if (results.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(48.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "No matches found in your knowledge base.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        EmptyState(
+            icon = Icons.Default.Search,
+            title = "No matches found",
+            description = "Try a different keyword across chapters, notes, or Q&A."
+        )
     } else {
         LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 80.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            contentPadding = PaddingValues(bottom = 84.dp)
         ) {
             item {
-                Text(
-                    text = "${results.size} MATCHES FOUND",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
+                SectionHeader(title = "Matches", count = results.size)
             }
 
             items(results, key = { "${it.type}_${it.id}" }) { item ->
@@ -636,126 +506,55 @@ private fun SearchResultCard(
     item: SearchResultItem,
     onClick: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val badgeLabel = when (item.type) {
         SearchResultType.CHAPTER -> "CHAPTER"
         SearchResultType.REVISION_NOTE -> "EDIT HISTORY"
-        SearchResultType.QA_THREAD -> "Q&A THREAD"
+        SearchResultType.QA_THREAD -> "Q&A"
     }
     val badgeColor = when (item.type) {
-        SearchResultType.CHAPTER -> MaterialTheme.colorScheme.primary
-        SearchResultType.REVISION_NOTE -> MaterialTheme.colorScheme.secondary
-        SearchResultType.QA_THREAD -> MaterialTheme.colorScheme.tertiary
+        SearchResultType.CHAPTER -> colors.primary
+        SearchResultType.REVISION_NOTE -> colors.secondary
+        SearchResultType.QA_THREAD -> colors.secondary
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() },
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(12.dp)
+    AppCard(
+        onClick = onClick,
+        subtle = true,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    color = badgeColor.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = badgeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = badgeColor,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                Text(
-                    text = item.pathTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+        ) {
+            AppBadge(text = badgeLabel, color = badgeColor)
             Text(
-                text = item.chapterTitle,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = item.snippet,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
+                text = item.pathTitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
 
-@Composable
-private fun EmptyLibraryPlaceholder(onStartLearning: () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(72.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Book,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-            }
+        Spacer(modifier = Modifier.height(spacing.xs))
 
-            Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = item.chapterTitle,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
 
-            Text(
-                text = "Welcome to openED",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
+        Spacer(modifier = Modifier.height(spacing.xxs))
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Your personal, local-first AI knowledge studio. Pick any subject — from kernel engineering to biochemistry — and generate personalized self-study paths.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            androidx.compose.material3.Button(
-                onClick = onStartLearning,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Design Your First Course")
-            }
-        }
+        Text(
+            text = item.snippet,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

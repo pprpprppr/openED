@@ -2,6 +2,7 @@ package org.opened.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,23 +12,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.PostAdd
+import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -37,11 +33,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.opened.app.core.database.entity.ChapterQaEntity
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.EmptyState
+import org.opened.app.ui.theme.AppTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,16 +60,17 @@ fun SocraticQaBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = AppTheme.colors.surface
     ) {
+        val spacing = AppTheme.spacing
+        val colors = AppTheme.colors
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(horizontal = spacing.screenHorizontal)
+                .padding(bottom = spacing.xl)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -78,47 +80,49 @@ fun SocraticQaBottomSheet(
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = "Socratic Assistant",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        tint = colors.primary,
+                        modifier = Modifier.size(AppTheme.sizes.iconMd)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(spacing.sm))
                     Text(
-                        text = "Socratic Teaching Assistant",
+                        text = "Socratic Assistant",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
                     )
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close")
-                }
+                AppIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close",
+                    onClick = onDismiss
+                )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(spacing.xs))
             Text(
-                text = "Ask any question to clarify concepts, request derivations, or explore tangents grounded in this chapter.",
+                text = "Ask to clarify concepts, request derivations, or explore tangents grounded in this chapter.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textMuted
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            // Input Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
             ) {
-                OutlinedTextField(
+                AppTextField(
                     value = questionInput,
                     onValueChange = { questionInput = it },
-                    placeholder = { Text("What would you like clarified?") },
+                    placeholder = "What would you like clarified?",
                     modifier = Modifier.weight(1f),
-                    maxLines = 3,
-                    shape = RoundedCornerShape(12.dp)
+                    singleLine = false,
+                    maxLines = 3
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                FilledTonalButton(
+                AppButton(
+                    text = if (isAskingQuestion) "..." else "Ask",
                     onClick = {
                         val q = questionInput.trim()
                         if (q.isNotBlank()) {
@@ -127,83 +131,76 @@ fun SocraticQaBottomSheet(
                         }
                     },
                     enabled = !isAskingQuestion && questionInput.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (isAskingQuestion) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(imageVector = Icons.Default.Send, contentDescription = "Ask")
-                    }
-                }
+                    loading = isAskingQuestion,
+                    leadingIcon = if (isAskingQuestion) null else Icons.AutoMirrored.Filled.Send,
+                    variant = AppButtonVariant.TONAL,
+                    compactHeight = true
+                )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
 
-            // Conversation history
             if (qas.isEmpty()) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                ) {
-                    Text(
-                        text = "No questions asked yet for this chapter. Type above to start a Socratic inquiry.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(14.dp)
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Default.QuestionAnswer,
+                    title = "No questions yet",
+                    description = "Type a question above to start a Socratic inquiry."
+                )
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(300.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(spacing.sm)
                 ) {
                     qas.forEach { qa ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp)),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        AppCard(
+                            subtle = true,
+                            contentPadding = PaddingValues(spacing.md),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text(
-                                    text = "Q: ${qa.userQuestion}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                RichMarkdownRenderer(
-                                    markdown = qa.aiAnswer,
-                                    onChapterClick = onChapterClick
-                                )
+                            Text(
+                                text = "Q: ${qa.userQuestion}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary
+                            )
+                            Spacer(modifier = Modifier.height(spacing.xs))
+                            RichMarkdownRenderer(
+                                markdown = qa.aiAnswer,
+                                onChapterClick = onChapterClick
+                            )
 
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    if (!qa.isMergedIntoContent) {
-                                        FilledTonalButton(
-                                            onClick = { onAppendToChapter(qa) },
-                                            shape = RoundedCornerShape(8.dp),
-                                            colors = ButtonDefaults.filledTonalButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
-                                        ) {
-                                            Text("Append to Lesson", fontSize = 11.sp)
-                                        }
-                                    } else {
+                            Spacer(modifier = Modifier.height(spacing.sm))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!qa.isMergedIntoContent) {
+                                    AppButton(
+                                        text = "Append to Lesson",
+                                        onClick = { onAppendToChapter(qa) },
+                                        leadingIcon = Icons.Default.PostAdd,
+                                        variant = AppButtonVariant.TONAL,
+                                        compactHeight = true
+                                    )
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.BookmarkAdded,
+                                            contentDescription = null,
+                                            tint = colors.success,
+                                            modifier = Modifier.size(AppTheme.sizes.iconSm)
+                                        )
                                         Text(
-                                            text = "✓ Appended to Lesson",
+                                            text = "Appended to Lesson",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.tertiary,
+                                            color = colors.success,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }

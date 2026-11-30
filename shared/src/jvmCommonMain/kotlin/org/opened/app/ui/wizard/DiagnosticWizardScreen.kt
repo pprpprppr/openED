@@ -1,18 +1,7 @@
 package org.opened.app.ui.wizard
 
 import androidx.compose.animation.AnimatedVisibility
-import org.opened.app.ui.platform.PlatformBackHandler
-import org.opened.app.ui.platform.openEdViewModel
-import org.opened.app.ui.platform.rememberIsImeVisible
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,64 +18,61 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.opened.app.core.ai.DiagnosticQuestion
 import org.opened.app.core.ai.SyllabusResponse
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppChip
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.AppTopBar
+import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
+import org.opened.app.ui.platform.PlatformBackHandler
+import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.platform.rememberIsImeVisible
+import org.opened.app.ui.theme.AppTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticWizardScreen(
     onNavigateBack: () -> Unit,
@@ -94,6 +80,8 @@ fun DiagnosticWizardScreen(
     viewModel: DiagnosticWizardViewModel = openEdViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
 
     PlatformBackHandler {
         if (uiState.isBusy) {
@@ -105,43 +93,27 @@ fun DiagnosticWizardScreen(
         }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        Scaffold(
+    Scaffold(
+        containerColor = colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = when (uiState.currentStep) {
-                            WizardStep.ENTER_TOPIC -> "Design Learning Path"
-                            WizardStep.GENERATING_QUESTIONS -> "Analyzing Subject..."
-                            WizardStep.ANSWERING_QUESTIONS -> "Diagnostic Interview"
-                            WizardStep.GENERATING_SYLLABUS -> "Synthesizing Curriculum..."
-                            WizardStep.REVIEW_SYLLABUS -> "Curriculum Preview"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+            AppTopBar(
+                title = when (uiState.currentStep) {
+                    WizardStep.ENTER_TOPIC -> "New Course"
+                    WizardStep.GENERATING_QUESTIONS -> "Analyzing Subject"
+                    WizardStep.ANSWERING_QUESTIONS -> "Diagnostic Interview"
+                    WizardStep.GENERATING_SYLLABUS -> "Building Syllabus"
+                    WizardStep.REVIEW_SYLLABUS -> "Curriculum Preview"
                 },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (uiState.isBusy) {
-                            viewModel.cancelCurrentGeneration()
-                        } else if (uiState.currentStep == WizardStep.ENTER_TOPIC) {
-                            onNavigateBack()
-                        } else {
-                            viewModel.stepBack()
-                        }
-                    }) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "Back")
+                onNavigateBack = {
+                    if (uiState.isBusy) {
+                        viewModel.cancelCurrentGeneration()
+                    } else if (uiState.currentStep == WizardStep.ENTER_TOPIC) {
+                        onNavigateBack()
+                    } else {
+                        viewModel.stepBack()
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                }
             )
         }
     ) { innerPadding ->
@@ -150,7 +122,7 @@ fun DiagnosticWizardScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = spacing.screenHorizontal)
         ) {
             when (uiState.currentStep) {
                 WizardStep.ENTER_TOPIC -> {
@@ -174,8 +146,8 @@ fun DiagnosticWizardScreen(
 
                 WizardStep.GENERATING_QUESTIONS -> {
                     LoadingStepIndicator(
-                        title = "Generating Diagnostic Interview",
-                        subtitle = "${uiState.activeProviderName} is generating 3-5 targeted assessment questions tailored to '${uiState.topic}'...",
+                        title = "Generating Diagnostic Questions",
+                        subtitle = "${uiState.activeProviderName} is preparing 3-5 assessment questions for '${uiState.topic}'...",
                         onCancel = { viewModel.cancelCurrentGeneration() }
                     )
                 }
@@ -199,8 +171,8 @@ fun DiagnosticWizardScreen(
 
                 WizardStep.GENERATING_SYLLABUS -> {
                     LoadingStepIndicator(
-                        title = "Structuring Your Curriculum",
-                        subtitle = "Synthesizing your assessment profile, learning goals, and building modular chapters...",
+                        title = "Structuring Curriculum",
+                        subtitle = "Tailoring modules, prerequisites, and chapters to your goals...",
                         onCancel = { viewModel.cancelCurrentGeneration() }
                     )
                 }
@@ -218,7 +190,6 @@ fun DiagnosticWizardScreen(
                 }
             }
         }
-    }
     }
 }
 
@@ -244,7 +215,7 @@ private fun EnterTopicContent(
         "eBPF Kernel Programming",
         "Nutritional Biochemistry",
         "Distributed Systems & Raft Consensus",
-        "Deep Learning Transformer Architectures",
+        "Transformer Architectures",
         "Quantum Computing & Qiskit"
     )
 
@@ -252,6 +223,8 @@ private fun EnterTopicContent(
     val scope = rememberCoroutineScope()
     val topicRequester = remember { BringIntoViewRequester() }
     val customPromptRequester = remember { BringIntoViewRequester() }
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
 
     val isImeVisible = rememberIsImeVisible()
     LaunchedEffect(isImeVisible, isCustomInstructionsExpanded) {
@@ -268,64 +241,49 @@ private fun EnterTopicContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(vertical = 12.dp)
+            .padding(vertical = spacing.sm)
     ) {
         Text(
             text = "What do you want to master?",
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Enter any field, skill, or discipline. openED's AI will conduct a quick diagnostic interview to customize your curriculum.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-        )
-
-        Text(
-            text = "DIFFICULTY LEVEL",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp
+            color = colors.textPrimary
         )
-        Spacer(modifier = Modifier.height(6.dp))
-
-        val levelOptions = listOf(
-            "BEGINNER" to "🌱 Beginner\n(From Scratch)",
-            "INTERMEDIATE" to "⚡ Intermediate\n(Practical)",
-            "ADVANCED" to "🔬 Advanced\n(Deep Dive)"
+        Text(
+            text = "Pick your starting level and subject for a short diagnostic interview.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
+            modifier = Modifier.padding(top = spacing.xxs, bottom = spacing.md)
         )
 
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            levelOptions.forEachIndexed { index, (lvl, label) ->
-                val selected = userLevel.equals(lvl, ignoreCase = true)
-                SegmentedButton(
-                    selected = selected,
-                    onClick = { onLevelChange(lvl) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = levelOptions.size),
-                    icon = { SegmentedButtonDefaults.Icon(active = selected) }
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        maxLines = 2
-                    )
-                }
-            }
-        }
+        SectionHeader(
+            title = "Difficulty Level",
+            infoTitle = "Starting Depth",
+            infoText = "Beginner builds from zero assumptions, Intermediate focuses on practical patterns, and Advanced targets proofs and internals."
+        )
+        Spacer(modifier = Modifier.height(spacing.xs))
 
-        Spacer(modifier = Modifier.height(14.dp))
+        SelectionChips(
+            options = listOf(
+                SelectionChipOption("BEGINNER", "Beginner"),
+                SelectionChipOption("INTERMEDIATE", "Intermediate"),
+                SelectionChipOption("ADVANCED", "Advanced")
+            ),
+            isSelected = { userLevel.equals(it, ignoreCase = true) },
+            onSelect = onLevelChange,
+            scrollable = true
+        )
 
-        OutlinedTextField(
+        Spacer(modifier = Modifier.height(spacing.md))
+
+        AppTextField(
             value = topic,
             onValueChange = onTopicChange,
-            label = { Text("Topic or Subject") },
-            placeholder = { Text("e.g. Molecular Biology, French Revolution, Constitutional Law") },
+            label = "Topic or Subject",
+            placeholder = "e.g. Molecular Biology, Constitutional Law, Rust Async",
+            errorText = errorMessage,
+            singleLine = false,
+            maxLines = 2,
             modifier = Modifier
                 .fillMaxWidth()
                 .bringIntoViewRequester(topicRequester)
@@ -336,145 +294,95 @@ private fun EnterTopicContent(
                             topicRequester.bringIntoView()
                         }
                     }
-                },
-            shape = RoundedCornerShape(12.dp),
-            isError = errorMessage != null
+                }
         )
 
-        if (errorMessage != null) {
-            Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-            )
-        }
+        Spacer(modifier = Modifier.height(spacing.md))
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = "OR CHOOSE A POPULAR DOMAIN",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        SectionHeader(title = "Popular Topics")
+        Spacer(modifier = Modifier.height(spacing.xs))
 
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs)
         ) {
             sampleTopics.forEach { sample ->
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onTopicChange(sample) },
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = sample,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
+                AppChip(
+                    label = sample,
+                    selected = topic.equals(sample, ignoreCase = true),
+                    onClick = { onTopicChange(sample) },
+                    showCheckWhenSelected = false
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(spacing.md))
 
-        // Custom System Prompt / Tutor Persona (Optional) Section
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onToggleCustomInstructions() },
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        AppCard(
+            onClick = onToggleCustomInstructions,
+            subtle = true,
+            contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.Tune,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    tint = colors.primary,
+                    modifier = Modifier.size(AppTheme.sizes.iconMd)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(spacing.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Custom System Prompt / Tutor Persona (Optional)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        text = "Tutor Persona (Optional)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
                     )
                     Text(
-                        text = if (customInstructions.isNotBlank()) "Active (${customInstructions.length} chars)" else "Specify mentor persona, tone, or focus rules",
+                        text = if (customInstructions.isNotBlank()) "Custom rules (${customInstructions.length} chars)" else "Customize tone, style, or focus",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colors.textMuted
                     )
                 }
                 Icon(
                     imageVector = if (isCustomInstructionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    contentDescription = if (isCustomInstructionsExpanded) "Collapse" else "Expand",
+                    tint = colors.textMuted
                 )
             }
         }
 
         AnimatedVisibility(visible = isCustomInstructionsExpanded) {
-            Column(modifier = Modifier.padding(top = 8.dp)) {
-                Text(
-                    text = "QUICK TEMPLATES (TAP TO TOGGLE)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+            Column(modifier = Modifier.padding(top = spacing.sm)) {
+                SectionHeader(title = "Quick Templates")
+                Spacer(modifier = Modifier.height(spacing.xs))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs)
                 ) {
                     val templates = listOf(
-                        "🎓 Socratic Inquirer" to "Act as a rigorous Socratic mentor: prompt me with thought-provoking questions and challenge my assumptions rather than just presenting facts.",
-                        "🔬 Rigorous Derivations" to "Emphasize first-principles derivations, formal mathematical and theoretical proofs, and step-by-step logic.",
-                        "⚡ Intuitive Analogies" to "Explain complex concepts through intuitive, vivid real-world analogies before diving into technical details.",
-                        "🚀 Practical Engineering" to "Ground every concept in practical engineering trade-offs, architecture patterns, and production scenarios.",
-                        "✨ 3 Takeaways" to "Always conclude each lesson with 3 concise summary takeaways and bulleted key points.",
-                        "❓ Self-Test Quiz" to "At the end of each chapter, provide 3 multiple-choice self-test questions with detailed answer explanations."
+                        "Socratic" to "Act as a rigorous Socratic mentor: prompt me with thought-provoking questions and challenge my assumptions rather than just presenting facts.",
+                        "First-Principles" to "Emphasize first-principles derivations, formal mathematical and theoretical proofs, and step-by-step logic.",
+                        "Analogies" to "Explain complex concepts through intuitive, vivid real-world analogies before diving into technical details.",
+                        "Engineering" to "Ground every concept in practical engineering trade-offs, architecture patterns, and production scenarios.",
+                        "3 Takeaways" to "Always conclude each lesson with 3 concise summary takeaways and bulleted key points.",
+                        "Self-Test" to "At the end of each chapter, provide 3 multiple-choice self-test questions with detailed answer explanations."
                     )
                     templates.forEach { (label, snippet) ->
                         val isSelected = customInstructions.contains(snippet, ignoreCase = true)
-                        FilterChip(
+                        AppChip(
+                            label = label,
                             selected = isSelected,
-                            onClick = { onToggleTemplate(snippet) },
-                            label = {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            leadingIcon = if (isSelected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            } else null
+                            onClick = { onToggleTemplate(snippet) }
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(spacing.sm))
 
-                OutlinedTextField(
+                AppTextField(
                     value = customInstructions,
                     onValueChange = onCustomInstructionsChange,
                     modifier = Modifier
@@ -488,75 +396,54 @@ private fun EnterTopicContent(
                                 }
                             }
                         },
-                    label = { Text("Custom System Prompt / Tutor Persona") },
-                    placeholder = { Text("e.g. Act as an MIT professor specializing in quantum computing. Explain derivations step-by-step with real-world analogies.") },
+                    label = "Tutor Instructions",
+                    placeholder = "e.g. Derive formulas step-by-step with real-world examples.",
+                    singleLine = false,
                     minLines = 3,
                     maxLines = 6,
-                    shape = RoundedCornerShape(10.dp)
+                    errorText = promptGenerationError
                 )
 
-                if (promptGenerationError != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = promptGenerationError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(spacing.xs))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    FilledTonalButton(
+                    AppButton(
+                        text = when {
+                            isGeneratingPrompt -> "Generating..."
+                            customInstructions.isBlank() -> "Generate from Topic"
+                            else -> "Polish with AI"
+                        },
                         onClick = onGeneratePrompt,
                         enabled = !isGeneratingPrompt,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        if (isGeneratingPrompt) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Architecting prompt...")
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (customInstructions.isBlank()) "✨ Generate from Topic" else "✨ Polish with AI")
-                        }
-                    }
+                        loading = isGeneratingPrompt,
+                        leadingIcon = Icons.Default.AutoAwesome,
+                        variant = AppButtonVariant.TONAL,
+                        compactHeight = true
+                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(spacing.lg))
 
-        Button(
+        AppButton(
+            text = "Start Interview",
             onClick = onStart,
             enabled = topic.isNotBlank(),
+            leadingIcon = Icons.Default.AutoAwesome,
+            variant = AppButtonVariant.PRIMARY,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(imageVector = Icons.Default.AutoAwesome, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Begin Diagnostic Interview")
-        }
+                .padding(bottom = spacing.md)
+        )
 
-        // Ample bottom space so keyboard never obscures fields while typing
-        Spacer(modifier = Modifier.height(200.dp))
+        Spacer(modifier = Modifier.height(140.dp))
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnsweringQuestionsContent(
     questions: List<DiagnosticQuestion>,
@@ -568,22 +455,25 @@ private fun AnsweringQuestionsContent(
     onCustomAnswer: (String, String) -> Unit,
     onSubmit: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 220.dp, top = 8.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        contentPadding = PaddingValues(bottom = 160.dp, top = spacing.xs)
     ) {
         item {
             Text(
-                text = "Diagnostic Personalization",
+                text = "Quick Diagnostic",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
             )
             Text(
-                text = "Answer these assessment questions so $providerName can adapt technical depth, pacing, and real-world practical examples.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
+                text = "Help $providerName adapt pacing, examples, and technical depth.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                modifier = Modifier.padding(top = spacing.xxs)
             )
         }
 
@@ -599,26 +489,20 @@ private fun AnsweringQuestionsContent(
 
         if (errorMessage != null) {
             item {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
-                )
+                StatusBanner(message = errorMessage, severity = StatusSeverity.ERROR)
             }
         }
 
         item {
-            Button(
+            AppButton(
+                text = "Generate Syllabus",
                 onClick = onSubmit,
+                leadingIcon = Icons.Default.School,
+                variant = AppButtonVariant.PRIMARY,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(imageVector = Icons.Default.School, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Generate Customized Curriculum")
-            }
+                    .padding(top = spacing.xs)
+            )
         }
     }
 }
@@ -632,80 +516,49 @@ private fun DiagnosticQuestionCard(
     onToggle: (String) -> Unit,
     onCustomText: (String) -> Unit
 ) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = question.question,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
         )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+
+        if (question.rationale.isNotBlank()) {
+            Spacer(modifier = Modifier.height(spacing.xxs))
             Text(
-                text = question.question,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            if (question.rationale.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Goal: ${question.rationale}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                question.options.forEach { option ->
-                    val isChecked = selected.contains(option)
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onToggle(option) },
-                        color = if (isChecked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isChecked) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(
-                                text = option,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isChecked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = customText,
-                onValueChange = onCustomText,
-                placeholder = { Text("Add specific notes or goals for this question...") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(8.dp)
+                text = question.rationale,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.primary
             )
         }
+
+        Spacer(modifier = Modifier.height(spacing.sm))
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+        ) {
+            question.options.forEach { option ->
+                val isChecked = selected.contains(option)
+                AppChip(
+                    label = option,
+                    selected = isChecked,
+                    onClick = { onToggle(option) }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(spacing.sm))
+
+        AppTextField(
+            value = customText,
+            onValueChange = onCustomText,
+            placeholder = "Optional notes or specific goals...",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -715,137 +568,114 @@ private fun ReviewSyllabusContent(
     isBusy: Boolean,
     onAccept: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(bottom = 32.dp, top = 8.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        contentPadding = PaddingValues(bottom = spacing.xl, top = spacing.xs)
     ) {
         item {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.elevatedCardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                )
+            AppCard(
+                containerColor = colors.primarySoft.copy(alpha = 0.28f),
+                borderColor = colors.primary.copy(alpha = 0.28f),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = syllabus.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = syllabus.targetAudience,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = syllabus.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(spacing.xxs))
+                Text(
+                    text = syllabus.targetAudience,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+                Spacer(modifier = Modifier.height(spacing.sm))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    AppBadge(
+                        text = "${syllabus.estimatedTotalHours}h total",
+                        color = colors.primary
+                    )
+                    AppBadge(
+                        text = "${syllabus.modules.size} modules • ${syllabus.modules.sumOf { it.chapters.size }} chapters",
+                        color = colors.secondary
+                    )
+                }
+            }
+        }
+
+        item {
+            SectionHeader(title = "Syllabus", count = syllabus.modules.size)
+        }
+
+        items(syllabus.modules, key = { it.title }) { module ->
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = module.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = module.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                    modifier = Modifier.padding(top = spacing.xxs, bottom = spacing.sm)
+                )
+
+                HorizontalDivider(color = colors.border)
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                module.chapters.forEachIndexed { idx, ch ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = spacing.xxs),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${idx + 1}.",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                                modifier = Modifier.width(24.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = ch.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = ch.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Timer,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(12.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${syllabus.estimatedTotalHours} Total Hours",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.MenuBook,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${syllabus.modules.size} Modules (${syllabus.modules.sumOf { it.chapters.size }} Chapters)",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "COURSE MODULES & CHAPTERS",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-        }
-
-        items(syllabus.modules) { module ->
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = module.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = module.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    module.chapters.forEachIndexed { idx, ch ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${idx + 1}.",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.width(24.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = ch.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = ch.summary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                            Spacer(modifier = Modifier.width(2.dp))
                             Text(
                                 text = "${ch.estimatedMinutes}m",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = colors.textMuted
                             )
                         }
                     }
@@ -854,28 +684,17 @@ private fun ReviewSyllabusContent(
         }
 
         item {
-            Button(
+            AppButton(
+                text = if (isBusy) "Saving Course..." else "Accept Syllabus & Start",
                 onClick = onAccept,
                 enabled = !isBusy,
+                loading = isBusy,
+                leadingIcon = Icons.Default.School,
+                variant = AppButtonVariant.PRIMARY,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Saving Course to Studio...")
-                } else {
-                    Icon(imageVector = Icons.Default.School, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Accept Curriculum & Begin Learning")
-                }
-            }
+                    .padding(top = spacing.xs)
+            )
         }
     }
 }
@@ -886,48 +705,44 @@ private fun LoadingStepIndicator(
     subtitle: String,
     onCancel: (() -> Unit)? = null
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
+            modifier = Modifier.padding(spacing.lg)
         ) {
             CircularProgressIndicator(
-                modifier = Modifier.size(54.dp),
-                strokeWidth = 4.dp,
-                color = MaterialTheme.colorScheme.primary
+                modifier = Modifier.size(48.dp),
+                strokeWidth = 3.5.dp,
+                color = colors.primary
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(spacing.md))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(spacing.xs))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                color = colors.textMuted,
+                textAlign = TextAlign.Center
             )
             if (onCancel != null) {
-                Spacer(modifier = Modifier.height(20.dp))
-                OutlinedButton(
+                Spacer(modifier = Modifier.height(spacing.md))
+                AppButton(
+                    text = "Cancel Generation",
                     onClick = onCancel,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Cancel Generation")
-                }
+                    leadingIcon = Icons.Default.Close,
+                    variant = AppButtonVariant.DESTRUCTIVE
+                )
             }
         }
     }
