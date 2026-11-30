@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.provider.AiTaskType
+import org.opened.app.core.ai.provider.withAiUsageAttribution
+import org.opened.app.core.database.entity.AiUsageFeature
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.platform.UserPreferencesStore
@@ -149,12 +151,14 @@ class DocumentIntelligenceEngine @Inject constructor(
         4. Maintain an objective, educational tone with clear markdown formatting.
         """.trimIndent()
 
-        multiAiClient.generateContent(
-            systemInstruction = prefs.customSystemInstructions,
-            prompt = prompt,
-            isJson = false,
-            taskType = AiTaskType.REFINEMENT_QA
-        )
+        withAiUsageAttribution(AiUsageFeature.DOCUMENT_INTEL) {
+            multiAiClient.generateContent(
+                systemInstruction = prefs.customSystemInstructions,
+                prompt = prompt,
+                isJson = false,
+                taskType = AiTaskType.REFINEMENT_QA
+            )
+        }
     }
 
     /**
@@ -204,12 +208,14 @@ class DocumentIntelligenceEngine @Inject constructor(
         4. Do NOT hallucinate claims beyond the provided text.
         """.trimIndent()
 
-        multiAiClient.generateContent(
-            systemInstruction = prefs.customSystemInstructions,
-            prompt = prompt,
-            isJson = false,
-            taskType = AiTaskType.CHAPTER_LESSON
-        )
+        withAiUsageAttribution(AiUsageFeature.DOCUMENT_INTEL) {
+            multiAiClient.generateContent(
+                systemInstruction = prefs.customSystemInstructions,
+                prompt = prompt,
+                isJson = false,
+                taskType = AiTaskType.CHAPTER_LESSON
+            )
+        }
     }
 
     /**
@@ -244,12 +250,14 @@ class DocumentIntelligenceEngine @Inject constructor(
         """.trimIndent()
 
         try {
-            val response = multiAiClient.generateContent(
-                systemInstruction = "You are an academic lexicographer.",
-                prompt = prompt,
-                isJson = true,
-                taskType = AiTaskType.FLASHCARDS_QUIZ
-            )
+            val response = withAiUsageAttribution(AiUsageFeature.DOCUMENT_INTEL) {
+                multiAiClient.generateContent(
+                    systemInstruction = "You are an academic lexicographer.",
+                    prompt = prompt,
+                    isJson = true,
+                    taskType = AiTaskType.FLASHCARDS_QUIZ
+                )
+            }
             json.decodeFromString<GlossaryExtractionResponse>(response).definitions
         } catch (_: Exception) {
             emptyList()
@@ -291,11 +299,13 @@ class DocumentIntelligenceEngine @Inject constructor(
         3. If there are no contradictions and the sources agree, explain how they corroborate each other.
         """.trimIndent()
 
-        multiAiClient.generateContent(
-            systemInstruction = "You are an objective academic auditor.",
-            prompt = prompt,
-            isJson = false,
-            taskType = AiTaskType.REFINEMENT_QA
-        )
+        withAiUsageAttribution(AiUsageFeature.DOCUMENT_INTEL) {
+            multiAiClient.generateContent(
+                systemInstruction = "You are an objective academic auditor.",
+                prompt = prompt,
+                isJson = false,
+                taskType = AiTaskType.REFINEMENT_QA
+            )
+        }
     }
 }

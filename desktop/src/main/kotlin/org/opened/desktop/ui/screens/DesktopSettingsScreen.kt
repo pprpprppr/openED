@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SmartToy
@@ -95,6 +96,7 @@ import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.settings.SettingsUiState
 import org.opened.app.ui.settings.SettingsViewModel
+import org.opened.app.ui.settings.TokenCostTrackerSection
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopCard
 import org.opened.desktop.ui.components.DesktopPageHeader
@@ -104,6 +106,7 @@ import org.opened.desktop.ui.theme.LocalDesktopTokens
 private enum class DesktopSettingsCategory(val label: String, val icon: ImageVector) {
     APPEARANCE("Appearance & Themes", Icons.Default.Palette),
     AI_ENGINE("AI Engine & Keys", Icons.Default.Key),
+    TOKEN_USAGE("Token & Cost Tracker", Icons.Default.Paid),
     PERSONA("Tutor Persona & Prompts", Icons.Default.Tune),
     ACCESSIBILITY("Language & Accessibility", Icons.Default.Language),
     SYNC_BACKUP("Sync, Backup & Export", Icons.Default.CloudSync)
@@ -217,6 +220,12 @@ fun DesktopSettingsScreen(
                             }
                             DesktopSettingsCategory.AI_ENGINE -> {
                                 DesktopAiEngineSettings(uiState = uiState, viewModel = viewModel)
+                            }
+                            DesktopSettingsCategory.TOKEN_USAGE -> {
+                                TokenCostTrackerSection(
+                                    summary = uiState.tokenCostSummary,
+                                    onClearHistory = viewModel::clearTokenUsageLogs
+                                )
                             }
                             DesktopSettingsCategory.PERSONA -> {
                                 DesktopPersonaSettings(uiState = uiState, viewModel = viewModel)

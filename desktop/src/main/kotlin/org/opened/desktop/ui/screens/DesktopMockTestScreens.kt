@@ -91,6 +91,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.MockTestBatchPlanner
+import org.opened.app.core.ai.provider.AiCostAggregator
+import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
@@ -331,6 +333,7 @@ fun DesktopMockTestListScreen(
                                             test = test,
                                             savedCount = savedCount,
                                             courseName = course?.studyPath?.topic,
+                                            testCost = uiState.testCosts[test.id],
                                             onTakeTest = { onTakeTest(test.id) },
                                             onViewResult = { onViewResult(test.id) },
                                             onResumeGeneration = { viewModel.resumeMockTest(test.id) },
@@ -477,6 +480,7 @@ private fun DesktopMockTestCard(
     test: MockTestEntity,
     savedCount: Int = test.totalQuestions,
     courseName: String?,
+    testCost: TestCostBreakdown? = null,
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
     onResumeGeneration: () -> Unit = {},
@@ -527,10 +531,13 @@ private fun DesktopMockTestCard(
         )
 
         Spacer(modifier = Modifier.height(4.dp))
+        val costSuffix = if (testCost != null && testCost.totalTokens > 0L) {
+            " • ${AiCostAggregator.formatTokens(testCost.totalTokens)} tok (${AiCostAggregator.formatUsd(testCost.estimatedCostUsd)})"
+        } else ""
         Text(
             text = "${test.totalQuestions} Questions • ${test.timeLimitMinutes} mins" +
-                if (!courseName.isNullOrBlank()) " • $courseName" else "" +
-                " • ${sdf.format(Date(test.createdAt))}",
+                (if (!courseName.isNullOrBlank()) " • $courseName" else "") +
+                " • ${sdf.format(Date(test.createdAt))}$costSuffix",
             style = MaterialTheme.typography.labelSmall,
             color = tokens.textMuted
         )
@@ -1465,6 +1472,14 @@ fun DesktopMockTestResultScreen(
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Correct: ${test.totalCorrect}/${test.totalQuestions}", style = MaterialTheme.typography.labelMedium, color = tokens.success)
                                     Text("Time: ${test.timeSpentSeconds / 60}m ${test.timeSpentSeconds % 60}s", style = MaterialTheme.typography.labelMedium, color = tokens.textMuted)
+                                }
+                                uiState.tokenCost?.let { cost ->
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "AI Spend: ${AiCostAggregator.formatTokens(cost.totalTokens)} tok • ${AiCostAggregator.formatUsd(cost.estimatedCostUsd)} (${cost.requests} calls)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.accent
+                                    )
                                 }
                             }
 

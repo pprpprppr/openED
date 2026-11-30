@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.AiProviderModels
 import org.opened.app.core.ai.provider.ModelSelectionMode
+import org.opened.app.core.ai.provider.ProviderDiagnostics
+import org.opened.app.core.ai.provider.TokenCostSummary
 import org.opened.app.core.datastore.UserPreferences
 
 @Immutable
@@ -43,6 +45,8 @@ data class SettingsUiState(
     val linkedBackupUri: String? = null,
     val maxOutputTokensOverride: Int = 0,
     val effectiveModelMaxOutputTokens: Int = org.opened.app.core.ai.MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
+    val tokenCostSummary: TokenCostSummary = TokenCostSummary(),
+    val providerDiagnostics: ProviderDiagnostics? = null,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null

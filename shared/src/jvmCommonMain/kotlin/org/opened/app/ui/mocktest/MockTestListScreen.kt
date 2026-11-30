@@ -95,6 +95,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.MockTestBatchPlanner
+import org.opened.app.core.ai.provider.AiCostAggregator
+import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -391,6 +393,7 @@ fun MockTestListScreen(
                                     test = test,
                                     savedCount = savedCount,
                                     courseName = matchedCourse?.studyPath?.topic,
+                                    testCost = uiState.testCosts[test.id],
                                     onTakeTest = { onTakeTest(test.id) },
                                     onViewResult = { onViewResult(test.id) },
                                     onResumeGeneration = { viewModel.resumeMockTest(test.id) },
@@ -787,6 +790,7 @@ private fun MockTestCard(
     test: MockTestEntity,
     savedCount: Int = test.totalQuestions,
     courseName: String? = null,
+    testCost: TestCostBreakdown? = null,
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
     onResumeGeneration: () -> Unit = {},
@@ -981,6 +985,14 @@ private fun MockTestCard(
                 Text(
                     text = formattedDate,
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (testCost != null && testCost.totalTokens > 0L) {
+                Text(
+                    text = "AI Usage: ${AiCostAggregator.formatTokens(testCost.totalTokens)} tokens (${AiCostAggregator.formatUsd(testCost.estimatedCostUsd)})",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

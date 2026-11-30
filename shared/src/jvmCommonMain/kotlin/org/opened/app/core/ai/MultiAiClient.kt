@@ -1,6 +1,7 @@
 package org.opened.app.core.ai
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -9,9 +10,11 @@ import kotlinx.coroutines.withContext
 import org.opened.app.core.ai.provider.AiCapabilityRegistry
 import org.opened.app.core.ai.provider.AiCompletionResponse
 import org.opened.app.core.ai.provider.AiTaskType
+import org.opened.app.core.ai.provider.AiUsageAttribution
 import org.opened.app.core.ai.provider.ConnectionTestResult
 import org.opened.app.core.ai.provider.ModelSelectionMode
 import org.opened.app.core.ai.provider.ProviderDiagnostics
+import org.opened.app.core.database.entity.AiUsageFeature
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
 import javax.inject.Inject
@@ -86,21 +89,35 @@ class MultiAiClient @Inject constructor(
         taskType: AiTaskType = AiTaskType.GENERAL
     ): String = generateContentDetailed(systemInstruction, prompt, isJson, taskType).text
 
+    private fun defaultAttributionForTaskType(taskType: AiTaskType): AiUsageAttribution {
+        val feature = when (taskType) {
+            AiTaskType.CURRICULUM_SYNTHESIS -> AiUsageFeature.SYLLABUS
+            AiTaskType.CHAPTER_LESSON -> AiUsageFeature.CHAPTER
+            AiTaskType.FLASHCARDS_QUIZ -> AiUsageFeature.MASTERY
+            AiTaskType.REFINEMENT_QA -> AiUsageFeature.REFINE_QA
+            AiTaskType.GENERAL -> AiUsageFeature.GENERAL
+        }
+        return AiUsageAttribution(feature = feature)
+    }
+
     suspend fun generateContentDetailed(
         systemInstruction: String,
         prompt: String,
         isJson: Boolean = false,
         taskType: AiTaskType = AiTaskType.GENERAL
-    ): AiCompletionResponse = withContext(Dispatchers.IO) {
-        val target = resolveActiveGenerationTarget(taskType)
-        val adapter = capabilityRegistry.getAdapter(target.provider)
-        adapter.generateContentDetailed(
-            model = target.model,
-            systemInstruction = systemInstruction,
-            prompt = prompt,
-            isJson = isJson,
-            maxOutputTokens = target.maxOutputTokens
-        )
+    ): AiCompletionResponse {
+        val attribution = currentCoroutineContext()[AiUsageAttribution] ?: defaultAttributionForTaskType(taskType)
+        return withContext(Dispatchers.IO + attribution) {
+            val target = resolveActiveGenerationTarget(taskType)
+            val adapter = capabilityRegistry.getAdapter(target.provider)
+            adapter.generateContentDetailed(
+                model = target.model,
+                systemInstruction = systemInstruction,
+                prompt = prompt,
+                isJson = isJson,
+                maxOutputTokens = target.maxOutputTokens
+            )
+        }
     }
 
     fun streamGenerateContent(
@@ -108,6 +125,8 @@ class MultiAiClient @Inject constructor(
         prompt: String,
         taskType: AiTaskType = AiTaskType.CHAPTER_LESSON
     ): Flow<String> = flow {
+        val startTime = System.currentTimeMillis()
+        val attribution = currentCoroutineContext()[AiUsageAttribution] ?: defaultAttributionForTaskType(taskType)
         val prefs = preferencesRepository.userPreferencesFlow.first()
         val provider = AiProvider.fromId(prefs.selectedProvider)
         val selectionMode = ModelSelectionMode.fromId(prefs.selectionMode)
@@ -124,12 +143,49 @@ class MultiAiClient @Inject constructor(
         )
 
         val adapter = capabilityRegistry.getAdapter(provider)
-        adapter.streamGenerateContent(
-            model = effectiveModel,
-            systemInstruction = systemInstruction,
-            prompt = prompt
-        ).collect { chunk ->
-            emit(chunk)
+        val capabilities = adapter.getCapabilities(effectiveModel)
+        var emittedChars = 0
+        try {
+            adapter.streamGenerateContent(
+                model = effectiveModel,
+                systemInstruction = systemInstruction,
+                prompt = prompt
+            ).collect { chunk ->
+                emittedChars += chunk.length
+                emit(chunk)
+            }
+            if (emittedChars > 0) {
+                capabilityRegistry.tokenUsageTracker.recordUsage(
+                    providerId = provider.id,
+                    modelId = effectiveModel,
+                    inputTokens = ((prompt.length + systemInstruction.length) / 4).coerceAtLeast(1),
+                    outputTokens = (emittedChars / 4).coerceAtLeast(1),
+                    costPerMillionInput = capabilities.inputCostPerMillion,
+                    costPerMillionOutput = capabilities.outputCostPerMillion,
+                    latencyMs = System.currentTimeMillis() - startTime,
+                    featureType = attribution.feature.name,
+                    testId = attribution.testId,
+                    pathId = attribution.pathId,
+                    isEstimatedTokens = true
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (emittedChars > 0) {
+                capabilityRegistry.tokenUsageTracker.recordUsage(
+                    providerId = provider.id,
+                    modelId = effectiveModel,
+                    inputTokens = ((prompt.length + systemInstruction.length) / 4).coerceAtLeast(1),
+                    outputTokens = (emittedChars / 4).coerceAtLeast(1),
+                    costPerMillionInput = capabilities.inputCostPerMillion,
+                    costPerMillionOutput = capabilities.outputCostPerMillion,
+                    latencyMs = System.currentTimeMillis() - startTime,
+                    featureType = attribution.feature.name,
+                    testId = attribution.testId,
+                    pathId = attribution.pathId,
+                    isEstimatedTokens = true
+                )
+            }
+            throw e
         }
     }.flowOn(Dispatchers.IO)
 

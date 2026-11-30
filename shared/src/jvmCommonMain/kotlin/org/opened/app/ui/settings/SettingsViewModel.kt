@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -18,6 +19,7 @@ import org.opened.app.core.ai.AiProviderModels
 import org.opened.app.core.ai.MockTestBatchPlanner
 import org.opened.app.core.ai.MultiAiClient
 import org.opened.app.core.ai.formatUserFriendlyAiError
+import org.opened.app.core.ai.provider.AiCostAggregator
 import org.opened.app.core.ai.provider.AiTaskType
 import org.opened.app.core.ai.provider.ModelSelectionMode
 import org.opened.app.core.datastore.UserPreferences
@@ -28,6 +30,7 @@ import org.opened.app.core.platform.PlatformBackupGateway
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.core.sync.SyncManager
 import org.opened.app.core.sync.SyncResult
+import org.opened.app.domain.repository.OpenEDRepository
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -39,7 +42,8 @@ class SettingsViewModel @Inject constructor(
     private val backupGateway: PlatformBackupGateway,
     private val multiAiClient: MultiAiClient,
     private val syncManager: SyncManager,
-    private val aiLearningEngine: AiLearningEngine
+    private val aiLearningEngine: AiLearningEngine,
+    private val repository: OpenEDRepository
 ) : ViewModel() {
 
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
@@ -59,6 +63,39 @@ class SettingsViewModel @Inject constructor(
     init {
         loadPreferences()
         checkKeyAndAuth()
+        observeTokenUsage()
+    }
+
+    private fun observeTokenUsage() {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            combine(
+                repository.getAllAiUsageLogsFlow(),
+                repository.getAllMockTestsFlow()
+            ) { logs, tests ->
+                AiCostAggregator.aggregate(logs, tests.associateBy { it.id }) to multiAiClient.getDiagnostics()
+            }.catch { _ -> }.collectLatest { (summary, diag) ->
+                _uiState.update {
+                    it.copy(
+                        tokenCostSummary = summary,
+                        providerDiagnostics = diag
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearTokenUsageLogs() {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            repository.clearAiUsageLogs()
+            multiAiClient.capabilityRegistry.tokenUsageTracker.clear()
+            _uiState.update {
+                it.copy(
+                    tokenCostSummary = AiCostAggregator.aggregate(emptyList()),
+                    providerDiagnostics = multiAiClient.getDiagnostics(),
+                    statusMessage = "Cleared token & cost history."
+                )
+            }
+        }
     }
 
     fun checkKeyAndAuth() {

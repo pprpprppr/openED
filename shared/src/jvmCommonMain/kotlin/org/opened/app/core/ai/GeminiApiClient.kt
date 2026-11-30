@@ -137,11 +137,19 @@ class GeminiApiClient @Inject constructor(
                 ?.joinToString("") { it.text }
                 .orEmpty()
             val finishReason = candidate?.finishReason
+            val usage = parsedResponse.usageMetadata
+            val promptTokens = usage?.promptTokenCount
+            val outputTokens = usage?.candidatesTokenCount
+                ?: if (usage?.totalTokenCount != null && promptTokens != null) {
+                    (usage.totalTokenCount - promptTokens).coerceAtLeast(0)
+                } else null
 
             AiCompletionResponse(
                 text = text,
                 finishReason = finishReason,
-                wasTruncated = AiCompletionResponse.isTruncatedStopReason(finishReason)
+                wasTruncated = AiCompletionResponse.isTruncatedStopReason(finishReason),
+                inputTokens = promptTokens,
+                outputTokens = outputTokens
             )
         }
     }

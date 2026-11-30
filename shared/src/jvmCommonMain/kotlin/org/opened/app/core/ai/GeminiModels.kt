@@ -28,8 +28,16 @@ data class GeminiGenerationConfig(
 )
 
 @Serializable
+data class GeminiUsageMetadata(
+    val promptTokenCount: Int? = null,
+    val candidatesTokenCount: Int? = null,
+    val totalTokenCount: Int? = null
+)
+
+@Serializable
 data class GeminiGenerateResponse(
     val candidates: List<GeminiCandidate>? = null,
+    val usageMetadata: GeminiUsageMetadata? = null,
     val error: GeminiErrorDetails? = null
 )
 

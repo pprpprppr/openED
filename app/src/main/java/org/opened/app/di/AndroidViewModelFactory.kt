@@ -51,7 +51,7 @@ class AndroidViewModelFactory @Inject constructor(
             modelClass.isAssignableFrom(MasteryViewModel::class.java) ->
                 MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
-                SettingsViewModel(apiKeyStore, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine) as T
+                SettingsViewModel(apiKeyStore, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine, repository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }

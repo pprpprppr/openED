@@ -116,10 +116,10 @@ class AnthropicProvider @Inject constructor(
 
                     // Extract usage if available
                     val usage = parsed["usage"]?.jsonObject
-                    val inputTokens = usage?.get("input_tokens")?.jsonPrimitive?.content?.toIntOrNull()
-                        ?: ((prompt.length + systemInstruction.length) / 4)
-                    val outputTokens = usage?.get("output_tokens")?.jsonPrimitive?.content?.toIntOrNull()
-                        ?: (textPart.length / 4)
+                    val reportedIn = usage?.get("input_tokens")?.jsonPrimitive?.content?.toIntOrNull()
+                    val reportedOut = usage?.get("output_tokens")?.jsonPrimitive?.content?.toIntOrNull()
+                    val inputTokens = reportedIn ?: ((prompt.length + systemInstruction.length) / 4)
+                    val outputTokens = reportedOut ?: (textPart.length / 4)
 
                     val latency = System.currentTimeMillis() - startTime
                     tokenUsageTracker.recordUsage(
@@ -129,7 +129,8 @@ class AnthropicProvider @Inject constructor(
                         outputTokens = outputTokens,
                         costPerMillionInput = capabilities.inputCostPerMillion,
                         costPerMillionOutput = capabilities.outputCostPerMillion,
-                        latencyMs = latency
+                        latencyMs = latency,
+                        isEstimatedTokens = (reportedIn == null || reportedOut == null)
                     )
 
                     AiCompletionResponse(

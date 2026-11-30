@@ -701,6 +701,14 @@ fun SettingsScreen(
                 }
             }
 
+            // 2b. Token & Cost Tracker Card
+            item {
+                TokenCostTrackerSection(
+                    summary = uiState.tokenCostSummary,
+                    onClearHistory = viewModel::clearTokenUsageLogs
+                )
+            }
+
             // 3. Dedicated Separate Custom System Instructions Card
             item {
                 ElevatedCard(

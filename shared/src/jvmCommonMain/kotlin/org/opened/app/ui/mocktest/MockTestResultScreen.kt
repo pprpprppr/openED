@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.core.ai.provider.AiCostAggregator
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.ui.components.RichMarkdownRenderer
 
@@ -206,6 +207,35 @@ fun MockTestResultScreen(
                             timeLimitMinutes = test.timeLimitMinutes,
                             totalAnswered = test.totalAnswered
                         )
+                    }
+
+                    uiState.tokenCost?.let { cost ->
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "AI Usage: ${AiCostAggregator.formatTokens(cost.totalTokens)} tokens (${cost.requests} calls)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Est. ${AiCostAggregator.formatUsd(cost.estimatedCostUsd)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Topic Breakdown Accordion Card

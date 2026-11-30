@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.MockTestBatchPlanner
+import org.opened.app.core.ai.provider.AiCostAggregator
+import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.StudyPathEntity
@@ -43,6 +45,7 @@ data class MockTestListUiState(
     val promptGenerationError: String? = null,
     val maxOutputTokens: Int = MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     val savedQuestionCounts: Map<String, Int> = emptyMap(),
+    val testCosts: Map<String, TestCostBreakdown> = emptyMap(),
     val errorMessage: String? = null
 )
 
@@ -78,15 +81,28 @@ class MockTestListViewModel @Inject constructor(
                 repository.getVisibleCoursesFlow(),
                 repository.getStudyPathSummariesFlow(),
                 testsFlow,
-                repository.getMockTestQuestionCountsFlow()
-            ) { visibleCourses, allSummaries, tests, counts ->
+                repository.getMockTestQuestionCountsFlow(),
+                repository.getAllAiUsageLogsFlow()
+            ) { visibleCourses, allSummaries, tests, counts, usageLogs ->
                 val testPathIds = tests.map { it.pathId }.toSet()
                 val grouping = allSummaries.filter { !it.isExamPrepAnchor || it.studyPath.id in testPathIds }
                 val specificCourse = if (pathId.isNotBlank()) allSummaries.find { it.studyPath.id == pathId } else null
-                Triple(visibleCourses to grouping, specificCourse to tests, counts)
-            }.collectLatest { (courseSplit, courseAndTests, counts) ->
-                val (visibleCourses, grouping) = courseSplit
-                val (specificCourse, tests) = courseAndTests
+                val costByTest = AiCostAggregator.aggregate(usageLogs, tests.associateBy { it.id })
+                    .byTest
+                    .associateBy { it.testId }
+                listOf(visibleCourses, grouping, specificCourse, tests, counts, costByTest)
+            }.collectLatest { tuple ->
+                @Suppress("UNCHECKED_CAST")
+                val visibleCourses = tuple[0] as List<StudyPathSummary>
+                @Suppress("UNCHECKED_CAST")
+                val grouping = tuple[1] as List<StudyPathSummary>
+                val specificCourse = tuple[2] as StudyPathSummary?
+                @Suppress("UNCHECKED_CAST")
+                val tests = tuple[3] as List<MockTestEntity>
+                @Suppress("UNCHECKED_CAST")
+                val counts = tuple[4] as Map<String, Int>
+                @Suppress("UNCHECKED_CAST")
+                val costByTest = tuple[5] as Map<String, TestCostBreakdown>
                 _uiState.update { state ->
                     val filtered = applyFilters(tests, state.selectedCategory, state.selectedCourseFilter)
                     state.copy(
@@ -96,6 +112,7 @@ class MockTestListViewModel @Inject constructor(
                         allMockTests = tests,
                         mockTests = filtered,
                         savedQuestionCounts = counts,
+                        testCosts = costByTest,
                         isLoading = false
                     )
                 }

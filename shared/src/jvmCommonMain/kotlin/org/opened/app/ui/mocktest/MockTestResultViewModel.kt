@@ -6,8 +6,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.opened.app.core.ai.provider.AiCostAggregator
+import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.model.MockTestWithQuestions
@@ -33,6 +36,7 @@ data class TopicMasteryItem(
 data class MockTestResultUiState(
     val testId: String = "",
     val testWithQuestions: MockTestWithQuestions? = null,
+    val tokenCost: TestCostBreakdown? = null,
     val selectedFilter: ResultFilter = ResultFilter.ALL,
     val isLoading: Boolean = false
 ) {
@@ -72,10 +76,14 @@ class MockTestResultViewModel @Inject constructor(
                 val sorted = directTwq.copy(questions = directTwq.questions.sortedBy { it.questionIndex })
                 _uiState.update { it.copy(testWithQuestions = sorted, isLoading = false) }
             }
-            repository.getMockTestWithQuestionsFlow(testId).collect { twq ->
+            combine(
+                repository.getMockTestWithQuestionsFlow(testId),
+                repository.getAiUsageLogsForTestFlow(testId)
+            ) { twq, logs -> twq to logs }.collect { (twq, logs) ->
                 if (twq != null) {
                     val sorted = twq.copy(questions = twq.questions.sortedBy { it.questionIndex })
-                    _uiState.update { it.copy(testWithQuestions = sorted, isLoading = false) }
+                    val testCost = AiCostAggregator.aggregate(logs, mapOf(twq.test.id to twq.test)).byTest.firstOrNull()
+                    _uiState.update { it.copy(testWithQuestions = sorted, tokenCost = testCost, isLoading = false) }
                 } else if (directTwq == null) {
                     _uiState.update { it.copy(isLoading = false) }
                 }

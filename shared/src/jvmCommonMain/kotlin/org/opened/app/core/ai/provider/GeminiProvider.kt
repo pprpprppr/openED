@@ -93,8 +93,9 @@ class GeminiProvider @Inject constructor(
                 geminiApiClient.generateContentDetailed(model, request)
             }
             val latency = System.currentTimeMillis() - startTime
-            val approxInputTokens = (prompt.length + systemInstruction.length) / 4
-            val approxOutputTokens = result.text.length / 4
+            val approxInputTokens = result.inputTokens ?: ((prompt.length + systemInstruction.length) / 4)
+            val approxOutputTokens = result.outputTokens ?: (result.text.length / 4)
+            val isEstimated = result.inputTokens == null || result.outputTokens == null
 
             tokenUsageTracker.recordUsage(
                 providerId = provider.id,
@@ -103,7 +104,8 @@ class GeminiProvider @Inject constructor(
                 outputTokens = approxOutputTokens,
                 costPerMillionInput = capabilities.inputCostPerMillion,
                 costPerMillionOutput = capabilities.outputCostPerMillion,
-                latencyMs = latency
+                latencyMs = latency,
+                isEstimatedTokens = isEstimated
             )
             result
         } catch (e: Exception) {

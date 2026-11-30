@@ -124,10 +124,10 @@ class OpenAiProvider @Inject constructor(
                     val finishReason = firstChoice?.get("finish_reason")?.jsonPrimitive?.content
 
                     val usage = parsed["usage"]?.jsonObject
-                    val inputTokens = usage?.get("prompt_tokens")?.jsonPrimitive?.content?.toIntOrNull()
-                        ?: ((prompt.length + systemInstruction.length) / 4)
-                    val outputTokens = usage?.get("completion_tokens")?.jsonPrimitive?.content?.toIntOrNull()
-                        ?: (content.length / 4)
+                    val reportedIn = usage?.get("prompt_tokens")?.jsonPrimitive?.content?.toIntOrNull()
+                    val reportedOut = usage?.get("completion_tokens")?.jsonPrimitive?.content?.toIntOrNull()
+                    val inputTokens = reportedIn ?: ((prompt.length + systemInstruction.length) / 4)
+                    val outputTokens = reportedOut ?: (content.length / 4)
 
                     val latency = System.currentTimeMillis() - startTime
                     tokenUsageTracker.recordUsage(
@@ -137,7 +137,8 @@ class OpenAiProvider @Inject constructor(
                         outputTokens = outputTokens,
                         costPerMillionInput = capabilities.inputCostPerMillion,
                         costPerMillionOutput = capabilities.outputCostPerMillion,
-                        latencyMs = latency
+                        latencyMs = latency,
+                        isEstimatedTokens = (reportedIn == null || reportedOut == null)
                     )
 
                     AiCompletionResponse(

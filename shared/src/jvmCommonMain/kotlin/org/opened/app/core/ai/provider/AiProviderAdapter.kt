@@ -9,7 +9,9 @@ import org.opened.app.core.ai.AiProvider
 data class AiCompletionResponse(
     val text: String,
     val finishReason: String? = null,
-    val wasTruncated: Boolean = isTruncatedStopReason(finishReason)
+    val wasTruncated: Boolean = isTruncatedStopReason(finishReason),
+    val inputTokens: Int? = null,
+    val outputTokens: Int? = null
 ) {
     companion object {
         fun isTruncatedStopReason(reason: String?): Boolean {

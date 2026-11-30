@@ -1,7 +1,9 @@
 package org.opened.app.core.ai
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -27,7 +29,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.opened.app.core.ai.provider.AiCompletionResponse
+import org.opened.app.core.ai.provider.AiUsageAttribution
 import org.opened.app.core.ai.provider.NonRetryableHttpException
+import org.opened.app.core.ai.provider.withAiUsageAttribution
+import org.opened.app.core.database.entity.AiUsageFeature
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
@@ -63,6 +68,15 @@ class AiLearningEngine @Inject constructor(
     val generationProgress: StateFlow<GenerationProgress> = _generationProgress.asStateFlow()
 
     private val activeGeneratingTestIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val usagePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        multiAiClient.capabilityRegistry.tokenUsageTracker.setPersistenceListener { log ->
+            usagePersistenceScope.launch {
+                runCatching { repository.recordAiUsageLog(log) }
+            }
+        }
+    }
 
     fun activeGeneratingTestIdsSnapshot(): Set<String> = activeGeneratingTestIds.toSet()
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -173,11 +187,13 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 customInstructionsOverride = customInstructionsOverride
             )
 
-            val rawOutput = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = true
-            )
+            val rawOutput = withAiUsageAttribution(AiUsageFeature.SYLLABUS) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = true
+                )
+            }
             val cleanedJson = cleanJsonOutput(rawOutput)
             val response = json.decodeFromString(DiagnosticQuestionsResponse.serializer(), cleanedJson)
             val seenIds = mutableSetOf<String>()
@@ -222,12 +238,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 tutorPersonaOverride = tutorPersonaOverride,
                 customInstructionsOverride = customInstructionsOverride
             )
-            val rawOutput = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = true,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.CURRICULUM_SYNTHESIS
-            )
+            val rawOutput = withAiUsageAttribution(AiUsageFeature.SYLLABUS) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = true,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.CURRICULUM_SYNTHESIS
+                )
+            }
             val cleanedJson = cleanJsonOutput(rawOutput)
             val parsed = json.decodeFromString(SyllabusResponse.serializer(), cleanedJson)
             parsed.copy(userLevel = userLevel.ifBlank { parsed.userLevel })
@@ -326,12 +344,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 userLevel = studyPath.userLevel,
                 domain = domain
             )
-            val rawOutput = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = true,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.CURRICULUM_SYNTHESIS
-            )
+            val rawOutput = withAiUsageAttribution(AiUsageFeature.SYLLABUS) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = true,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.CURRICULUM_SYNTHESIS
+                )
+            }
             val cleanedJson = cleanJsonOutput(rawOutput)
             val response = json.decodeFromString(ExpandCourseResponse.serializer(), cleanedJson)
 
@@ -423,7 +443,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 systemInstruction = effectiveSystemInstruction,
                 prompt = prompt,
                 taskType = org.opened.app.core.ai.provider.AiTaskType.CHAPTER_LESSON
-            ).collect { chunk ->
+            ).flowOn(AiUsageAttribution(AiUsageFeature.CHAPTER, pathId = chapter.pathId)).collect { chunk ->
                 accumulatedText.append(chunk)
                 emit(chunk)
             }
@@ -496,12 +516,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 domain = domain
             )
 
-            var replacement = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = false,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.REFINEMENT_QA
-            ).trim()
+            var replacement = withAiUsageAttribution(AiUsageFeature.REFINE_QA, pathId = chapter.pathId) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = false,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.REFINEMENT_QA
+                )
+            }.trim()
 
             if (domain != AcademicDomain.SOFTWARE_AND_CS) {
                 replacement = sanitizeNonCsCodeBlocks(replacement)
@@ -556,12 +578,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 customInstructionsOverride = studyPath?.customPrompt?.ifBlank { null }
             )
 
-            val answer = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = false,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.REFINEMENT_QA
-            ).trim()
+            val answer = withAiUsageAttribution(AiUsageFeature.REFINE_QA, pathId = chapter.pathId) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = false,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.REFINEMENT_QA
+                )
+            }.trim()
             repository.addChapterQa(chapterId, question, answer)
         }
     }
@@ -604,12 +628,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             )
 
             val prompt = Prompts.adaptiveQuizPrompt(chapter.title, chapter.markdownContent)
-            val raw = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = true,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
-            )
+            val raw = withAiUsageAttribution(AiUsageFeature.MASTERY, pathId = chapter.pathId) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = true,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
+                )
+            }
             val cleaned = cleanJsonOutput(raw)
             json.decodeFromString(AdaptiveQuizResponse.serializer(), cleaned)
         }
@@ -634,12 +660,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             )
 
             val prompt = Prompts.feynmanEvaluationPrompt(chapter.title, chapter.markdownContent, userExplanation)
-            val raw = multiAiClient.generateContent(
-                systemInstruction = effectiveSystemInstruction,
-                prompt = prompt,
-                isJson = true,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
-            )
+            val raw = withAiUsageAttribution(AiUsageFeature.MASTERY, pathId = chapter.pathId) {
+                multiAiClient.generateContent(
+                    systemInstruction = effectiveSystemInstruction,
+                    prompt = prompt,
+                    isJson = true,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
+                )
+            }
             val cleaned = cleanJsonOutput(raw)
             json.decodeFromString(FeynmanEvaluationResponse.serializer(), cleaned)
         }
@@ -658,12 +686,14 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             val systemInstruction = """
 You are an expert pedagogical prompt engineer. Generate an actionable, concise, and structured system instruction prompt for an AI personal tutor based on the user's requirements. Output ONLY the raw instruction text without commentary or markdown code fences.
             """.trimIndent()
-            val rawOutput = multiAiClient.generateContent(
-                systemInstruction = systemInstruction,
-                prompt = prompt,
-                isJson = false,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.GENERAL
-            )
+            val rawOutput = withAiUsageAttribution(AiUsageFeature.PROMPT_ARCHITECT) {
+                multiAiClient.generateContent(
+                    systemInstruction = systemInstruction,
+                    prompt = prompt,
+                    isJson = false,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.GENERAL
+                )
+            }
             rawOutput.trim()
                 .removeSurrounding("```markdown", "```")
                 .removeSurrounding("```", "```")
@@ -769,12 +799,14 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
             val systemInstruction = """
 You are an expert psychometrician and high-stakes test design prompt architect. Generate an authoritative, high-yield system instruction prompt for generating mock exam questions based on the user's exam goals. Output ONLY the raw instruction text without commentary or markdown code fences.
             """.trimIndent()
-            val rawOutput = multiAiClient.generateContent(
-                systemInstruction = systemInstruction,
-                prompt = prompt,
-                isJson = false,
-                taskType = org.opened.app.core.ai.provider.AiTaskType.GENERAL
-            )
+            val rawOutput = withAiUsageAttribution(AiUsageFeature.PROMPT_ARCHITECT) {
+                multiAiClient.generateContent(
+                    systemInstruction = systemInstruction,
+                    prompt = prompt,
+                    isJson = false,
+                    taskType = org.opened.app.core.ai.provider.AiTaskType.GENERAL
+                )
+            }
             rawOutput.trim()
                 .removeSurrounding("```markdown", "```")
                 .removeSurrounding("```", "```")
@@ -1105,24 +1137,26 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             activeGeneratingTestIds.add(testId)
             try {
-                executePlannedMockTestBatches(
-                    testId = testId,
-                    questionsToGenerate = targetTotal,
-                    targetTotalCount = targetTotal,
-                    courseTitle = courseTitle,
-                    courseTopic = courseTopic,
-                    examCategory = examCategory,
-                    targetExamName = targetExamName,
-                    topicList = topicList,
-                    customPrompt = effectiveCustomPrompt,
-                    priorPathQuestions = previousQuestions,
-                    seenNormalizedStems = seenNormalizedStems,
-                    allQuestions = allQuestions,
-                    onBatchQuestionsAdded = { batchEntities ->
-                        repository.appendMockTestQuestions(batchEntities)
-                    },
-                    onProgress = onProgress
-                )
+                withAiUsageAttribution(AiUsageFeature.MOCK_TEST_GEN, testId = testId, pathId = pathId) {
+                    executePlannedMockTestBatches(
+                        testId = testId,
+                        questionsToGenerate = targetTotal,
+                        targetTotalCount = targetTotal,
+                        courseTitle = courseTitle,
+                        courseTopic = courseTopic,
+                        examCategory = examCategory,
+                        targetExamName = targetExamName,
+                        topicList = topicList,
+                        customPrompt = effectiveCustomPrompt,
+                        priorPathQuestions = previousQuestions,
+                        seenNormalizedStems = seenNormalizedStems,
+                        allQuestions = allQuestions,
+                        onBatchQuestionsAdded = { batchEntities ->
+                            repository.appendMockTestQuestions(batchEntities)
+                        },
+                        onProgress = onProgress
+                    )
+                }
             } catch (t: Throwable) {
                 withContext(NonCancellable) {
                     if (allQuestions.isNotEmpty()) {
@@ -1251,24 +1285,26 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             activeGeneratingTestIds.add(testId)
             try {
                 if (remainingCount > 0) {
-                    executePlannedMockTestBatches(
-                        testId = test.id,
-                        questionsToGenerate = remainingCount,
-                        targetTotalCount = targetCount,
-                        courseTitle = courseTitle,
-                        courseTopic = courseTopic,
-                        examCategory = test.examCategory,
-                        targetExamName = test.targetExamName,
-                        topicList = topicList,
-                        customPrompt = effectiveCustomPrompt,
-                        priorPathQuestions = previousQuestions,
-                        seenNormalizedStems = seenNormalizedStems,
-                        allQuestions = allQuestions,
-                        onBatchQuestionsAdded = { batchEntities ->
-                            repository.appendMockTestQuestions(batchEntities)
-                        },
-                        onProgress = onProgress
-                    )
+                    withAiUsageAttribution(AiUsageFeature.MOCK_TEST_GEN, testId = test.id, pathId = test.pathId) {
+                        executePlannedMockTestBatches(
+                            testId = test.id,
+                            questionsToGenerate = remainingCount,
+                            targetTotalCount = targetCount,
+                            courseTitle = courseTitle,
+                            courseTopic = courseTopic,
+                            examCategory = test.examCategory,
+                            targetExamName = test.targetExamName,
+                            topicList = topicList,
+                            customPrompt = effectiveCustomPrompt,
+                            priorPathQuestions = previousQuestions,
+                            seenNormalizedStems = seenNormalizedStems,
+                            allQuestions = allQuestions,
+                            onBatchQuestionsAdded = { batchEntities ->
+                                repository.appendMockTestQuestions(batchEntities)
+                            },
+                            onProgress = onProgress
+                        )
+                    }
                 }
             } catch (t: Throwable) {
                 withContext(NonCancellable) {

@@ -38,6 +38,7 @@ class OllamaCompatibleProvider @Inject constructor(
     override val provider: AiProvider = AiProvider.CUSTOM
 
     private val liveMaxOutputTokens = ConcurrentHashMap<String, Int>()
+    private val livePricingPerMillion = ConcurrentHashMap<String, Pair<Double, Double>>()
 
     fun recordDiscoveredModelLimit(modelId: String, maxCompletionTokens: Int) {
         if (modelId.isNotBlank() && maxCompletionTokens > 0) {
@@ -84,7 +85,8 @@ class OllamaCompatibleProvider @Inject constructor(
         val startTime = System.currentTimeMillis()
         val apiKey = secureApiKeyStorage.getApiKeyForProvider(AiProvider.CUSTOM).orEmpty()
         val url = "${getBaseUrl()}/chat/completions"
-        val effectiveMaxTokens = (maxOutputTokens ?: getCapabilities(model).maxOutputTokens)
+        val capabilities = getCapabilities(model)
+        val effectiveMaxTokens = (maxOutputTokens ?: capabilities.maxOutputTokens)
             .coerceAtLeast(MockTestBatchPlanner.MIN_OVERRIDE_TOKENS)
 
         val effectiveSystem = if (isJson) {
@@ -141,17 +143,21 @@ class OllamaCompatibleProvider @Inject constructor(
                     val finishReason = firstChoice?.get("finish_reason")?.jsonPrimitive?.content
 
                     val latency = System.currentTimeMillis() - startTime
-                    val approxIn = (prompt.length + systemInstruction.length) / 4
-                    val approxOut = content.length / 4
+                    val usage = parsed["usage"]?.jsonObject
+                    val reportedIn = usage?.get("prompt_tokens")?.jsonPrimitive?.content?.toIntOrNull()
+                    val reportedOut = usage?.get("completion_tokens")?.jsonPrimitive?.content?.toIntOrNull()
+                    val approxIn = reportedIn ?: ((prompt.length + systemInstruction.length) / 4)
+                    val approxOut = reportedOut ?: (content.length / 4)
 
                     tokenUsageTracker.recordUsage(
                         providerId = provider.id,
                         modelId = model,
                         inputTokens = approxIn,
                         outputTokens = approxOut,
-                        costPerMillionInput = 0.0,
-                        costPerMillionOutput = 0.0,
-                        latencyMs = latency
+                        costPerMillionInput = capabilities.inputCostPerMillion,
+                        costPerMillionOutput = capabilities.outputCostPerMillion,
+                        latencyMs = latency,
+                        isEstimatedTokens = (reportedIn == null || reportedOut == null)
                     )
 
                     AiCompletionResponse(
@@ -298,6 +304,9 @@ class OllamaCompatibleProvider @Inject constructor(
                         extractReportedMaxOutputTokens(obj)?.let { limit ->
                             recordDiscoveredModelLimit(id, limit)
                         }
+                        extractPricingPerMillion(obj)?.let { pricing ->
+                            livePricingPerMillion[id] = pricing
+                        }
                         id
                     } else null
                 }
@@ -307,6 +316,7 @@ class OllamaCompatibleProvider @Inject constructor(
 
     override fun getCapabilities(model: String): ModelCapability {
         val maxOutput = liveMaxOutputTokens[model] ?: MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS
+        val (inCost, outCost) = livePricingPerMillion[model] ?: (0.0 to 0.0)
         return ModelCapability(
             modelId = model,
             displayName = model,
@@ -315,14 +325,20 @@ class OllamaCompatibleProvider @Inject constructor(
             supportsVision = false,
             isReasoning = false,
             contextWindowTokens = 32_000,
-            inputCostPerMillion = 0.0,
-            outputCostPerMillion = 0.0,
+            inputCostPerMillion = inCost,
+            outputCostPerMillion = outCost,
             tier = ModelTier.BALANCED,
             maxOutputTokens = maxOutput
         )
     }
 
     companion object {
+        fun extractPricingPerMillion(modelObj: JsonObject): Pair<Double, Double>? {
+            val pricing = modelObj["pricing"] as? JsonObject ?: return null
+            val promptPerToken = pricing["prompt"]?.jsonPrimitive?.content?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: return null
+            val completionPerToken = pricing["completion"]?.jsonPrimitive?.content?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+            return (promptPerToken * 1_000_000.0) to (completionPerToken * 1_000_000.0)
+        }
         /**
          * Extracts reported max completion tokens from OpenRouter (`/models` ->
          * `top_provider.max_completion_tokens` or top-level `max_completion_tokens`)
