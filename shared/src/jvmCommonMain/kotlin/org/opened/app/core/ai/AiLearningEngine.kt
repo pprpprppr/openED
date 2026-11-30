@@ -44,6 +44,7 @@ import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.QuestionType
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.model.ChapterStatus
+import org.opened.app.core.database.model.ExamPatternCatalog
 import org.opened.app.core.database.model.resolvePromotedCourseLevel
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
@@ -811,6 +812,124 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 .removeSurrounding("```markdown", "```")
                 .removeSurrounding("```", "```")
                 .trim()
+        }
+    }
+
+    suspend fun regenerateSingleQuestion(
+        testId: String,
+        questionId: String,
+        reportReason: String
+    ): Result<MockTestQuestionEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            val test = requireNotNull(repository.getMockTestById(testId)) { "Mock test not found: $testId" }
+            val allQuestions = repository.getQuestionsForTest(testId)
+            val oldQuestion = requireNotNull(allQuestions.firstOrNull { it.id == questionId }) {
+                "Question not found in test: $questionId"
+            }
+            val pathWithModules = repository.getStudyPathWithModules(test.pathId)
+            val courseTitle = pathWithModules?.studyPath?.title ?: test.title
+            val courseTopic = pathWithModules?.studyPath?.topic ?: test.targetExamName.ifBlank { test.title }
+            val effectiveCustomPrompt = pathWithModules?.studyPath?.customPrompt.orEmpty()
+            val prefs = preferencesRepository.userPreferencesFlow.first()
+
+            val otherQuestions = allQuestions.filter { it.id != questionId }
+            val forbiddenStems = otherQuestions.mapNotNull { normalizeQuestionStem(it.questionText).takeIf(String::isNotBlank) }
+                .toHashSet().apply {
+                    val oldStem = normalizeQuestionStem(oldQuestion.questionText)
+                    if (oldStem.isNotBlank()) add(oldStem)
+                }
+            val existingPreview = otherQuestions.map { "${it.questionIndex + 1}. ${it.questionText.take(100)}" }
+
+            val prompt = Prompts.regenerateMockTestQuestionPrompt(
+                courseTitle = courseTitle,
+                courseTopic = courseTopic,
+                examCategory = test.examCategory.name,
+                targetExamName = test.targetExamName,
+                sectionName = oldQuestion.sectionName,
+                badQuestionTopic = oldQuestion.topic,
+                badQuestionText = oldQuestion.questionText,
+                reportReason = reportReason.ifBlank { "Quality / ambiguity issue" },
+                existingOtherStems = existingPreview,
+                customPrompt = effectiveCustomPrompt
+            )
+
+            var chosen: MockTestQuestionItem? = null
+            var lastError: Exception? = null
+            for (attempt in 1..2) {
+                try {
+                    val completion = withAiUsageAttribution(
+                        feature = AiUsageFeature.QUESTION_REGEN,
+                        testId = test.id,
+                        pathId = test.pathId
+                    ) {
+                        multiAiClient.generateContentDetailed(
+                            systemInstruction = prefs.customSystemInstructions,
+                            prompt = prompt,
+                            isJson = true,
+                            taskType = org.opened.app.core.ai.provider.AiTaskType.FLASHCARDS_QUIZ
+                        )
+                    }
+                    val parsed = parseMockTestBatchDetailed(completion.text, wasTruncated = completion.wasTruncated)
+                    val unique = parsed.questions.firstOrNull { cand ->
+                        val norm = normalizeQuestionStem(cand.question)
+                        norm.isNotBlank() && norm !in forbiddenStems
+                    } ?: parsed.questions.firstOrNull()
+
+                    if (unique != null) {
+                        chosen = unique
+                        break
+                    }
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+
+            val pickedItem = chosen ?: throw (lastError
+                ?: IllegalStateException("AI did not return a valid replacement question."))
+
+            val isMulti = pickedItem.type.equals("MULTI_SELECT", ignoreCase = true) || pickedItem.correctAnswers.size > 1
+            val sanitizedOptions = pickedItem.options.map { sanitizeMockTestText(it) }
+            val safeCorrectIdx = pickedItem.correctIndex.coerceIn(0, (sanitizedOptions.size - 1).coerceAtLeast(0))
+            val sanitizedCorrectAnswers = if (pickedItem.correctAnswers.isNotEmpty()) {
+                pickedItem.correctAnswers.map { sanitizeMockTestText(it) }
+            } else {
+                listOfNotNull(sanitizedOptions.getOrNull(safeCorrectIdx))
+            }
+
+            val updatedQuestion = oldQuestion.copy(
+                topic = pickedItem.topic.ifBlank { oldQuestion.topic.ifBlank { courseTopic } },
+                questionText = sanitizeMockTestText(pickedItem.question),
+                optionsJson = MockTestQuestionEntity.createOptionsJson(sanitizedOptions),
+                correctOptionIndex = safeCorrectIdx,
+                explanation = sanitizeMockTestText(pickedItem.explanation),
+                userSelectedOption = -1,
+                userSelectedAnswers = emptyList(),
+                isFlagged = false,
+                questionType = if (isMulti) QuestionType.MULTI_SELECT else QuestionType.SINGLE_CHOICE,
+                correctAnswers = sanitizedCorrectAnswers,
+                timeSpentSeconds = 0,
+                regenerationCount = oldQuestion.regenerationCount + 1,
+                reportReason = reportReason.trim()
+            )
+
+            repository.replaceMockTestQuestion(updatedQuestion)
+
+            if (test.status == MockTestStatus.COMPLETED) {
+                val updatedList = allQuestions.map { if (it.id == updatedQuestion.id) updatedQuestion else it }
+                val evaluation = ExamPatternCatalog.evaluateScore(test, updatedList)
+                repository.updateMockTest(
+                    test.copy(
+                        score = evaluation.percentage,
+                        rawMarks = evaluation.rawMarks,
+                        maxMarks = evaluation.maxMarks,
+                        passedCutoffs = evaluation.passedCutoffs,
+                        totalCorrect = evaluation.totalCorrect,
+                        totalAnswered = updatedList.count { it.isAnswered }
+                    )
+                )
+            }
+
+            updatedQuestion
         }
     }
 

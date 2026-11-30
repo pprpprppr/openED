@@ -1184,4 +1184,59 @@ RESPOND ONLY WITH A VALID JSON OBJECT MATCHING THIS EXACT SCHEMA:
 Do not include any intro, outro, or markdown code fence backticks around the json. Return pure, valid JSON only.
 """.trimIndent()
     }
+
+    fun regenerateMockTestQuestionPrompt(
+        courseTitle: String,
+        courseTopic: String,
+        examCategory: String,
+        targetExamName: String,
+        sectionName: String,
+        badQuestionTopic: String,
+        badQuestionText: String,
+        reportReason: String,
+        existingOtherStems: List<String>,
+        customPrompt: String = ""
+    ): String {
+        val sectionClause = if (sectionName.isNotBlank()) "Section: \"$sectionName\"\n" else ""
+        val examTarget = if (targetExamName.isNotBlank()) targetExamName else examCategory
+        val avoidList = if (existingOtherStems.isNotEmpty()) {
+            "DO NOT DUPLICATE ANY OF THESE EXISTING TEST QUESTIONS:\n" +
+                existingOtherStems.take(35).joinToString("\n") { "- $it" }
+        } else ""
+        val customClause = if (customPrompt.isNotBlank()) "CUSTOM EXAM INSTRUCTIONS:\n$customPrompt\n" else ""
+
+        return """
+You are a senior psychometric exam editor repairing ONE flawed question in a mock exam for openED.
+Course: "$courseTitle" ($courseTopic)
+Exam Standard: $examCategory ($examTarget)
+${sectionClause}Topic Focus: "${badQuestionTopic.ifBlank { courseTopic }}"
+
+REPORTED DEFECT / USER FEEDBACK:
+"$reportReason"
+
+FLAWED QUESTION TO REPLACE:
+"$badQuestionText"
+
+$customClause$avoidList
+
+REQUIREMENTS:
+1. Generate EXACTLY 1 completely new, unambiguous, rock-solid replacement question in the same topic & section (${badQuestionTopic.ifBlank { courseTopic }}).
+2. Directly fix all defects noted in the report (verify numerical calculations, ensure only the marked answer(s) are unambiguously correct, clean LaTeX math and clean plain text without [[wiki-links]] or decorative symbols ✦/★).
+3. Include EXACTLY 4 distinct non-empty options, clear answer keys, and a concise 1-2 sentence explanation (under 45 words).
+4. Return ONLY valid raw JSON matching:
+{
+  "questions": [
+    {
+      "topic": "${badQuestionTopic.ifBlank { courseTopic }}",
+      "question": "Replacement question stem...",
+      "type": "SINGLE_CHOICE",
+      "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
+      "correctIndex": 0,
+      "correctAnswers": ["Option 1"],
+      "explanation": "Concise justification..."
+    }
+  ]
+}
+""".trimIndent()
+    }
 }

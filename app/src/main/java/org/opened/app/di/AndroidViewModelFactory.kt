@@ -47,7 +47,7 @@ class AndroidViewModelFactory @Inject constructor(
             modelClass.isAssignableFrom(TakeMockTestViewModel::class.java) ->
                 TakeMockTestViewModel(repository, aiLearningEngine) as T
             modelClass.isAssignableFrom(MockTestResultViewModel::class.java) ->
-                MockTestResultViewModel(repository) as T
+                MockTestResultViewModel(repository, aiLearningEngine) as T
             modelClass.isAssignableFrom(MasteryViewModel::class.java) ->
                 MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->

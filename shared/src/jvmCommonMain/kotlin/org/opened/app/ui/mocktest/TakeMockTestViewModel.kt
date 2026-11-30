@@ -34,6 +34,8 @@ data class TakeMockTestUiState(
     val showPalette: Boolean = false,
     val showSubmitConfirmDialog: Boolean = false,
     val isSubmitting: Boolean = false,
+    val regeneratingQuestionId: String? = null,
+    val actionMessage: String? = null,
     val errorMessage: String? = null
 ) {
     val currentQuestion: MockTestQuestionEntity?
@@ -448,6 +450,53 @@ class TakeMockTestViewModel @Inject constructor(
 
     fun dismissSubmitConfirmation() {
         _uiState.update { it.copy(showSubmitConfirmDialog = false) }
+    }
+
+    fun clearActionMessage() {
+        _uiState.update { it.copy(actionMessage = null) }
+    }
+
+    fun reportAndRegenerateQuestion(questionId: String, reason: String) {
+        val currentTwq = _uiState.value.testWithQuestions ?: return
+        if (_uiState.value.regeneratingQuestionId != null) return
+
+        _uiState.update { it.copy(regeneratingQuestionId = questionId, errorMessage = null, actionMessage = null) }
+        viewModelScope.launch {
+            aiLearningEngine.regenerateSingleQuestion(
+                testId = currentTwq.test.id,
+                questionId = questionId,
+                reportReason = reason
+            ).fold(
+                onSuccess = { replacement ->
+                    pendingLocalMutations.incrementAndGet()
+                    try {
+                        val latestTwq = _uiState.value.testWithQuestions ?: currentTwq
+                        val updatedQuestions = latestTwq.questions.map { if (it.id == replacement.id) replacement else it }
+                        val updatedTest = latestTwq.test.copy(totalAnswered = updatedQuestions.count { it.isAnswered })
+                        persistenceMutex.withLock {
+                            repository.updateMockTest(updatedTest)
+                        }
+                        _uiState.update {
+                            it.copy(
+                                testWithQuestions = latestTwq.copy(test = updatedTest, questions = updatedQuestions),
+                                regeneratingQuestionId = null,
+                                actionMessage = "Replaced Q${replacement.questionIndex + 1} cleanly."
+                            )
+                        }
+                    } finally {
+                        pendingLocalMutations.decrementAndGet()
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            regeneratingQuestionId = null,
+                            errorMessage = error.localizedMessage ?: "Failed to regenerate question."
+                        )
+                    }
+                }
+            )
+        }
     }
 
     fun submitTest(onCompleted: (String) -> Unit) {

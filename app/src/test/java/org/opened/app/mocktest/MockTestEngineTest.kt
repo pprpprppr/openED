@@ -1686,6 +1686,99 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertNotNull(repo.studyPaths["anchor-full"])
     }
 
+    @Test
+    fun testReportAndRegenerateSingleQuestionReplacesSlotAndRecomputesCompletedScore() = runBlocking {
+        val repo = InMemoryMockTestRepository()
+        repo.saveStudyPath(StudyPathEntity("p-1", "Systems", "OS", "INTERMEDIATE", "[]"))
+        val test = MockTestEntity(
+            id = "t-regen",
+            pathId = "p-1",
+            title = "OS Exam",
+            examCategory = ExamCategory.ENTRANCE,
+            targetExamName = "GATE CSE",
+            totalQuestions = 2,
+            timeLimitMinutes = 10,
+            status = MockTestStatus.COMPLETED,
+            score = 50,
+            totalCorrect = 1,
+            totalAnswered = 2
+        )
+        val q0 = MockTestQuestionEntity(
+            id = "q0",
+            testId = "t-regen",
+            questionIndex = 0,
+            topic = "Scheduling",
+            questionText = "Keep Q0 intact?",
+            optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("Yes", "No", "Maybe", "None")),
+            correctOptionIndex = 0,
+            explanation = "Q0 explanation.",
+            userSelectedOption = 0,
+            correctAnswers = listOf("Yes"),
+            userSelectedAnswers = listOf("Yes"),
+            sectionName = "Core CS",
+            positiveMarks = 2.0f,
+            negativeMarks = 0.67f
+        )
+        val q1Bad = MockTestQuestionEntity(
+            id = "q1",
+            testId = "t-regen",
+            questionIndex = 1,
+            topic = "Deadlocks",
+            questionText = "Ambiguous broken question text",
+            optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("A", "B", "C", "D")),
+            correctOptionIndex = 0,
+            explanation = "Broken.",
+            userSelectedOption = 1,
+            correctAnswers = listOf("A"),
+            userSelectedAnswers = listOf("B"),
+            sectionName = "Core CS",
+            positiveMarks = 2.0f,
+            negativeMarks = 0.67f
+        )
+        repo.saveMockTestWithQuestions(test, listOf(q0, q1Bad))
+
+        val adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { prompt ->
+            assertTrue(prompt.contains("Wrong answer key"))
+            assertTrue(prompt.contains("Ambiguous broken question text"))
+            assertTrue(prompt.contains("Keep Q0 intact?"))
+            AiCompletionResponse(
+                text = """
+                {
+                  "questions": [
+                    {
+                      "topic": "Deadlocks",
+                      "question": "Which condition is sufficient when paired with others in Coffman deadlock characterization?",
+                      "type": "SINGLE_CHOICE",
+                      "options": ["Circular Wait", "Spooling", "Paging", "TLB Flush"],
+                      "correctIndex": 0,
+                      "correctAnswers": ["Circular Wait"],
+                      "explanation": "Coffman requires mutual exclusion, hold and wait, no preemption, and circular wait."
+                    }
+                  ]
+                }
+                """.trimIndent(),
+                finishReason = "STOP"
+            )
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+        val updated = engine.regenerateSingleQuestion("t-regen", "q1", "Wrong answer key").getOrThrow()
+
+        assertEquals("q1", updated.id)
+        assertEquals(1, updated.questionIndex)
+        assertEquals("Core CS", updated.sectionName)
+        assertEquals(2.0f, updated.positiveMarks, 0.001f)
+        assertEquals(-1, updated.userSelectedOption)
+        assertEquals(1, updated.regenerationCount)
+        assertEquals("Wrong answer key", updated.reportReason)
+        assertTrue(updated.questionText.contains("Coffman deadlock"))
+
+        // Q0 remained untouched and test score recomputed cleanly (Q0=+2, Q1=unattempted out of 4 max = 50%)
+        val savedQuestions = repo.getQuestionsForTest("t-regen")
+        assertEquals("Keep Q0 intact?", savedQuestions[0].questionText)
+        assertEquals(50, repo.getMockTestById("t-regen")!!.score)
+        assertEquals(1, repo.getMockTestById("t-regen")!!.totalAnswered)
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,

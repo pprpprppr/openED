@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.provider.AiCostAggregator
 import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.MockTestQuestionEntity
@@ -38,7 +39,10 @@ data class MockTestResultUiState(
     val testWithQuestions: MockTestWithQuestions? = null,
     val tokenCost: TestCostBreakdown? = null,
     val selectedFilter: ResultFilter = ResultFilter.ALL,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val regeneratingQuestionId: String? = null,
+    val actionMessage: String? = null,
+    val errorMessage: String? = null
 ) {
     val questions: List<MockTestQuestionEntity>
         get() = testWithQuestions?.questions.orEmpty()
@@ -62,7 +66,8 @@ data class MockTestResultUiState(
 }
 
 class MockTestResultViewModel @Inject constructor(
-    private val repository: OpenEDRepository
+    private val repository: OpenEDRepository,
+    private val aiLearningEngine: AiLearningEngine? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MockTestResultUiState())
@@ -109,6 +114,42 @@ class MockTestResultViewModel @Inject constructor(
             repository.updateMockTest(resetTest)
             repository.resetMockTestQuestions(twq.test.id)
             onRetakeReady(twq.test.id)
+        }
+    }
+
+    fun clearStatus() {
+        _uiState.update { it.copy(actionMessage = null, errorMessage = null) }
+    }
+
+    fun reportAndRegenerateQuestion(questionId: String, reason: String) {
+        val engine = aiLearningEngine ?: return
+        val twq = _uiState.value.testWithQuestions ?: return
+        if (_uiState.value.regeneratingQuestionId != null) return
+
+        _uiState.update { it.copy(regeneratingQuestionId = questionId, actionMessage = null, errorMessage = null) }
+        viewModelScope.launch {
+            engine.regenerateSingleQuestion(
+                testId = twq.test.id,
+                questionId = questionId,
+                reportReason = reason
+            ).fold(
+                onSuccess = { replacement ->
+                    _uiState.update {
+                        it.copy(
+                            regeneratingQuestionId = null,
+                            actionMessage = "Replaced Q${replacement.questionIndex + 1} and recalculated exam score."
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            regeneratingQuestionId = null,
+                            errorMessage = error.localizedMessage ?: "Failed to regenerate question."
+                        )
+                    }
+                }
+            )
         }
     }
 }

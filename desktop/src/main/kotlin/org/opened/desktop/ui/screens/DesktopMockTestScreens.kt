@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -102,6 +103,7 @@ import org.opened.app.core.database.model.findMatchingPath
 import org.opened.app.ui.components.RichMarkdownRenderer
 import org.opened.app.ui.mocktest.MockTestListViewModel
 import org.opened.app.ui.mocktest.MockTestResultViewModel
+import org.opened.app.ui.mocktest.ReportBadQuestionDialog
 import org.opened.app.ui.mocktest.ResultFilter
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
 import org.opened.app.ui.mocktest.TopicMasteryItem
@@ -968,6 +970,16 @@ fun DesktopTakeMockTestScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
+    var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.actionMessage) {
+        val msg = uiState.actionMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearActionMessage()
+        }
+    }
 
     LaunchedEffect(testId) {
         viewModel.loadTest(testId)
@@ -990,7 +1002,10 @@ fun DesktopTakeMockTestScreen(
 
     PlatformBackHandler(onBack = handleBack)
 
-    Scaffold(containerColor = tokens.canvas) { innerPadding ->
+    Scaffold(
+        containerColor = tokens.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1085,18 +1100,37 @@ fun DesktopTakeMockTestScreen(
                                         }
                                     }
 
-                                    OutlinedButton(
-                                        onClick = { viewModel.toggleFlag() },
-                                        shape = RoundedCornerShape(9.dp),
-                                        border = BorderStroke(1.dp, if (question.isFlagged) tokens.warning else tokens.border),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = if (question.isFlagged) tokens.warning.copy(alpha = 0.14f) else Color.Transparent,
-                                            contentColor = if (question.isFlagged) tokens.warning else tokens.textMuted
-                                        )
-                                    ) {
-                                        Icon(Icons.Default.Flag, null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(if (question.isFlagged) "Flagged" else "Flag for Review")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.toggleFlag() },
+                                            shape = RoundedCornerShape(9.dp),
+                                            border = BorderStroke(1.dp, if (question.isFlagged) tokens.warning else tokens.border),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = if (question.isFlagged) tokens.warning.copy(alpha = 0.14f) else Color.Transparent,
+                                                contentColor = if (question.isFlagged) tokens.warning else tokens.textMuted
+                                            )
+                                        ) {
+                                            Icon(Icons.Default.Flag, null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(if (question.isFlagged) "Flagged" else "Flag for Review")
+                                        }
+
+                                        val isThisRegen = uiState.regeneratingQuestionId == question.id
+                                        OutlinedButton(
+                                            onClick = { questionPendingReport = question },
+                                            enabled = uiState.regeneratingQuestionId == null,
+                                            shape = RoundedCornerShape(9.dp),
+                                            border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.45f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.danger)
+                                        ) {
+                                            if (isThisRegen) {
+                                                CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Default.AutoFixHigh, null, modifier = Modifier.size(16.dp))
+                                            }
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(if (isThisRegen) "Replacing..." else "Report Bad")
+                                        }
                                     }
                                 }
 
@@ -1258,6 +1292,17 @@ fun DesktopTakeMockTestScreen(
             }
         )
     }
+
+    questionPendingReport?.let { pending ->
+        ReportBadQuestionDialog(
+            questionNumber = pending.questionIndex + 1,
+            onDismiss = { questionPendingReport = null },
+            onConfirm = { reason ->
+                questionPendingReport = null
+                viewModel.reportAndRegenerateQuestion(pending.id, reason)
+            }
+        )
+    }
 }
 
 @Composable
@@ -1397,6 +1442,16 @@ fun DesktopMockTestResultScreen(
 ) {
     val tokens = LocalDesktopTokens.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
+        val msg = uiState.actionMessage ?: uiState.errorMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatus()
+        }
+    }
 
     LaunchedEffect(testId) {
         viewModel.loadResult(testId)
@@ -1404,7 +1459,10 @@ fun DesktopMockTestResultScreen(
 
     val test = uiState.testWithQuestions?.test
 
-    Scaffold(containerColor = tokens.canvas) { innerPadding ->
+    Scaffold(
+        containerColor = tokens.canvas,
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1524,7 +1582,12 @@ fun DesktopMockTestResultScreen(
                                 contentPadding = PaddingValues(bottom = 24.dp)
                             ) {
                                 items(uiState.filteredQuestions, key = { it.id }) { q ->
-                                    DesktopResultQuestionCard(q)
+                                    DesktopResultQuestionCard(
+                                        question = q,
+                                        isRegenerating = uiState.regeneratingQuestionId == q.id,
+                                        enabled = uiState.regeneratingQuestionId == null,
+                                        onReportBadQuestion = { questionPendingReport = q }
+                                    )
                                 }
                             }
                         }
@@ -1532,6 +1595,17 @@ fun DesktopMockTestResultScreen(
                 }
             }
         }
+    }
+
+    questionPendingReport?.let { pending ->
+        ReportBadQuestionDialog(
+            questionNumber = pending.questionIndex + 1,
+            onDismiss = { questionPendingReport = null },
+            onConfirm = { reason ->
+                questionPendingReport = null
+                viewModel.reportAndRegenerateQuestion(pending.id, reason)
+            }
+        )
     }
 }
 
@@ -1566,7 +1640,12 @@ private fun DesktopTopicMasteryRow(item: TopicMasteryItem) {
 }
 
 @Composable
-private fun DesktopResultQuestionCard(question: MockTestQuestionEntity) {
+private fun DesktopResultQuestionCard(
+    question: MockTestQuestionEntity,
+    isRegenerating: Boolean = false,
+    enabled: Boolean = true,
+    onReportBadQuestion: (() -> Unit)? = null
+) {
     val tokens = LocalDesktopTokens.current
     val isCorrect = question.isCorrect
     val badgeColor = if (isCorrect) tokens.success else tokens.danger
@@ -1649,6 +1728,41 @@ private fun DesktopResultQuestionCard(question: MockTestQuestionEntity) {
                 Text("EXPLANATION", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = tokens.accent)
                 Spacer(modifier = Modifier.height(4.dp))
                 RichMarkdownRenderer(markdown = sanitizeDisplayExamText(question.explanation), onChapterClick = {})
+            }
+        }
+
+        if (onReportBadQuestion != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (question.regenerationCount > 0) {
+                    DesktopPillBadge(text = "Regenerated ${question.regenerationCount}x", color = tokens.accent)
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+                OutlinedButton(
+                    onClick = onReportBadQuestion,
+                    enabled = enabled && !isRegenerating,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, tokens.danger.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.danger),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    if (isRegenerating) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isRegenerating) "Replacing..." else "Report Bad Question",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

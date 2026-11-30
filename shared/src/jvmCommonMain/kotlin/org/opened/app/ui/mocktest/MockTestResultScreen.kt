@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -47,6 +48,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -93,6 +96,16 @@ fun MockTestResultScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showTopicBreakdown by remember { mutableStateOf(false) }
+    var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
+        val msg = uiState.actionMessage ?: uiState.errorMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatus()
+        }
+    }
 
     LaunchedEffect(testId) {
         viewModel.loadResult(testId)
@@ -101,6 +114,7 @@ fun MockTestResultScreen(
     val test = uiState.testWithQuestions?.test
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -337,7 +351,9 @@ fun MockTestResultScreen(
                     itemsIndexed(uiState.filteredQuestions, key = { _, q -> q.id }) { index, question ->
                         QuestionSolutionCard(
                             questionNumber = question.questionIndex + 1,
-                            question = question
+                            question = question,
+                            isRegenerating = uiState.regeneratingQuestionId == question.id,
+                            onReportBadQuestion = { questionPendingReport = question }
                         )
                     }
 
@@ -386,7 +402,18 @@ fun MockTestResultScreen(
             }
         }
     }
-}
+    }
+
+    questionPendingReport?.let { pendingQ ->
+        ReportBadQuestionDialog(
+            questionNumber = pendingQ.questionIndex + 1,
+            onDismiss = { questionPendingReport = null },
+            onConfirm = { reason ->
+                questionPendingReport = null
+                viewModel.reportAndRegenerateQuestion(pendingQ.id, reason)
+            }
+        )
+    }
 }
 
 @Composable
@@ -524,7 +551,9 @@ private fun TopicMasteryRow(item: TopicMasteryItem) {
 @Composable
 private fun QuestionSolutionCard(
     questionNumber: Int,
-    question: MockTestQuestionEntity
+    question: MockTestQuestionEntity,
+    isRegenerating: Boolean = false,
+    onReportBadQuestion: (() -> Unit)? = null
 ) {
     val isCorrect = question.isCorrect
     val isUnanswered = !question.isAnswered
@@ -813,6 +842,43 @@ private fun QuestionSolutionCard(
                         RichMarkdownRenderer(
                             markdown = sanitizeDisplayExamText(question.explanation),
                             onChapterClick = {}
+                        )
+                    }
+                }
+            }
+
+            if (onReportBadQuestion != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (question.regenerationCount > 0) {
+                        Text(
+                            text = "Regenerated ${question.regenerationCount}x",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+                    OutlinedButton(
+                        onClick = onReportBadQuestion,
+                        enabled = !isRegenerating,
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        if (isRegenerating) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isRegenerating) "Replacing..." else "Report & Replace Question",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

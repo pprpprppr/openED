@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -55,6 +56,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -106,6 +109,16 @@ fun TakeMockTestScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
+        val msg = uiState.actionMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearActionMessage()
+        }
+    }
 
     LaunchedEffect(testId) {
         viewModel.loadTest(testId)
@@ -128,6 +141,7 @@ fun TakeMockTestScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -460,6 +474,37 @@ fun TakeMockTestScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                val isThisRegen = uiState.regeneratingQuestionId == question.id
+                                OutlinedButton(
+                                    onClick = { showReportDialog = true },
+                                    enabled = uiState.regeneratingQuestionId == null,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    if (isThisRegen) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.AutoFixHigh,
+                                            contentDescription = "Report bad question",
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (isThisRegen) "Replacing..." else "Report",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
@@ -581,6 +626,18 @@ fun TakeMockTestScreen(
                     onSubmitClick = {
                         viewModel.closePalette()
                         viewModel.showSubmitConfirmation()
+                    }
+                )
+            }
+
+            val qForReport = uiState.currentQuestion
+            if (showReportDialog && qForReport != null) {
+                ReportBadQuestionDialog(
+                    questionNumber = qForReport.questionIndex + 1,
+                    onDismiss = { showReportDialog = false },
+                    onConfirm = { reason ->
+                        showReportDialog = false
+                        viewModel.reportAndRegenerateQuestion(qForReport.id, reason)
                     }
                 )
             }

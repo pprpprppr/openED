@@ -72,7 +72,7 @@ class DesktopAppContainer {
                 CourseWorkspaceViewModel::class -> CourseWorkspaceViewModel(repository, aiLearningEngine, preferencesStore) as T
                 MockTestListViewModel::class -> MockTestListViewModel(repository, aiLearningEngine) as T
                 TakeMockTestViewModel::class -> TakeMockTestViewModel(repository, aiLearningEngine) as T
-                MockTestResultViewModel::class -> MockTestResultViewModel(repository) as T
+                MockTestResultViewModel::class -> MockTestResultViewModel(repository, aiLearningEngine) as T
                 MasteryViewModel::class -> MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
                 SettingsViewModel::class -> SettingsViewModel(apiKeyStorage, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine, repository) as T
                 else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.qualifiedName}")
