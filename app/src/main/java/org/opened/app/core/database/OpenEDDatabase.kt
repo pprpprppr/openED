@@ -6,30 +6,36 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
+import org.opened.app.core.database.dao.AiUsageDao
 import org.opened.app.core.database.dao.ChapterDao
 import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
 import org.opened.app.core.database.dao.DocumentDao
+import org.opened.app.core.database.dao.ExamPlanDao
 import org.opened.app.core.database.dao.MasteryQuizDao
 import org.opened.app.core.database.dao.MockTestDao
 import org.opened.app.core.database.dao.ModuleDao
 import org.opened.app.core.database.dao.StudyPathDao
 import org.opened.app.core.database.dao.SyncTombstoneDao
+import org.opened.app.core.database.entity.AiUsageLogEntity
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
+import org.opened.app.core.database.entity.ExamPlanEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
+import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
 import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.entity.StudyPlanTaskEntity
 import org.opened.app.core.database.entity.SyncTombstoneEntity
 
 @Database(
@@ -48,9 +54,13 @@ import org.opened.app.core.database.entity.SyncTombstoneEntity
         DocumentChunkEntity::class,
         SyncTombstoneEntity::class,
         MockTestEntity::class,
-        MockTestQuestionEntity::class
+        MockTestQuestionEntity::class,
+        MockTestAttemptEntity::class,
+        AiUsageLogEntity::class,
+        ExamPlanEntity::class,
+        StudyPlanTaskEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -66,6 +76,8 @@ abstract class OpenEDDatabase : RoomDatabase() {
     abstract fun documentDao(): DocumentDao
     abstract fun syncTombstoneDao(): SyncTombstoneDao
     abstract fun mockTestDao(): MockTestDao
+    abstract fun aiUsageDao(): AiUsageDao
+    abstract fun examPlanDao(): ExamPlanDao
 
     companion object {
         const val DATABASE_NAME = "opened_database.db"
@@ -322,13 +334,121 @@ abstract class OpenEDDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `mock_tests` ADD COLUMN `patternId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `mock_tests` ADD COLUMN `examPatternJson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `mock_tests` ADD COLUMN `rawMarks` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `mock_tests` ADD COLUMN `maxMarks` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `mock_tests` ADD COLUMN `passedCutoffs` INTEGER NOT NULL DEFAULT 1")
+
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `sectionName` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `positiveMarks` REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `negativeMarks` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `timeSpentSeconds` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `isVisited` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `regenerationCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `mock_test_questions` ADD COLUMN `reportReason` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `ai_usage_logs` (
+                        `id` TEXT NOT NULL,
+                        `providerId` TEXT NOT NULL,
+                        `modelId` TEXT NOT NULL,
+                        `featureType` TEXT NOT NULL,
+                        `testId` TEXT,
+                        `pathId` TEXT,
+                        `inputTokens` INTEGER NOT NULL,
+                        `outputTokens` INTEGER NOT NULL,
+                        `estimatedCostUsd` REAL NOT NULL,
+                        `latencyMs` INTEGER NOT NULL,
+                        `isEstimatedTokens` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_timestamp` ON `ai_usage_logs` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_providerId` ON `ai_usage_logs` (`providerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_featureType` ON `ai_usage_logs` (`featureType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_testId` ON `ai_usage_logs` (`testId`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `mock_test_attempts` (
+                        `id` TEXT NOT NULL,
+                        `testId` TEXT NOT NULL,
+                        `pathId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `examCategory` TEXT NOT NULL,
+                        `scorePercentage` INTEGER NOT NULL,
+                        `rawMarks` REAL NOT NULL,
+                        `maxMarks` REAL NOT NULL,
+                        `totalQuestions` INTEGER NOT NULL,
+                        `totalCorrect` INTEGER NOT NULL,
+                        `totalAnswered` INTEGER NOT NULL,
+                        `timeSpentSeconds` INTEGER NOT NULL,
+                        `guessCount` INTEGER NOT NULL,
+                        `topicBreakdownJson` TEXT NOT NULL,
+                        `completedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`testId`) REFERENCES `mock_tests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mock_test_attempts_testId` ON `mock_test_attempts` (`testId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mock_test_attempts_pathId` ON `mock_test_attempts` (`pathId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mock_test_attempts_completedAt` ON `mock_test_attempts` (`completedAt`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `exam_plans` (
+                        `id` TEXT NOT NULL,
+                        `pathId` TEXT,
+                        `examName` TEXT NOT NULL,
+                        `targetExamDateMillis` INTEGER NOT NULL,
+                        `dailyMinutesTarget` INTEGER NOT NULL,
+                        `reminderEnabled` INTEGER NOT NULL,
+                        `reminderHour` INTEGER NOT NULL,
+                        `reminderMinute` INTEGER NOT NULL,
+                        `currentStreakDays` INTEGER NOT NULL,
+                        `longestStreakDays` INTEGER NOT NULL,
+                        `lastCompletedDateKey` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_exam_plans_pathId` ON `exam_plans` (`pathId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_exam_plans_targetExamDateMillis` ON `exam_plans` (`targetExamDateMillis`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `study_plan_tasks` (
+                        `id` TEXT NOT NULL,
+                        `planId` TEXT NOT NULL,
+                        `scheduledDateKey` TEXT NOT NULL,
+                        `scheduledDateMillis` INTEGER NOT NULL,
+                        `taskType` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `targetId` TEXT,
+                        `estimatedMinutes` INTEGER NOT NULL,
+                        `isCompleted` INTEGER NOT NULL,
+                        `completedAt` INTEGER NOT NULL,
+                        `orderIndex` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`planId`) REFERENCES `exam_plans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_study_plan_tasks_planId` ON `study_plan_tasks` (`planId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_study_plan_tasks_planId_scheduledDateKey` ON `study_plan_tasks` (`planId`, `scheduledDateKey`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8
         )
     }
 }

@@ -201,4 +201,64 @@ class DatabaseMigrationTest {
 
         assertTrue("Opening DB without MIGRATION_6_7 must fail loudly instead of silently wiping data", failedWithIllegalState)
     }
+
+    @Test
+    fun testMigration7To8ValidatesSchemaAndPreservesExistingMockTests() {
+        val dbName = "migration-7-8-test.db"
+        helper.createDatabase(dbName, 7).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`, `customPrompt`)
+                VALUES ('path-8', 'Distributed Systems', 'Algorithms', 'ADVANCED', '[]', 1000, 2000, 0.5, '')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `mock_tests`
+                (`id`, `pathId`, `title`, `examCategory`, `targetExamName`, `totalQuestions`, `timeLimitMinutes`, `status`, `score`, `totalCorrect`, `totalAnswered`, `timeSpentSeconds`, `completedAt`, `createdAt`)
+                VALUES ('test-8', 'path-8', 'GATE Mock', 'ENTRANCE', 'GATE CSE', 20, 45, 'COMPLETED', 75, 15, 18, 2100, 4000, 2000)
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `mock_test_questions`
+                (`id`, `testId`, `questionIndex`, `topic`, `questionText`, `optionsJson`, `correctOptionIndex`, `explanation`, `userSelectedOption`, `isFlagged`, `questionType`, `correctAnswers`, `userSelectedAnswers`)
+                VALUES ('q-8', 'test-8', 0, 'Consensus', 'Which algorithm guarantees safety under async network?', '["Paxos","BubbleSort","DNS","RIP"]', 0, 'Paxos ensures safety.', 0, 0, 'SINGLE_CHOICE', '["Paxos"]', '["Paxos"]')
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            8,
+            true,
+            OpenEDDatabase.MIGRATION_7_8
+        )
+
+        migrated.use { db ->
+            db.query("SELECT patternId, rawMarks, maxMarks, passedCutoffs FROM `mock_tests` WHERE id='test-8'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("", c.getString(0))
+                assertEquals(0.0f, c.getFloat(1), 0.001f)
+                assertEquals(0.0f, c.getFloat(2), 0.001f)
+                assertEquals(1, c.getInt(3))
+            }
+            db.query("SELECT sectionName, positiveMarks, negativeMarks, timeSpentSeconds, isVisited, regenerationCount, reportReason FROM `mock_test_questions` WHERE id='q-8'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("", c.getString(0))
+                assertEquals(1.0f, c.getFloat(1), 0.001f)
+                assertEquals(0.0f, c.getFloat(2), 0.001f)
+                assertEquals(0, c.getInt(3))
+                assertEquals(0, c.getInt(4))
+                assertEquals(0, c.getInt(5))
+                assertEquals("", c.getString(6))
+            }
+            for (tbl in listOf("ai_usage_logs", "mock_test_attempts", "exam_plans", "study_plan_tasks")) {
+                db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='$tbl'").use { c ->
+                    assertTrue("Expected v8 table $tbl to exist", c.moveToFirst())
+                }
+            }
+        }
+    }
 }

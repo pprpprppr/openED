@@ -1,19 +1,23 @@
 package org.opened.app.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import org.opened.app.core.database.entity.AiUsageLogEntity
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
+import org.opened.app.core.database.entity.ExamPlanEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
+import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
 import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.entity.StudyPlanTaskEntity
 import org.opened.app.core.database.entity.SyncTombstoneEntity
 import org.opened.app.core.database.model.ChapterLinkNode
 import org.opened.app.core.database.model.ChapterStatus
@@ -122,7 +126,32 @@ interface OpenEDRepository {
     )
     suspend fun resetMockTestQuestions(testId: String)
     suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean)
+    suspend fun updateQuestionTimingAndVisit(questionId: String, timeSpentSeconds: Int, isVisited: Boolean = true)
+    suspend fun replaceMockTestQuestion(question: MockTestQuestionEntity)
     suspend fun deleteMockTest(id: String)
+
+    // --- Mock Test Attempts & Analytics ---
+    suspend fun recordMockTestAttempt(attempt: MockTestAttemptEntity)
+    fun getAllMockTestAttemptsFlow(): Flow<List<MockTestAttemptEntity>>
+    fun getMockTestAttemptsForPathFlow(pathId: String): Flow<List<MockTestAttemptEntity>>
+    fun getMockTestAttemptsForTestFlow(testId: String): Flow<List<MockTestAttemptEntity>>
+
+    // --- AI Token & Cost Tracker ---
+    suspend fun recordAiUsageLog(log: AiUsageLogEntity)
+    fun getAllAiUsageLogsFlow(): Flow<List<AiUsageLogEntity>>
+    fun getAiUsageLogsForTestFlow(testId: String): Flow<List<AiUsageLogEntity>>
+    suspend fun clearAiUsageLogs()
+
+    // --- Exam Countdown & Daily Plans ---
+    fun getAllExamPlansFlow(): Flow<List<ExamPlanEntity>>
+    suspend fun getAllExamPlans(): List<ExamPlanEntity>
+    suspend fun getExamPlanById(id: String): ExamPlanEntity?
+    suspend fun saveExamPlanWithTasks(plan: ExamPlanEntity, tasks: List<StudyPlanTaskEntity>)
+    suspend fun updateExamPlan(plan: ExamPlanEntity)
+    suspend fun deleteExamPlan(planId: String)
+    fun getTasksForPlanFlow(planId: String): Flow<List<StudyPlanTaskEntity>>
+    fun getAllStudyPlanTasksFlow(): Flow<List<StudyPlanTaskEntity>>
+    suspend fun toggleStudyPlanTaskCompleted(taskId: String, isCompleted: Boolean)
 
     // --- Backup/Restore ---
     suspend fun exportDatabase(): BackupBundle

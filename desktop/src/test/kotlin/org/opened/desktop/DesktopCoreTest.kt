@@ -654,6 +654,16 @@ class DesktopCoreTest {
         assertNotNull(mockTest)
         assertEquals(80, mockTest!!.test.score)
         assertEquals("Which conflict occurs in shift/reduce?", mockTest.questions.single().questionText)
+
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                for (tbl in listOf("ai_usage_logs", "mock_test_attempts", "exam_plans", "study_plan_tasks")) {
+                    st.executeQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='$tbl'").use { rs ->
+                        assertTrue("Expected v8 table $tbl", rs.next())
+                    }
+                }
+            }
+        }
     }
 
     @Test

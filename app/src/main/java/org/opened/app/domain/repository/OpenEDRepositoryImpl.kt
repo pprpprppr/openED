@@ -9,31 +9,37 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.opened.app.core.database.OpenEDDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
+import org.opened.app.core.database.dao.AiUsageDao
 import org.opened.app.core.database.dao.ChapterDao
 import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
 import org.opened.app.core.database.dao.DocumentDao
+import org.opened.app.core.database.dao.ExamPlanDao
 import org.opened.app.core.database.dao.MasteryQuizDao
 import org.opened.app.core.database.dao.MockTestDao
 import org.opened.app.core.database.dao.ModuleDao
 import org.opened.app.core.database.dao.StudyPathDao
 import org.opened.app.core.database.dao.SyncTombstoneDao
+import org.opened.app.core.database.entity.AiUsageLogEntity
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
+import org.opened.app.core.database.entity.ExamPlanEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
+import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
 import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.entity.StudyPlanTaskEntity
 import org.opened.app.core.database.entity.SyncTombstoneEntity
 import org.opened.app.core.database.model.ChapterLinkNode
 import org.opened.app.core.database.model.ChapterStatus
@@ -62,7 +68,9 @@ class OpenEDRepositoryImpl @Inject constructor(
     private val adaptiveLearningDao: AdaptiveLearningDao,
     private val documentDao: DocumentDao,
     private val syncTombstoneDao: SyncTombstoneDao,
-    private val mockTestDao: MockTestDao
+    private val mockTestDao: MockTestDao,
+    private val aiUsageDao: AiUsageDao,
+    private val examPlanDao: ExamPlanDao
 ) : OpenEDRepository {
 
     override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> {
@@ -496,7 +504,11 @@ class OpenEDRepositoryImpl @Inject constructor(
                 tombstones = syncTombstoneDao.getAllTombstones()
                     .filterNot { it.entityType.equals("FLASHCARD", ignoreCase = true) },
                 mockTests = mockTestDao.getAllMockTests(),
-                mockTestQuestions = mockTestDao.getAllMockTestQuestions()
+                mockTestQuestions = mockTestDao.getAllMockTestQuestions(),
+                mockTestAttempts = mockTestDao.getAllAttempts(),
+                aiUsageLogs = aiUsageDao.getAllLogs(),
+                examPlans = examPlanDao.getAllPlans(),
+                studyPlanTasks = examPlanDao.getAllTasks()
             )
         }
     }
@@ -508,6 +520,9 @@ class OpenEDRepositoryImpl @Inject constructor(
                 .filterNot { it.entityType.equals("FLASHCARD", ignoreCase = true) }
             database.withTransaction {
                 if (overwrite) {
+                    examPlanDao.clearAllTasks()
+                    examPlanDao.clearAllPlans()
+                    aiUsageDao.clearAll()
                     masteryQuizDao.clearAll()
                     qaDao.clearAll()
                     linkDao.clearAll()
@@ -540,6 +555,18 @@ class OpenEDRepositoryImpl @Inject constructor(
                     }
                     if (bundle.mockTestQuestions.isNotEmpty()) {
                         mockTestDao.insertQuestions(bundle.mockTestQuestions)
+                    }
+                    if (bundle.mockTestAttempts.isNotEmpty()) {
+                        mockTestDao.insertAttempts(bundle.mockTestAttempts)
+                    }
+                    if (bundle.aiUsageLogs.isNotEmpty()) {
+                        aiUsageDao.insertAll(bundle.aiUsageLogs)
+                    }
+                    if (bundle.examPlans.isNotEmpty()) {
+                        examPlanDao.insertPlans(bundle.examPlans)
+                    }
+                    if (bundle.studyPlanTasks.isNotEmpty()) {
+                        examPlanDao.insertTasks(bundle.studyPlanTasks)
                     }
                 } else {
                     // Record-level merge with conflict resolution & tombstone preservation
@@ -617,12 +644,24 @@ class OpenEDRepositoryImpl @Inject constructor(
                         documentDao.insertChunks(bundle.documentChunks)
                     }
 
-                    // 8. Merge mock tests & questions
+                    // 8. Merge mock tests, attempts, token logs & exam plans
                     if (bundle.mockTests.isNotEmpty()) {
                         bundle.mockTests.forEach { mockTestDao.upsertMockTestHeaderSafe(it) }
                     }
                     if (bundle.mockTestQuestions.isNotEmpty()) {
                         mockTestDao.insertQuestions(bundle.mockTestQuestions)
+                    }
+                    if (bundle.mockTestAttempts.isNotEmpty()) {
+                        mockTestDao.insertAttempts(bundle.mockTestAttempts)
+                    }
+                    if (bundle.aiUsageLogs.isNotEmpty()) {
+                        aiUsageDao.insertAll(bundle.aiUsageLogs)
+                    }
+                    if (bundle.examPlans.isNotEmpty()) {
+                        examPlanDao.insertPlans(bundle.examPlans)
+                    }
+                    if (bundle.studyPlanTasks.isNotEmpty()) {
+                        examPlanDao.insertTasks(bundle.studyPlanTasks)
                     }
                 }
             }
@@ -886,6 +925,103 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean) {
         withContext(Dispatchers.IO) {
             mockTestDao.updateQuestionFlag(questionId, isFlagged)
+        }
+    }
+
+    override suspend fun updateQuestionTimingAndVisit(questionId: String, timeSpentSeconds: Int, isVisited: Boolean) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.updateQuestionTimingAndVisit(questionId, timeSpentSeconds, isVisited)
+        }
+    }
+
+    override suspend fun replaceMockTestQuestion(question: MockTestQuestionEntity) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.updateQuestion(question)
+        }
+    }
+
+    override suspend fun recordMockTestAttempt(attempt: MockTestAttemptEntity) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.insertAttempt(attempt)
+        }
+    }
+
+    override fun getAllMockTestAttemptsFlow(): Flow<List<MockTestAttemptEntity>> =
+        mockTestDao.getAllAttemptsFlow()
+
+    override fun getMockTestAttemptsForPathFlow(pathId: String): Flow<List<MockTestAttemptEntity>> =
+        mockTestDao.getAttemptsForPathFlow(pathId)
+
+    override fun getMockTestAttemptsForTestFlow(testId: String): Flow<List<MockTestAttemptEntity>> =
+        mockTestDao.getAttemptsForTestFlow(testId)
+
+    override suspend fun recordAiUsageLog(log: AiUsageLogEntity) {
+        withContext(Dispatchers.IO) {
+            aiUsageDao.insert(log)
+        }
+    }
+
+    override fun getAllAiUsageLogsFlow(): Flow<List<AiUsageLogEntity>> =
+        aiUsageDao.getAllLogsFlow()
+
+    override fun getAiUsageLogsForTestFlow(testId: String): Flow<List<AiUsageLogEntity>> =
+        aiUsageDao.getLogsForTestFlow(testId)
+
+    override suspend fun clearAiUsageLogs() {
+        withContext(Dispatchers.IO) {
+            aiUsageDao.clearAll()
+        }
+    }
+
+    override fun getAllExamPlansFlow(): Flow<List<ExamPlanEntity>> =
+        examPlanDao.getAllPlansFlow()
+
+    override suspend fun getAllExamPlans(): List<ExamPlanEntity> =
+        withContext(Dispatchers.IO) { examPlanDao.getAllPlans() }
+
+    override suspend fun getExamPlanById(id: String): ExamPlanEntity? =
+        withContext(Dispatchers.IO) { examPlanDao.getPlanById(id) }
+
+    override suspend fun saveExamPlanWithTasks(plan: ExamPlanEntity, tasks: List<StudyPlanTaskEntity>) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                examPlanDao.upsertPlan(plan)
+                examPlanDao.deleteTasksForPlan(plan.id)
+                if (tasks.isNotEmpty()) {
+                    examPlanDao.insertTasks(tasks)
+                }
+            }
+        }
+    }
+
+    override suspend fun updateExamPlan(plan: ExamPlanEntity) {
+        withContext(Dispatchers.IO) {
+            examPlanDao.upsertPlan(plan)
+        }
+    }
+
+    override suspend fun deleteExamPlan(planId: String) {
+        withContext(Dispatchers.IO) {
+            examPlanDao.deletePlan(planId)
+        }
+    }
+
+    override fun getTasksForPlanFlow(planId: String): Flow<List<StudyPlanTaskEntity>> =
+        examPlanDao.getTasksForPlanFlow(planId)
+
+    override fun getAllStudyPlanTasksFlow(): Flow<List<StudyPlanTaskEntity>> =
+        examPlanDao.getAllTasksFlow()
+
+    override suspend fun toggleStudyPlanTaskCompleted(taskId: String, isCompleted: Boolean) {
+        withContext(Dispatchers.IO) {
+            val all = examPlanDao.getAllTasks()
+            val target = all.firstOrNull { it.id == taskId } ?: return@withContext
+            examPlanDao.upsertTask(
+                target.copy(
+                    isCompleted = isCompleted,
+                    completedAt = if (isCompleted) System.currentTimeMillis() else 0L
+                )
+            )
         }
     }
 

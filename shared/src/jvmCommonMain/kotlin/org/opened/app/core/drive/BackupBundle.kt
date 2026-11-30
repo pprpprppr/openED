@@ -45,7 +45,12 @@ data class BackupBundle(
     val tombstones: List<SyncTombstoneEntity> = emptyList(),
     // Exam Prep & Mock Tests
     val mockTests: List<MockTestEntity> = emptyList(),
-    val mockTestQuestions: List<MockTestQuestionEntity> = emptyList()
+    val mockTestQuestions: List<MockTestQuestionEntity> = emptyList(),
+    val mockTestAttempts: List<org.opened.app.core.database.entity.MockTestAttemptEntity> = emptyList(),
+    // Token & Cost Tracker + Exam Countdown Plans
+    val aiUsageLogs: List<org.opened.app.core.database.entity.AiUsageLogEntity> = emptyList(),
+    val examPlans: List<org.opened.app.core.database.entity.ExamPlanEntity> = emptyList(),
+    val studyPlanTasks: List<org.opened.app.core.database.entity.StudyPlanTaskEntity> = emptyList()
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 2

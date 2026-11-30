@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -93,11 +94,32 @@ interface MockTestDao {
     @Query("UPDATE mock_test_questions SET userSelectedOption = :userSelectedOption, userSelectedAnswers = :userSelectedAnswers WHERE id = :questionId")
     suspend fun updateQuestionMultiAnswer(questionId: String, userSelectedOption: Int, userSelectedAnswers: List<String>)
 
-    @Query("UPDATE mock_test_questions SET userSelectedOption = -1, userSelectedAnswers = '[]', isFlagged = 0 WHERE testId = :testId")
+    @Query("UPDATE mock_test_questions SET userSelectedOption = -1, userSelectedAnswers = '[]', isFlagged = 0, timeSpentSeconds = 0, isVisited = 0 WHERE testId = :testId")
     suspend fun resetQuestionsForTest(testId: String)
 
     @Query("UPDATE mock_test_questions SET isFlagged = :isFlagged WHERE id = :questionId")
     suspend fun updateQuestionFlag(questionId: String, isFlagged: Boolean)
+
+    @Query("UPDATE mock_test_questions SET timeSpentSeconds = :timeSpentSeconds, isVisited = :isVisited WHERE id = :questionId")
+    suspend fun updateQuestionTimingAndVisit(questionId: String, timeSpentSeconds: Int, isVisited: Boolean)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttempt(attempt: MockTestAttemptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttempts(attempts: List<MockTestAttemptEntity>)
+
+    @Query("SELECT * FROM mock_test_attempts ORDER BY completedAt DESC")
+    fun getAllAttemptsFlow(): Flow<List<MockTestAttemptEntity>>
+
+    @Query("SELECT * FROM mock_test_attempts WHERE pathId = :pathId ORDER BY completedAt DESC")
+    fun getAttemptsForPathFlow(pathId: String): Flow<List<MockTestAttemptEntity>>
+
+    @Query("SELECT * FROM mock_test_attempts WHERE testId = :testId ORDER BY completedAt DESC")
+    fun getAttemptsForTestFlow(testId: String): Flow<List<MockTestAttemptEntity>>
+
+    @Query("SELECT * FROM mock_test_attempts ORDER BY completedAt DESC")
+    suspend fun getAllAttempts(): List<MockTestAttemptEntity>
 
     @Query("DELETE FROM mock_tests WHERE id = :id")
     suspend fun deleteMockTest(id: String)

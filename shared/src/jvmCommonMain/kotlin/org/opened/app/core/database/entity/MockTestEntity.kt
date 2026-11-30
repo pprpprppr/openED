@@ -56,5 +56,10 @@ data class MockTestEntity(
     val totalAnswered: Int = 0,
     val timeSpentSeconds: Int = 0,
     val completedAt: Long = 0L,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val patternId: String = "",
+    val examPatternJson: String = "",
+    val rawMarks: Float = 0f,
+    val maxMarks: Float = 0f,
+    val passedCutoffs: Boolean = true
 )

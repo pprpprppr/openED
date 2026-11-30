@@ -45,7 +45,14 @@ data class MockTestQuestionEntity(
     val isFlagged: Boolean = false,
     val questionType: QuestionType = QuestionType.SINGLE_CHOICE,
     val correctAnswers: List<String> = emptyList(), // All valid answer texts for MULTI_SELECT or SINGLE_CHOICE
-    val userSelectedAnswers: List<String> = emptyList() // User selected answer texts
+    val userSelectedAnswers: List<String> = emptyList(), // User selected answer texts
+    val sectionName: String = "",
+    val positiveMarks: Float = 1.0f,
+    val negativeMarks: Float = 0.0f,
+    val timeSpentSeconds: Int = 0,
+    val isVisited: Boolean = false,
+    val regenerationCount: Int = 0,
+    val reportReason: String = ""
 ) {
     @delegate:Ignore
     val optionsList: List<String> by lazy {
@@ -119,6 +126,15 @@ data class MockTestQuestionEntity(
 
     val isAnswered: Boolean
         get() = effectiveSelectedIndices.isNotEmpty()
+
+    val paletteState: org.opened.app.core.database.model.QuestionPaletteState
+        get() = when {
+            isAnswered && isFlagged -> org.opened.app.core.database.model.QuestionPaletteState.ANSWERED_AND_MARKED
+            isFlagged -> org.opened.app.core.database.model.QuestionPaletteState.MARKED_FOR_REVIEW
+            isAnswered -> org.opened.app.core.database.model.QuestionPaletteState.ANSWERED
+            isVisited -> org.opened.app.core.database.model.QuestionPaletteState.NOT_ANSWERED
+            else -> org.opened.app.core.database.model.QuestionPaletteState.NOT_VISITED
+        }
 
     /**
      * Exact set equality grading: all correct options selected, zero incorrect options selected.

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.opened.app.core.database.entity.AiUsageLogEntity
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
 import org.opened.app.core.database.entity.ChapterQaEntity
@@ -19,9 +20,11 @@ import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamCategory
+import org.opened.app.core.database.entity.ExamPlanEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
+import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -29,6 +32,7 @@ import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.QuestionType
 import org.opened.app.core.database.entity.RemedialLessonEntity
 import org.opened.app.core.database.entity.StudyPathEntity
+import org.opened.app.core.database.entity.StudyPlanTaskEntity
 import org.opened.app.core.database.entity.SyncTombstoneEntity
 import org.opened.app.core.database.model.ChapterLinkNode
 import org.opened.app.core.database.model.ChapterStatus
@@ -56,7 +60,7 @@ class DesktopOpenEDRepository(
 ) : OpenEDRepository {
 
     companion object {
-        const val DESKTOP_SCHEMA_VERSION = 7
+        const val DESKTOP_SCHEMA_VERSION = 8
     }
 
     private val jdbcUrl = "jdbc:sqlite:$dbPath"
@@ -167,6 +171,10 @@ class DesktopOpenEDRepository(
                     current = 7
                     setSchemaVersion(conn, current)
                 }
+                7 -> {
+                    current = 8
+                    setSchemaVersion(conn, current)
+                }
                 else -> {
                     current = toVersion
                     setSchemaVersion(conn, current)
@@ -249,9 +257,40 @@ class DesktopOpenEDRepository(
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId_questionIndex` ON `mock_test_questions` (`testId`, `questionIndex`)")
 
             ensureColumnExists(conn, "study_paths", "customPrompt", "TEXT NOT NULL DEFAULT ''")
+            ensureColumnExists(conn, "mock_tests", "patternId", "TEXT NOT NULL DEFAULT ''")
+            ensureColumnExists(conn, "mock_tests", "examPatternJson", "TEXT NOT NULL DEFAULT ''")
+            ensureColumnExists(conn, "mock_tests", "rawMarks", "REAL NOT NULL DEFAULT 0.0")
+            ensureColumnExists(conn, "mock_tests", "maxMarks", "REAL NOT NULL DEFAULT 0.0")
+            ensureColumnExists(conn, "mock_tests", "passedCutoffs", "INTEGER NOT NULL DEFAULT 1")
             ensureColumnExists(conn, "mock_test_questions", "questionType", "TEXT NOT NULL DEFAULT 'SINGLE_CHOICE'")
             ensureColumnExists(conn, "mock_test_questions", "correctAnswers", "TEXT NOT NULL DEFAULT '[]'")
             ensureColumnExists(conn, "mock_test_questions", "userSelectedAnswers", "TEXT NOT NULL DEFAULT '[]'")
+            ensureColumnExists(conn, "mock_test_questions", "sectionName", "TEXT NOT NULL DEFAULT ''")
+            ensureColumnExists(conn, "mock_test_questions", "positiveMarks", "REAL NOT NULL DEFAULT 1.0")
+            ensureColumnExists(conn, "mock_test_questions", "negativeMarks", "REAL NOT NULL DEFAULT 0.0")
+            ensureColumnExists(conn, "mock_test_questions", "timeSpentSeconds", "INTEGER NOT NULL DEFAULT 0")
+            ensureColumnExists(conn, "mock_test_questions", "isVisited", "INTEGER NOT NULL DEFAULT 0")
+            ensureColumnExists(conn, "mock_test_questions", "regenerationCount", "INTEGER NOT NULL DEFAULT 0")
+            ensureColumnExists(conn, "mock_test_questions", "reportReason", "TEXT NOT NULL DEFAULT ''")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `ai_usage_logs` (`id` TEXT NOT NULL, `providerId` TEXT NOT NULL, `modelId` TEXT NOT NULL, `featureType` TEXT NOT NULL, `testId` TEXT, `pathId` TEXT, `inputTokens` INTEGER NOT NULL, `outputTokens` INTEGER NOT NULL, `estimatedCostUsd` REAL NOT NULL, `latencyMs` INTEGER NOT NULL, `isEstimatedTokens` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_timestamp` ON `ai_usage_logs` (`timestamp`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_providerId` ON `ai_usage_logs` (`providerId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_featureType` ON `ai_usage_logs` (`featureType`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_testId` ON `ai_usage_logs` (`testId`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mock_test_attempts` (`id` TEXT NOT NULL, `testId` TEXT NOT NULL, `pathId` TEXT NOT NULL, `title` TEXT NOT NULL, `examCategory` TEXT NOT NULL, `scorePercentage` INTEGER NOT NULL, `rawMarks` REAL NOT NULL, `maxMarks` REAL NOT NULL, `totalQuestions` INTEGER NOT NULL, `totalCorrect` INTEGER NOT NULL, `totalAnswered` INTEGER NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `guessCount` INTEGER NOT NULL, `topicBreakdownJson` TEXT NOT NULL, `completedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`testId`) REFERENCES `mock_tests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_attempts_testId` ON `mock_test_attempts` (`testId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_attempts_pathId` ON `mock_test_attempts` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_attempts_completedAt` ON `mock_test_attempts` (`completedAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `exam_plans` (`id` TEXT NOT NULL, `pathId` TEXT, `examName` TEXT NOT NULL, `targetExamDateMillis` INTEGER NOT NULL, `dailyMinutesTarget` INTEGER NOT NULL, `reminderEnabled` INTEGER NOT NULL, `reminderHour` INTEGER NOT NULL, `reminderMinute` INTEGER NOT NULL, `currentStreakDays` INTEGER NOT NULL, `longestStreakDays` INTEGER NOT NULL, `lastCompletedDateKey` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_exam_plans_pathId` ON `exam_plans` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_exam_plans_targetExamDateMillis` ON `exam_plans` (`targetExamDateMillis`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `study_plan_tasks` (`id` TEXT NOT NULL, `planId` TEXT NOT NULL, `scheduledDateKey` TEXT NOT NULL, `scheduledDateMillis` INTEGER NOT NULL, `taskType` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `targetId` TEXT, `estimatedMinutes` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, `orderIndex` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`planId`) REFERENCES `exam_plans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_plan_tasks_planId` ON `study_plan_tasks` (`planId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_plan_tasks_planId_scheduledDateKey` ON `study_plan_tasks` (`planId`, `scheduledDateKey`)")
         }
     }
 
@@ -410,7 +449,12 @@ class DesktopOpenEDRepository(
         totalAnswered = getInt("totalAnswered"),
         timeSpentSeconds = getInt("timeSpentSeconds"),
         completedAt = getLong("completedAt"),
-        createdAt = getLong("createdAt")
+        createdAt = getLong("createdAt"),
+        patternId = runCatching { getString("patternId") }.getOrDefault(""),
+        examPatternJson = runCatching { getString("examPatternJson") }.getOrDefault(""),
+        rawMarks = runCatching { getFloat("rawMarks") }.getOrDefault(0f),
+        maxMarks = runCatching { getFloat("maxMarks") }.getOrDefault(0f),
+        passedCutoffs = runCatching { getInt("passedCutoffs") != 0 }.getOrDefault(true)
     )
 
     private fun decodeStringList(raw: String?): List<String> =
@@ -429,7 +473,78 @@ class DesktopOpenEDRepository(
         isFlagged = getInt("isFlagged") != 0,
         questionType = runCatching { QuestionType.valueOf(getString("questionType")) }.getOrDefault(QuestionType.SINGLE_CHOICE),
         correctAnswers = decodeStringList(getString("correctAnswers")),
-        userSelectedAnswers = decodeStringList(getString("userSelectedAnswers"))
+        userSelectedAnswers = decodeStringList(getString("userSelectedAnswers")),
+        sectionName = runCatching { getString("sectionName") }.getOrDefault(""),
+        positiveMarks = runCatching { getFloat("positiveMarks") }.getOrDefault(1.0f),
+        negativeMarks = runCatching { getFloat("negativeMarks") }.getOrDefault(0.0f),
+        timeSpentSeconds = runCatching { getInt("timeSpentSeconds") }.getOrDefault(0),
+        isVisited = runCatching { getInt("isVisited") != 0 }.getOrDefault(false),
+        regenerationCount = runCatching { getInt("regenerationCount") }.getOrDefault(0),
+        reportReason = runCatching { getString("reportReason") }.getOrDefault("")
+    )
+
+    private fun ResultSet.toAiUsageLog() = AiUsageLogEntity(
+        id = getString("id"),
+        providerId = getString("providerId"),
+        modelId = getString("modelId"),
+        featureType = getString("featureType"),
+        testId = getString("testId"),
+        pathId = getString("pathId"),
+        inputTokens = getInt("inputTokens"),
+        outputTokens = getInt("outputTokens"),
+        estimatedCostUsd = getDouble("estimatedCostUsd"),
+        latencyMs = getLong("latencyMs"),
+        isEstimatedTokens = getInt("isEstimatedTokens") != 0,
+        timestamp = getLong("timestamp")
+    )
+
+    private fun ResultSet.toMockTestAttempt() = MockTestAttemptEntity(
+        id = getString("id"),
+        testId = getString("testId"),
+        pathId = getString("pathId"),
+        title = getString("title"),
+        examCategory = getString("examCategory"),
+        scorePercentage = getInt("scorePercentage"),
+        rawMarks = getFloat("rawMarks"),
+        maxMarks = getFloat("maxMarks"),
+        totalQuestions = getInt("totalQuestions"),
+        totalCorrect = getInt("totalCorrect"),
+        totalAnswered = getInt("totalAnswered"),
+        timeSpentSeconds = getInt("timeSpentSeconds"),
+        guessCount = getInt("guessCount"),
+        topicBreakdownJson = getString("topicBreakdownJson"),
+        completedAt = getLong("completedAt")
+    )
+
+    private fun ResultSet.toExamPlan() = ExamPlanEntity(
+        id = getString("id"),
+        pathId = getString("pathId"),
+        examName = getString("examName"),
+        targetExamDateMillis = getLong("targetExamDateMillis"),
+        dailyMinutesTarget = getInt("dailyMinutesTarget"),
+        reminderEnabled = getInt("reminderEnabled") != 0,
+        reminderHour = getInt("reminderHour"),
+        reminderMinute = getInt("reminderMinute"),
+        currentStreakDays = getInt("currentStreakDays"),
+        longestStreakDays = getInt("longestStreakDays"),
+        lastCompletedDateKey = getString("lastCompletedDateKey"),
+        createdAt = getLong("createdAt"),
+        updatedAt = getLong("updatedAt")
+    )
+
+    private fun ResultSet.toStudyPlanTask() = StudyPlanTaskEntity(
+        id = getString("id"),
+        planId = getString("planId"),
+        scheduledDateKey = getString("scheduledDateKey"),
+        scheduledDateMillis = getLong("scheduledDateMillis"),
+        taskType = getString("taskType"),
+        title = getString("title"),
+        description = getString("description"),
+        targetId = getString("targetId"),
+        estimatedMinutes = getInt("estimatedMinutes"),
+        isCompleted = getInt("isCompleted") != 0,
+        completedAt = getLong("completedAt"),
+        orderIndex = getInt("orderIndex")
     )
 
     // ---- Insert / Upsert Helpers ----
@@ -708,8 +823,8 @@ class DesktopOpenEDRepository(
 
     private fun upsertMockTest(conn: Connection, t: MockTestEntity) {
         conn.prepareStatement(
-            """INSERT INTO mock_tests (id, pathId, title, examCategory, targetExamName, totalQuestions, timeLimitMinutes, status, score, totalCorrect, totalAnswered, timeSpentSeconds, completedAt, createdAt)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO mock_tests (id, pathId, title, examCategory, targetExamName, totalQuestions, timeLimitMinutes, status, score, totalCorrect, totalAnswered, timeSpentSeconds, completedAt, createdAt, patternId, examPatternJson, rawMarks, maxMarks, passedCutoffs)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                    pathId = excluded.pathId,
                    title = excluded.title,
@@ -723,12 +838,19 @@ class DesktopOpenEDRepository(
                    totalAnswered = excluded.totalAnswered,
                    timeSpentSeconds = excluded.timeSpentSeconds,
                    completedAt = excluded.completedAt,
-                   createdAt = excluded.createdAt"""
+                   createdAt = excluded.createdAt,
+                   patternId = excluded.patternId,
+                   examPatternJson = excluded.examPatternJson,
+                   rawMarks = excluded.rawMarks,
+                   maxMarks = excluded.maxMarks,
+                   passedCutoffs = excluded.passedCutoffs"""
         ).use { ps ->
             ps.setString(1, t.id); ps.setString(2, t.pathId); ps.setString(3, t.title); ps.setString(4, t.examCategory.name)
             ps.setString(5, t.targetExamName); ps.setInt(6, t.totalQuestions); ps.setInt(7, t.timeLimitMinutes); ps.setString(8, t.status.name)
             ps.setInt(9, t.score); ps.setInt(10, t.totalCorrect); ps.setInt(11, t.totalAnswered); ps.setInt(12, t.timeSpentSeconds)
             ps.setLong(13, t.completedAt); ps.setLong(14, t.createdAt)
+            ps.setString(15, t.patternId); ps.setString(16, t.examPatternJson)
+            ps.setFloat(17, t.rawMarks); ps.setFloat(18, t.maxMarks); ps.setInt(19, if (t.passedCutoffs) 1 else 0)
             ps.executeUpdate()
         }
     }
@@ -736,8 +858,8 @@ class DesktopOpenEDRepository(
     private fun upsertMockTestQuestions(conn: Connection, questions: List<MockTestQuestionEntity>) {
         if (questions.isEmpty()) return
         conn.prepareStatement(
-            """INSERT INTO mock_test_questions (id, testId, questionIndex, topic, questionText, optionsJson, correctOptionIndex, explanation, userSelectedOption, isFlagged, questionType, correctAnswers, userSelectedAnswers)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO mock_test_questions (id, testId, questionIndex, topic, questionText, optionsJson, correctOptionIndex, explanation, userSelectedOption, isFlagged, questionType, correctAnswers, userSelectedAnswers, sectionName, positiveMarks, negativeMarks, timeSpentSeconds, isVisited, regenerationCount, reportReason)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                    testId = excluded.testId,
                    questionIndex = excluded.questionIndex,
@@ -750,13 +872,144 @@ class DesktopOpenEDRepository(
                    isFlagged = excluded.isFlagged,
                    questionType = excluded.questionType,
                    correctAnswers = excluded.correctAnswers,
-                   userSelectedAnswers = excluded.userSelectedAnswers"""
+                   userSelectedAnswers = excluded.userSelectedAnswers,
+                   sectionName = excluded.sectionName,
+                   positiveMarks = excluded.positiveMarks,
+                   negativeMarks = excluded.negativeMarks,
+                   timeSpentSeconds = excluded.timeSpentSeconds,
+                   isVisited = excluded.isVisited,
+                   regenerationCount = excluded.regenerationCount,
+                   reportReason = excluded.reportReason"""
         ).use { ps ->
             for (q in questions) {
                 ps.setString(1, q.id); ps.setString(2, q.testId); ps.setInt(3, q.questionIndex); ps.setString(4, q.topic)
                 ps.setString(5, q.questionText); ps.setString(6, q.optionsJson); ps.setInt(7, q.correctOptionIndex); ps.setString(8, q.explanation)
                 ps.setInt(9, q.userSelectedOption); ps.setInt(10, if (q.isFlagged) 1 else 0); ps.setString(11, q.questionType.name)
                 ps.setString(12, Json.encodeToString(q.correctAnswers)); ps.setString(13, Json.encodeToString(q.userSelectedAnswers))
+                ps.setString(14, q.sectionName); ps.setFloat(15, q.positiveMarks); ps.setFloat(16, q.negativeMarks)
+                ps.setInt(17, q.timeSpentSeconds); ps.setInt(18, if (q.isVisited) 1 else 0)
+                ps.setInt(19, q.regenerationCount); ps.setString(20, q.reportReason)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertAiUsageLogs(conn: Connection, logs: List<AiUsageLogEntity>) {
+        if (logs.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO ai_usage_logs (id, providerId, modelId, featureType, testId, pathId, inputTokens, outputTokens, estimatedCostUsd, latencyMs, isEstimatedTokens, timestamp)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   providerId = excluded.providerId,
+                   modelId = excluded.modelId,
+                   featureType = excluded.featureType,
+                   testId = excluded.testId,
+                   pathId = excluded.pathId,
+                   inputTokens = excluded.inputTokens,
+                   outputTokens = excluded.outputTokens,
+                   estimatedCostUsd = excluded.estimatedCostUsd,
+                   latencyMs = excluded.latencyMs,
+                   isEstimatedTokens = excluded.isEstimatedTokens,
+                   timestamp = excluded.timestamp"""
+        ).use { ps ->
+            for (l in logs) {
+                ps.setString(1, l.id); ps.setString(2, l.providerId); ps.setString(3, l.modelId); ps.setString(4, l.featureType)
+                ps.setString(5, l.testId); ps.setString(6, l.pathId); ps.setInt(7, l.inputTokens); ps.setInt(8, l.outputTokens)
+                ps.setDouble(9, l.estimatedCostUsd); ps.setLong(10, l.latencyMs)
+                ps.setInt(11, if (l.isEstimatedTokens) 1 else 0); ps.setLong(12, l.timestamp)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertMockTestAttempts(conn: Connection, attempts: List<MockTestAttemptEntity>) {
+        if (attempts.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO mock_test_attempts (id, testId, pathId, title, examCategory, scorePercentage, rawMarks, maxMarks, totalQuestions, totalCorrect, totalAnswered, timeSpentSeconds, guessCount, topicBreakdownJson, completedAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   testId = excluded.testId,
+                   pathId = excluded.pathId,
+                   title = excluded.title,
+                   examCategory = excluded.examCategory,
+                   scorePercentage = excluded.scorePercentage,
+                   rawMarks = excluded.rawMarks,
+                   maxMarks = excluded.maxMarks,
+                   totalQuestions = excluded.totalQuestions,
+                   totalCorrect = excluded.totalCorrect,
+                   totalAnswered = excluded.totalAnswered,
+                   timeSpentSeconds = excluded.timeSpentSeconds,
+                   guessCount = excluded.guessCount,
+                   topicBreakdownJson = excluded.topicBreakdownJson,
+                   completedAt = excluded.completedAt"""
+        ).use { ps ->
+            for (a in attempts) {
+                ps.setString(1, a.id); ps.setString(2, a.testId); ps.setString(3, a.pathId); ps.setString(4, a.title)
+                ps.setString(5, a.examCategory); ps.setInt(6, a.scorePercentage); ps.setFloat(7, a.rawMarks); ps.setFloat(8, a.maxMarks)
+                ps.setInt(9, a.totalQuestions); ps.setInt(10, a.totalCorrect); ps.setInt(11, a.totalAnswered)
+                ps.setInt(12, a.timeSpentSeconds); ps.setInt(13, a.guessCount); ps.setString(14, a.topicBreakdownJson); ps.setLong(15, a.completedAt)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertExamPlans(conn: Connection, plans: List<ExamPlanEntity>) {
+        if (plans.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO exam_plans (id, pathId, examName, targetExamDateMillis, dailyMinutesTarget, reminderEnabled, reminderHour, reminderMinute, currentStreakDays, longestStreakDays, lastCompletedDateKey, createdAt, updatedAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   pathId = excluded.pathId,
+                   examName = excluded.examName,
+                   targetExamDateMillis = excluded.targetExamDateMillis,
+                   dailyMinutesTarget = excluded.dailyMinutesTarget,
+                   reminderEnabled = excluded.reminderEnabled,
+                   reminderHour = excluded.reminderHour,
+                   reminderMinute = excluded.reminderMinute,
+                   currentStreakDays = excluded.currentStreakDays,
+                   longestStreakDays = excluded.longestStreakDays,
+                   lastCompletedDateKey = excluded.lastCompletedDateKey,
+                   createdAt = excluded.createdAt,
+                   updatedAt = excluded.updatedAt"""
+        ).use { ps ->
+            for (p in plans) {
+                ps.setString(1, p.id); ps.setString(2, p.pathId); ps.setString(3, p.examName)
+                ps.setLong(4, p.targetExamDateMillis); ps.setInt(5, p.dailyMinutesTarget)
+                ps.setInt(6, if (p.reminderEnabled) 1 else 0); ps.setInt(7, p.reminderHour); ps.setInt(8, p.reminderMinute)
+                ps.setInt(9, p.currentStreakDays); ps.setInt(10, p.longestStreakDays); ps.setString(11, p.lastCompletedDateKey)
+                ps.setLong(12, p.createdAt); ps.setLong(13, p.updatedAt)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertStudyPlanTasks(conn: Connection, tasks: List<StudyPlanTaskEntity>) {
+        if (tasks.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO study_plan_tasks (id, planId, scheduledDateKey, scheduledDateMillis, taskType, title, description, targetId, estimatedMinutes, isCompleted, completedAt, orderIndex)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   planId = excluded.planId,
+                   scheduledDateKey = excluded.scheduledDateKey,
+                   scheduledDateMillis = excluded.scheduledDateMillis,
+                   taskType = excluded.taskType,
+                   title = excluded.title,
+                   description = excluded.description,
+                   targetId = excluded.targetId,
+                   estimatedMinutes = excluded.estimatedMinutes,
+                   isCompleted = excluded.isCompleted,
+                   completedAt = excluded.completedAt,
+                   orderIndex = excluded.orderIndex"""
+        ).use { ps ->
+            for (t in tasks) {
+                ps.setString(1, t.id); ps.setString(2, t.planId); ps.setString(3, t.scheduledDateKey); ps.setLong(4, t.scheduledDateMillis)
+                ps.setString(5, t.taskType); ps.setString(6, t.title); ps.setString(7, t.description)
+                ps.setString(8, t.targetId); ps.setInt(9, t.estimatedMinutes)
+                ps.setInt(10, if (t.isCompleted) 1 else 0); ps.setLong(11, t.completedAt); ps.setInt(12, t.orderIndex)
                 ps.addBatch()
             }
             ps.executeBatch()
@@ -1704,7 +1957,7 @@ class DesktopOpenEDRepository(
     override suspend fun resetMockTestQuestions(testId: String) {
         withContext(Dispatchers.IO) {
             withConnection { conn ->
-                conn.prepareStatement("UPDATE mock_test_questions SET userSelectedOption = -1, userSelectedAnswers = '[]', isFlagged = 0 WHERE testId = ?").use { ps ->
+                conn.prepareStatement("UPDATE mock_test_questions SET userSelectedOption = -1, userSelectedAnswers = '[]', isFlagged = 0, timeSpentSeconds = 0, isVisited = 0 WHERE testId = ?").use { ps ->
                     ps.setString(1, testId); ps.executeUpdate()
                 }
             }
@@ -1717,6 +1970,181 @@ class DesktopOpenEDRepository(
             withConnection { conn ->
                 conn.prepareStatement("UPDATE mock_test_questions SET isFlagged = ? WHERE id = ?").use { ps ->
                     ps.setInt(1, if (isFlagged) 1 else 0); ps.setString(2, questionId); ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun updateQuestionTimingAndVisit(questionId: String, timeSpentSeconds: Int, isVisited: Boolean) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement("UPDATE mock_test_questions SET timeSpentSeconds = ?, isVisited = ? WHERE id = ?").use { ps ->
+                    ps.setInt(1, timeSpentSeconds)
+                    ps.setInt(2, if (isVisited) 1 else 0)
+                    ps.setString(3, questionId)
+                    ps.executeUpdate()
+                }
+            }
+        }
+    }
+
+    override suspend fun replaceMockTestQuestion(question: MockTestQuestionEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertMockTestQuestions(conn, listOf(question)) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun recordMockTestAttempt(attempt: MockTestAttemptEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertMockTestAttempts(conn, listOf(attempt)) }
+            notifyChanged()
+        }
+    }
+
+    override fun getAllMockTestAttemptsFlow(): Flow<List<MockTestAttemptEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM mock_test_attempts ORDER BY completedAt DESC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestAttempt()) } }
+            }
+        }
+    }
+
+    override fun getMockTestAttemptsForPathFlow(pathId: String): Flow<List<MockTestAttemptEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM mock_test_attempts WHERE pathId = ? ORDER BY completedAt DESC").use { ps ->
+                ps.setString(1, pathId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestAttempt()) } }
+            }
+        }
+    }
+
+    override fun getMockTestAttemptsForTestFlow(testId: String): Flow<List<MockTestAttemptEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM mock_test_attempts WHERE testId = ? ORDER BY completedAt DESC").use { ps ->
+                ps.setString(1, testId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestAttempt()) } }
+            }
+        }
+    }
+
+    override suspend fun recordAiUsageLog(log: AiUsageLogEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertAiUsageLogs(conn, listOf(log)) }
+            notifyChanged()
+        }
+    }
+
+    override fun getAllAiUsageLogsFlow(): Flow<List<AiUsageLogEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM ai_usage_logs ORDER BY timestamp DESC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toAiUsageLog()) } }
+            }
+        }
+    }
+
+    override fun getAiUsageLogsForTestFlow(testId: String): Flow<List<AiUsageLogEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM ai_usage_logs WHERE testId = ? ORDER BY timestamp DESC").use { ps ->
+                ps.setString(1, testId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toAiUsageLog()) } }
+            }
+        }
+    }
+
+    override suspend fun clearAiUsageLogs() {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.createStatement().use { it.executeUpdate("DELETE FROM ai_usage_logs") }
+            }
+            notifyChanged()
+        }
+    }
+
+    override fun getAllExamPlansFlow(): Flow<List<ExamPlanEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM exam_plans ORDER BY targetExamDateMillis ASC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toExamPlan()) } }
+            }
+        }
+    }
+
+    override suspend fun getAllExamPlans(): List<ExamPlanEntity> = withContext(Dispatchers.IO) {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM exam_plans ORDER BY targetExamDateMillis ASC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toExamPlan()) } }
+            }
+        }
+    }
+
+    override suspend fun getExamPlanById(id: String): ExamPlanEntity? = withContext(Dispatchers.IO) {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM exam_plans WHERE id = ? LIMIT 1").use { ps ->
+                ps.setString(1, id)
+                ps.executeQuery().use { rs -> if (rs.next()) rs.toExamPlan() else null }
+            }
+        }
+    }
+
+    override suspend fun saveExamPlanWithTasks(plan: ExamPlanEntity, tasks: List<StudyPlanTaskEntity>) {
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                upsertExamPlans(conn, listOf(plan))
+                conn.prepareStatement("DELETE FROM study_plan_tasks WHERE planId = ?").use { ps ->
+                    ps.setString(1, plan.id)
+                    ps.executeUpdate()
+                }
+                upsertStudyPlanTasks(conn, tasks)
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun updateExamPlan(plan: ExamPlanEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertExamPlans(conn, listOf(plan)) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun deleteExamPlan(planId: String) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement("DELETE FROM exam_plans WHERE id = ?").use { ps ->
+                    ps.setString(1, planId)
+                    ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
+    override fun getTasksForPlanFlow(planId: String): Flow<List<StudyPlanTaskEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM study_plan_tasks WHERE planId = ? ORDER BY scheduledDateMillis ASC, orderIndex ASC").use { ps ->
+                ps.setString(1, planId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPlanTask()) } }
+            }
+        }
+    }
+
+    override fun getAllStudyPlanTasksFlow(): Flow<List<StudyPlanTaskEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM study_plan_tasks ORDER BY scheduledDateMillis ASC, orderIndex ASC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPlanTask()) } }
+            }
+        }
+    }
+
+    override suspend fun toggleStudyPlanTaskCompleted(taskId: String, isCompleted: Boolean) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement("UPDATE study_plan_tasks SET isCompleted = ?, completedAt = ? WHERE id = ?").use { ps ->
+                    ps.setInt(1, if (isCompleted) 1 else 0)
+                    ps.setLong(2, if (isCompleted) System.currentTimeMillis() else 0L)
+                    ps.setString(3, taskId)
+                    ps.executeUpdate()
                 }
             }
             notifyChanged()
@@ -1793,7 +2221,11 @@ class DesktopOpenEDRepository(
                     }
                 },
                 mockTests = conn.prepareStatement("SELECT * FROM mock_tests").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTest()) } } },
-                mockTestQuestions = conn.prepareStatement("SELECT * FROM mock_test_questions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestQuestion()) } } }
+                mockTestQuestions = conn.prepareStatement("SELECT * FROM mock_test_questions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestQuestion()) } } },
+                mockTestAttempts = conn.prepareStatement("SELECT * FROM mock_test_attempts").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestAttempt()) } } },
+                aiUsageLogs = conn.prepareStatement("SELECT * FROM ai_usage_logs").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toAiUsageLog()) } } },
+                examPlans = conn.prepareStatement("SELECT * FROM exam_plans").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toExamPlan()) } } },
+                studyPlanTasks = conn.prepareStatement("SELECT * FROM study_plan_tasks").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPlanTask()) } } }
             )
         }
     }
@@ -1806,6 +2238,7 @@ class DesktopOpenEDRepository(
             withConnection(transactional = true) { conn ->
                 if (overwrite) {
                     listOf(
+                        "study_plan_tasks", "exam_plans", "ai_usage_logs", "mock_test_attempts",
                         "mock_test_questions", "mock_tests", "mastery_quizzes",
                         "chapter_qas", "chapter_links", "chapter_revisions", "learning_objectives",
                         "mistake_records", "remedial_lessons", "chapters", "modules", "study_paths",
@@ -1827,6 +2260,10 @@ class DesktopOpenEDRepository(
                     filteredTombstones.forEach { upsertTombstone(conn, it) }
                     bundle.mockTests.forEach { upsertMockTest(conn, it) }
                     upsertMockTestQuestions(conn, bundle.mockTestQuestions)
+                    upsertMockTestAttempts(conn, bundle.mockTestAttempts)
+                    upsertAiUsageLogs(conn, bundle.aiUsageLogs)
+                    upsertExamPlans(conn, bundle.examPlans)
+                    upsertStudyPlanTasks(conn, bundle.studyPlanTasks)
                 } else {
                     filteredTombstones.forEach { upsertTombstone(conn, it) }
                     val tombstones = conn.prepareStatement("SELECT * FROM sync_tombstones").use { ps ->
@@ -1890,6 +2327,10 @@ class DesktopOpenEDRepository(
                     upsertDocumentChunks(conn, bundle.documentChunks)
                     bundle.mockTests.forEach { upsertMockTest(conn, it) }
                     upsertMockTestQuestions(conn, bundle.mockTestQuestions)
+                    upsertMockTestAttempts(conn, bundle.mockTestAttempts)
+                    upsertAiUsageLogs(conn, bundle.aiUsageLogs)
+                    upsertExamPlans(conn, bundle.examPlans)
+                    upsertStudyPlanTasks(conn, bundle.studyPlanTasks)
                 }
             }
             notifyChanged()

@@ -9,11 +9,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import org.opened.app.core.database.OpenEDDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
+import org.opened.app.core.database.dao.AiUsageDao
 import org.opened.app.core.database.dao.ChapterDao
 import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
 import org.opened.app.core.database.dao.DocumentDao
+import org.opened.app.core.database.dao.ExamPlanDao
 import org.opened.app.core.database.dao.MasteryQuizDao
 import org.opened.app.core.database.dao.MockTestDao
 import org.opened.app.core.database.dao.ModuleDao
@@ -41,7 +43,8 @@ object DatabaseModule {
                 OpenEDDatabase.MIGRATION_3_4,
                 OpenEDDatabase.MIGRATION_4_5,
                 OpenEDDatabase.MIGRATION_5_6,
-                OpenEDDatabase.MIGRATION_6_7
+                OpenEDDatabase.MIGRATION_6_7,
+                OpenEDDatabase.MIGRATION_7_8
             )
             .fallbackToDestructiveMigrationOnDowngrade()
             .build()
@@ -58,6 +61,8 @@ object DatabaseModule {
     @Provides fun provideDocumentDao(database: OpenEDDatabase): DocumentDao = database.documentDao()
     @Provides fun provideSyncTombstoneDao(database: OpenEDDatabase): SyncTombstoneDao = database.syncTombstoneDao()
     @Provides fun provideMockTestDao(database: OpenEDDatabase): MockTestDao = database.mockTestDao()
+    @Provides fun provideAiUsageDao(database: OpenEDDatabase): AiUsageDao = database.aiUsageDao()
+    @Provides fun provideExamPlanDao(database: OpenEDDatabase): ExamPlanDao = database.examPlanDao()
 
     @Provides
     @Singleton

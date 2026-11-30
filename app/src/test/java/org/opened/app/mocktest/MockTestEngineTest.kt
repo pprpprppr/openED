@@ -1930,6 +1930,60 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun answerMockTestQuestion(questionId: String, selectedOptionIndex: Int, userSelectedAnswers: List<String>) {}
         override suspend fun resetMockTestQuestions(testId: String) {}
         override suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean) {}
+        override suspend fun updateQuestionTimingAndVisit(questionId: String, timeSpentSeconds: Int, isVisited: Boolean) {
+            questions[questionId]?.let { questions[questionId] = it.copy(timeSpentSeconds = timeSpentSeconds, isVisited = isVisited) }
+        }
+        override suspend fun replaceMockTestQuestion(question: MockTestQuestionEntity) {
+            questions[question.id] = question
+            bump()
+        }
+        private val attempts = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.MockTestAttemptEntity>()
+        private val aiUsageLogs = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.AiUsageLogEntity>()
+        private val examPlans = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.ExamPlanEntity>()
+        private val planTasks = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.StudyPlanTaskEntity>()
+        override suspend fun recordMockTestAttempt(attempt: org.opened.app.core.database.entity.MockTestAttemptEntity) { attempts[attempt.id] = attempt; bump() }
+        override fun getAllMockTestAttemptsFlow(): Flow<List<org.opened.app.core.database.entity.MockTestAttemptEntity>> =
+            changeTick.map { attempts.values.sortedByDescending { it.completedAt } }
+        override fun getMockTestAttemptsForPathFlow(pathId: String): Flow<List<org.opened.app.core.database.entity.MockTestAttemptEntity>> =
+            changeTick.map { attempts.values.filter { it.pathId == pathId }.sortedByDescending { it.completedAt } }
+        override fun getMockTestAttemptsForTestFlow(testId: String): Flow<List<org.opened.app.core.database.entity.MockTestAttemptEntity>> =
+            changeTick.map { attempts.values.filter { it.testId == testId }.sortedByDescending { it.completedAt } }
+        override suspend fun recordAiUsageLog(log: org.opened.app.core.database.entity.AiUsageLogEntity) { aiUsageLogs[log.id] = log; bump() }
+        override fun getAllAiUsageLogsFlow(): Flow<List<org.opened.app.core.database.entity.AiUsageLogEntity>> =
+            changeTick.map { aiUsageLogs.values.sortedByDescending { it.timestamp } }
+        override fun getAiUsageLogsForTestFlow(testId: String): Flow<List<org.opened.app.core.database.entity.AiUsageLogEntity>> =
+            changeTick.map { aiUsageLogs.values.filter { it.testId == testId }.sortedByDescending { it.timestamp } }
+        override suspend fun clearAiUsageLogs() { aiUsageLogs.clear(); bump() }
+        override fun getAllExamPlansFlow(): Flow<List<org.opened.app.core.database.entity.ExamPlanEntity>> =
+            changeTick.map { examPlans.values.sortedBy { it.targetExamDateMillis } }
+        override suspend fun getAllExamPlans(): List<org.opened.app.core.database.entity.ExamPlanEntity> =
+            examPlans.values.sortedBy { it.targetExamDateMillis }
+        override suspend fun getExamPlanById(id: String): org.opened.app.core.database.entity.ExamPlanEntity? = examPlans[id]
+        override suspend fun saveExamPlanWithTasks(
+            plan: org.opened.app.core.database.entity.ExamPlanEntity,
+            tasks: List<org.opened.app.core.database.entity.StudyPlanTaskEntity>
+        ) {
+            examPlans[plan.id] = plan
+            planTasks.entries.removeIf { it.value.planId == plan.id }
+            for (t in tasks) planTasks[t.id] = t
+            bump()
+        }
+        override suspend fun updateExamPlan(plan: org.opened.app.core.database.entity.ExamPlanEntity) { examPlans[plan.id] = plan; bump() }
+        override suspend fun deleteExamPlan(planId: String) {
+            examPlans.remove(planId)
+            planTasks.entries.removeIf { it.value.planId == planId }
+            bump()
+        }
+        override fun getTasksForPlanFlow(planId: String): Flow<List<org.opened.app.core.database.entity.StudyPlanTaskEntity>> =
+            changeTick.map { planTasks.values.filter { it.planId == planId }.sortedWith(compareBy({ it.scheduledDateMillis }, { it.orderIndex })) }
+        override fun getAllStudyPlanTasksFlow(): Flow<List<org.opened.app.core.database.entity.StudyPlanTaskEntity>> =
+            changeTick.map { planTasks.values.sortedWith(compareBy({ it.scheduledDateMillis }, { it.orderIndex })) }
+        override suspend fun toggleStudyPlanTaskCompleted(taskId: String, isCompleted: Boolean) {
+            planTasks[taskId]?.let {
+                planTasks[taskId] = it.copy(isCompleted = isCompleted, completedAt = if (isCompleted) System.currentTimeMillis() else 0L)
+                bump()
+            }
+        }
         override suspend fun deleteMockTest(id: String) {
             val existing = tests.remove(id)
             questions.entries.removeIf { it.value.testId == id }
