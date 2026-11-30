@@ -472,6 +472,27 @@ class MockTestListViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    fun prepareExport(
+        testId: String,
+        format: MockTestExportFormat,
+        onReady: (org.opened.app.ui.platform.PlatformExportFileRequest) -> Unit
+    ) {
+        viewModelScope.launch {
+            val twq = repository.getMockTestWithQuestions(testId)
+            val questions = twq?.questions?.sortedBy { it.questionIndex }.orEmpty()
+            if (twq == null || questions.isEmpty()) {
+                _uiState.update {
+                    it.copy(errorMessage = "Generate questions before exporting this exam.")
+                }
+                return@launch
+            }
+            val request = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                buildMockTestExportRequest(twq.test, questions, format)
+            }
+            onReady(request)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         generationJob?.cancel()

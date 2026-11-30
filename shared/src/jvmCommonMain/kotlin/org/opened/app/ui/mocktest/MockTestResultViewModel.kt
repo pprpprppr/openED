@@ -121,6 +121,26 @@ class MockTestResultViewModel @Inject constructor(
         _uiState.update { it.copy(actionMessage = null, errorMessage = null) }
     }
 
+    fun prepareExport(
+        format: MockTestExportFormat,
+        onReady: (org.opened.app.ui.platform.PlatformExportFileRequest) -> Unit
+    ) {
+        val twq = _uiState.value.testWithQuestions
+        val questions = twq?.questions?.sortedBy { it.questionIndex }.orEmpty()
+        if (twq == null || questions.isEmpty()) {
+            _uiState.update {
+                it.copy(errorMessage = "No questions available to export.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            val request = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                buildMockTestExportRequest(twq.test, questions, format)
+            }
+            onReady(request)
+        }
+    }
+
     fun reportAndRegenerateQuestion(questionId: String, reason: String) {
         val engine = aiLearningEngine ?: return
         val twq = _uiState.value.testWithQuestions ?: return

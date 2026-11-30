@@ -46,8 +46,11 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
@@ -142,6 +145,10 @@ fun DesktopMockTestListScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val launchFileExport = org.opened.app.ui.platform.rememberPlatformFileExporter { message ->
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
     var testPendingDelete by remember { mutableStateOf<MockTestEntity?>(null) }
 
     LaunchedEffect(pathId) {
@@ -340,6 +347,20 @@ fun DesktopMockTestListScreen(
                                             onViewResult = { onViewResult(test.id) },
                                             onResumeGeneration = { viewModel.resumeMockTest(test.id) },
                                             onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
+                                            onExportPdf = {
+                                                viewModel.prepareExport(
+                                                    test.id,
+                                                    org.opened.app.ui.mocktest.MockTestExportFormat.PDF,
+                                                    launchFileExport
+                                                )
+                                            },
+                                            onExportHtml = {
+                                                viewModel.prepareExport(
+                                                    test.id,
+                                                    org.opened.app.ui.mocktest.MockTestExportFormat.HTML,
+                                                    launchFileExport
+                                                )
+                                            },
                                             onDelete = { testPendingDelete = test },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -487,6 +508,8 @@ private fun DesktopMockTestCard(
     onViewResult: () -> Unit,
     onResumeGeneration: () -> Unit = {},
     onRegenerate: () -> Unit,
+    onExportPdf: () -> Unit = {},
+    onExportHtml: () -> Unit = {},
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -516,8 +539,18 @@ private fun DesktopMockTestCard(
                 DesktopPillBadge(text = test.examCategory.displayName.split(" ")[0])
                 DesktopPillBadge(text = statusLabel, color = statusColor)
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Default.DeleteOutline, "Delete", tint = tokens.textMuted, modifier = Modifier.size(17.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (savedCount > 0) {
+                    IconButton(onClick = onExportPdf, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.PictureAsPdf, "Export Printable PDF", tint = tokens.accent, modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = onExportHtml, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.OpenInBrowser, "Export Browser Exam (HTML)", tint = tokens.secondaryAccent, modifier = Modifier.size(16.dp))
+                    }
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.DeleteOutline, "Delete", tint = tokens.textMuted, modifier = Modifier.size(17.dp))
+                }
             }
         }
 
@@ -1444,6 +1477,10 @@ fun DesktopMockTestResultScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val launchFileExport = org.opened.app.ui.platform.rememberPlatformFileExporter { message ->
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
 
     LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
         val msg = uiState.actionMessage ?: uiState.errorMessage
@@ -1475,13 +1512,44 @@ fun DesktopMockTestResultScreen(
                 onBack = onNavigateBack,
                 actions = {
                     if (test != null) {
-                        Button(
-                            onClick = { viewModel.retakeTest(onRetakeTest) },
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retake Exam")
+                        val hasQuestions = !uiState.testWithQuestions?.questions.isNullOrEmpty()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.prepareExport(
+                                        org.opened.app.ui.mocktest.MockTestExportFormat.PDF,
+                                        launchFileExport
+                                    )
+                                },
+                                enabled = hasQuestions,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export PDF")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.prepareExport(
+                                        org.opened.app.ui.mocktest.MockTestExportFormat.HTML,
+                                        launchFileExport
+                                    )
+                                },
+                                enabled = hasQuestions,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.OpenInBrowser, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export HTML")
+                            }
+                            Button(
+                                onClick = { viewModel.retakeTest(onRetakeTest) },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Retake Exam")
+                            }
                         }
                     }
                 }

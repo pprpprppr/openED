@@ -42,6 +42,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import org.opened.app.ui.platform.rememberPlatformFileExporter
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
@@ -119,6 +122,10 @@ fun MockTestListScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val launchFileExport = rememberPlatformFileExporter { message ->
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
 
     LaunchedEffect(pathId) {
         viewModel.loadMockTests(pathId)
@@ -398,6 +405,8 @@ fun MockTestListScreen(
                                     onViewResult = { onViewResult(test.id) },
                                     onResumeGeneration = { viewModel.resumeMockTest(test.id) },
                                     onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
+                                    onExportPdf = { viewModel.prepareExport(test.id, MockTestExportFormat.PDF, launchFileExport) },
+                                    onExportHtml = { viewModel.prepareExport(test.id, MockTestExportFormat.HTML, launchFileExport) },
                                     onDelete = { viewModel.deleteMockTest(test.id) }
                                 )
                             }
@@ -795,6 +804,8 @@ private fun MockTestCard(
     onViewResult: () -> Unit,
     onResumeGeneration: () -> Unit = {},
     onRegenerate: () -> Unit,
+    onExportPdf: () -> Unit = {},
+    onExportHtml: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -913,6 +924,20 @@ private fun MockTestCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Export Printable PDF") },
+                            onClick = {
+                                showMenu = false
+                                onExportPdf()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export Browser Exam (HTML)") },
+                            onClick = {
+                                showMenu = false
+                                onExportHtml()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Regenerate Questions") },
                             leadingIcon = {

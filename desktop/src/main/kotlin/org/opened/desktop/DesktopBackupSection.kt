@@ -396,6 +396,44 @@ private fun pickSaveFile(
     }
 }
 
+internal fun saveExportedFileWithSystemFileChooser(
+    parentWindow: Window?,
+    request: org.opened.app.ui.platform.PlatformExportFileRequest,
+    onCompleted: (String) -> Unit
+) {
+    pickSaveFile(
+        parentWindow = parentWindow,
+        dialogTitle = "Save ${request.suggestedFileName}",
+        initialDirectory = DesktopPaths.exportsDir,
+        defaultFileName = request.suggestedFileName,
+        filterDescription = request.filterDescription,
+        extension = request.extension
+    ) { dest ->
+        runCatching {
+            dest.parentFile?.mkdirs()
+            dest.writeBytes(request.bytes)
+            if (request.openAfterSave) {
+                val opened = runCatching {
+                    if (Desktop.isDesktopSupported()) {
+                        Desktop.getDesktop().open(dest)
+                        true
+                    } else {
+                        false
+                    }
+                }.getOrDefault(false)
+                if (!opened && !DesktopPaths.isWindows) {
+                    runCatching { ProcessBuilder("xdg-open", dest.absolutePath).start() }
+                }
+            }
+        }.fold(
+            onSuccess = { onCompleted("Saved ${dest.name}") },
+            onFailure = { error ->
+                onCompleted("Export failed: ${error.localizedMessage ?: "I/O error"}")
+            }
+        )
+    }
+}
+
 private fun pickOpenFile(
     parentWindow: Window?,
     dialogTitle: String,

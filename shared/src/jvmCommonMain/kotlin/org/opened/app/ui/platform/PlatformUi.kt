@@ -38,6 +38,19 @@ expect fun platformDynamicColorScheme(darkTheme: Boolean): ColorScheme?
 @Composable
 expect fun PlatformThemeSideEffect(colorScheme: ColorScheme, darkTheme: Boolean)
 
+class PlatformExportFileRequest(
+    val suggestedFileName: String,
+    val mimeType: String,
+    val extension: String,
+    val filterDescription: String,
+    val bytes: ByteArray,
+    val openAfterSave: Boolean = true
+)
+
 val LocalPlatformBackupSection = staticCompositionLocalOf<@Composable (SettingsUiState, SettingsViewModel) -> Unit> {
     { _, _ -> }
+}
+
+val LocalPlatformFileExporter = staticCompositionLocalOf<((PlatformExportFileRequest, (String) -> Unit) -> Unit)?> {
+    null
 }

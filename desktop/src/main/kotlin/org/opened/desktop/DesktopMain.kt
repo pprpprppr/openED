@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
 import org.opened.app.ui.platform.LocalPlatformBackupSection
+import org.opened.app.ui.platform.LocalPlatformFileExporter
 import org.opened.desktop.ui.DesktopAppShell
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
 import java.awt.Color
@@ -98,6 +99,13 @@ fun main() {
                     LocalOpenEdViewModelFactory provides container.viewModelFactory,
                     LocalPlatformBackupSection provides { uiState, vm ->
                         DesktopBackupAndExportSection(uiState = uiState, viewModel = vm)
+                    },
+                    LocalPlatformFileExporter provides { request, onCompleted ->
+                        saveExportedFileWithSystemFileChooser(
+                            parentWindow = window,
+                            request = request,
+                            onCompleted = onCompleted
+                        )
                     }
                 ) {
                     Surface(

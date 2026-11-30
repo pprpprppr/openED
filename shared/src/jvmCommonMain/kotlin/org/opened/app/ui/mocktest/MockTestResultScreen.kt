@@ -26,6 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import org.opened.app.ui.platform.rememberPlatformFileExporter
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -98,6 +104,10 @@ fun MockTestResultScreen(
     var showTopicBreakdown by remember { mutableStateOf(false) }
     var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val launchFileExport = rememberPlatformFileExporter { message ->
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
 
     LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
         val msg = uiState.actionMessage ?: uiState.errorMessage
@@ -144,6 +154,19 @@ fun MockTestResultScreen(
                     }
                 },
                 actions = {
+                    val hasQuestions = !uiState.testWithQuestions?.questions.isNullOrEmpty()
+                    IconButton(
+                        onClick = { viewModel.prepareExport(MockTestExportFormat.PDF, launchFileExport) },
+                        enabled = hasQuestions
+                    ) {
+                        Icon(imageVector = Icons.Default.PictureAsPdf, contentDescription = "Export Printable PDF")
+                    }
+                    IconButton(
+                        onClick = { viewModel.prepareExport(MockTestExportFormat.HTML, launchFileExport) },
+                        enabled = hasQuestions
+                    ) {
+                        Icon(imageVector = Icons.Default.OpenInBrowser, contentDescription = "Export Browser Exam")
+                    }
                     IconButton(onClick = { viewModel.retakeTest(onRetakeTest) }) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Retake Test")
                     }
