@@ -20,12 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -256,7 +256,7 @@ fun ScoreTrendChartCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.TrendingUp,
+                        imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                         contentDescription = null,
                         tint = primaryColor,
                         modifier = Modifier.size(18.dp)
@@ -465,12 +465,23 @@ fun TopicAccuracyOverTimeCard(
                                 )
                             }
                             if (trend.totalGuesses > 0) {
-                                Text(
-                                    text = "⚡${trend.totalGuesses}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFD97706),
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = "Fast guesses",
+                                        tint = Color(0xFFD97706),
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "${trend.totalGuesses}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFD97706),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                             Text(
                                 text = "${trend.latestAccuracyPercent}% (${trend.totalQuestionsAttempted} Qs)",

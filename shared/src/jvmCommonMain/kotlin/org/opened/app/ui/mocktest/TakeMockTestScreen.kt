@@ -1,19 +1,15 @@
 package org.opened.app.ui.mocktest
 
-import androidx.compose.animation.AnimatedVisibility
-import org.opened.app.ui.platform.PlatformBackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,10 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,30 +35,20 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OutlinedFlag
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -79,17 +65,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.core.ai.GenerationProgress
-import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.model.ExamPatternCatalog
+import org.opened.app.core.database.model.MockTestWithQuestions
 import org.opened.app.core.database.model.QuestionPaletteState
 import org.opened.app.ui.components.RichMarkdownRenderer
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTopBar
+import org.opened.app.ui.designsystem.EmptyState
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
+import org.opened.app.ui.platform.PlatformBackHandler
+import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.theme.AppTheme
 import java.util.Locale
 
-private fun sanitizeDisplayExamText(text: String): String {
+internal fun sanitizeDisplayExamText(text: String): String {
     return text
         .replace("\\%", "%")
         .replace("\\$", "$")
@@ -100,7 +96,6 @@ private fun sanitizeDisplayExamText(text: String): String {
         .replace("★", "")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TakeMockTestScreen(
     testId: String,
@@ -108,6 +103,8 @@ fun TakeMockTestScreen(
     onTestSubmitted: (String) -> Unit,
     viewModel: TakeMockTestViewModel = openEdViewModel()
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
@@ -127,12 +124,9 @@ fun TakeMockTestScreen(
     }
 
     DisposableEffect(testId) {
-        onDispose {
-            viewModel.cancelGeneration()
-        }
+        onDispose { viewModel.cancelGeneration() }
     }
 
-    // Handle system back press
     PlatformBackHandler {
         if (uiState.isGeneratingQuestions) {
             viewModel.cancelGeneration()
@@ -143,65 +137,34 @@ fun TakeMockTestScreen(
     }
 
     Scaffold(
+        containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (uiState.isGeneratingQuestions) {
-                            viewModel.cancelGeneration()
-                            onNavigateBack()
-                        } else {
-                            showExitDialog = true
-                        }
-                    }) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Exit Exam")
-                    }
-                },
-                title = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 6.dp)
-                    ) {
-                        Text(
-                            text = if (uiState.totalQuestions > 0) "Question ${uiState.currentQuestionIndex + 1} of ${uiState.totalQuestions}" else "Mock Exam",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val courseTitle = uiState.testWithQuestions?.test?.title
-                        if (!courseTitle.isNullOrBlank()) {
-                            Text(
-                                text = courseTitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+            AppTopBar(
+                title = if (uiState.totalQuestions > 0) {
+                    "Q ${uiState.currentQuestionIndex + 1} / ${uiState.totalQuestions}"
+                } else "Mock Exam",
+                subtitle = uiState.testWithQuestions?.test?.title,
+                navigationIcon = Icons.Default.Close,
+                navigationContentDescription = "Exit Exam",
+                onNavigateBack = {
+                    if (uiState.isGeneratingQuestions) {
+                        viewModel.cancelGeneration()
+                        onNavigateBack()
+                    } else {
+                        showExitDialog = true
                     }
                 },
                 actions = {
                     if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
-                        // Timer Chip
                         ExamTimerChip(remainingSeconds = uiState.remainingSeconds)
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        // Question Palette Toggle
-                        IconButton(onClick = { viewModel.openPalette() }) {
-                            Icon(
-                                imageVector = Icons.Default.GridView,
-                                contentDescription = "Question Palette"
-                            )
-                        }
+                        AppIconButton(
+                            icon = Icons.Default.GridView,
+                            contentDescription = "Question Palette",
+                            onClick = { viewModel.openPalette() }
+                        )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         },
         bottomBar = {
@@ -232,68 +195,41 @@ fun TakeMockTestScreen(
             when {
                 uiState.isGeneratingQuestions -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp)
+                        AppCard(
+                            subtle = true,
+                            modifier = Modifier.fillMaxWidth().padding(spacing.lg)
                         ) {
                             Column(
-                                modifier = Modifier.padding(24.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm)
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 3.dp)
-                                Text(
-                                    text = "Generating Exam Questions...",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                CircularProgressIndicator(modifier = Modifier.size(40.dp), strokeWidth = 3.dp)
+                                Text("Generating Exam Questions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 if (generationProgress.total > 0) {
                                     val countLabel = if (generationProgress.attempt > 1) {
-                                        "Generated ${generationProgress.done}/${generationProgress.total} (Attempt ${generationProgress.attempt})"
+                                        "${generationProgress.done}/${generationProgress.total} (Attempt ${generationProgress.attempt})"
                                     } else {
-                                        "Generated ${generationProgress.done}/${generationProgress.total}"
+                                        "${generationProgress.done}/${generationProgress.total}"
                                     }
-                                    Text(
-                                        text = countLabel,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                    Text(countLabel, style = MaterialTheme.typography.labelLarge, color = colors.primary, fontWeight = FontWeight.SemiBold)
                                     LinearProgressIndicator(
-                                        progress = {
-                                            (generationProgress.done.toFloat() / generationProgress.total.toFloat()).coerceIn(0f, 1f)
-                                        },
+                                        progress = { (generationProgress.done.toFloat() / generationProgress.total.toFloat()).coerceIn(0f, 1f) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                                 Text(
-                                    text = generationProgress.status.ifBlank {
-                                        uiState.generationProgressText.ifBlank { "Synthesizing authentic questions, latex formulas, and detailed solutions..." }
-                                    },
+                                    text = generationProgress.status.ifBlank { uiState.generationProgressText.ifBlank { "Synthesizing questions..." } },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = colors.textMuted,
                                     textAlign = TextAlign.Center
                                 )
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.cancelGeneration()
-                                        onNavigateBack()
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Cancel Generation")
-                                }
+                                AppButton(
+                                    text = "Cancel",
+                                    onClick = { viewModel.cancelGeneration(); onNavigateBack() },
+                                    variant = AppButtonVariant.DESTRUCTIVE,
+                                    leadingIcon = Icons.Default.Close
+                                )
                             }
                         }
                     }
@@ -301,24 +237,7 @@ fun TakeMockTestScreen(
 
                 uiState.isLoading && question == null && uiState.errorMessage == null -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.padding(24.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(48.dp), strokeWidth = 3.dp)
-                            Text(
-                                text = "Loading Mock Exam...",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Preparing questions, formula renderers, and timer.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        CircularProgressIndicator()
                     }
                 }
 
@@ -326,66 +245,19 @@ fun TakeMockTestScreen(
                     val savedCount = uiState.totalQuestions
                     val targetCount = uiState.targetQuestionCount.coerceAtLeast(savedCount)
                     val isPartial = uiState.isIncompleteGeneration && savedCount > 0
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(48.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = if (isPartial) "Incomplete Mock Exam ($savedCount/$targetCount saved)" else "Mock Exam Setup",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = uiState.errorMessage ?: if (isPartial) {
-                                        "$savedCount of $targetCount questions are saved on device. Resume generation for the remaining ${targetCount - savedCount} questions before starting the exam."
-                                    } else {
-                                        "This mock exam has no questions generated yet. Tap below to generate them with AI and begin your exam."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                                Button(
-                                    onClick = { viewModel.generateMissingQuestions() },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (isPartial) "Resume Generation (${targetCount - savedCount} left)" else "Generate Questions Now",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = onNavigateBack,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Back to Exam Prep")
-                                }
-                            }
-                        }
-                    }
+                    EmptyState(
+                        icon = Icons.Default.AutoAwesome,
+                        title = if (isPartial) "Incomplete Mock Exam ($savedCount/$targetCount)" else "Mock Exam Setup",
+                        description = uiState.errorMessage ?: if (isPartial) {
+                            "$savedCount of $targetCount questions saved. Resume generation for the remaining ${targetCount - savedCount}."
+                        } else {
+                            "No questions generated yet for this mock exam."
+                        },
+                        actionLabel = if (isPartial) "Resume (${targetCount - savedCount} left)" else "Generate Questions",
+                        actionIcon = Icons.Default.AutoAwesome,
+                        onAction = { viewModel.generateMissingQuestions() },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 question != null -> {
@@ -400,267 +272,132 @@ fun TakeMockTestScreen(
                             onSelectSection = { viewModel.selectSection(it) },
                             onAdvanceSection = { viewModel.advanceToNextSection() }
                         )
+
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .padding(horizontal = 16.dp),
-                            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(horizontal = spacing.screenHorizontal),
+                            contentPadding = PaddingValues(top = spacing.sm, bottom = spacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(spacing.sm)
                         ) {
-                        // Question Header: Topic badge + Type badge + Flag for Review
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                            // Compact Question Metadata & Quick Actions
+                            item(key = "q_meta_${question.id}") {
                                 Row(
-                                    modifier = Modifier.weight(1f, fill = false),
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                                     ) {
-                                        Text(
-                                            text = question.topic,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
-                                    }
-
-                                    if (question.sectionName.isNotBlank() || question.negativeMarks > 0f || question.positiveMarks != 1.0f) {
-                                        val markTag = if (question.negativeMarks > 0f) {
-                                            "+${formatExamMarksShort(question.positiveMarks)}/-${formatExamMarksShort(question.negativeMarks)}"
-                                        } else {
-                                            "+${formatExamMarksShort(question.positiveMarks)}"
+                                        if (question.topic.isNotBlank()) {
+                                            AppBadge(text = question.topic, color = colors.secondary)
                                         }
-                                        val badgeLabel = if (question.sectionName.isNotBlank()) {
-                                            "${question.sectionName} ($markTag)"
-                                        } else markTag
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                        ) {
-                                            Text(
-                                                text = badgeLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                    }
-
-                                    if (question.isMultiSelect) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.tertiaryContainer
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(12.dp),
-                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                                )
-                                                Text(
-                                                    text = "Select all that apply",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                OutlinedButton(
-                                    onClick = { viewModel.toggleFlag() },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = if (question.isFlagged) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (question.isFlagged) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (question.isFlagged) Icons.Default.Flag else Icons.Default.OutlinedFlag,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (question.isFlagged) "Flagged" else "Flag",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(6.dp))
-
-                                val isThisRegen = uiState.regeneratingQuestionId == question.id
-                                OutlinedButton(
-                                    onClick = { showReportDialog = true },
-                                    enabled = uiState.regeneratingQuestionId == null,
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    if (isThisRegen) {
-                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.AutoFixHigh,
-                                            contentDescription = "Report bad question",
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isThisRegen) "Replacing..." else "Report",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-
-                    // Question Text with 2D Math LaTeX Render Engine
-                    item {
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.elevatedCardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            Box(modifier = Modifier.padding(18.dp)) {
-                                RichMarkdownRenderer(
-                                    markdown = sanitizeDisplayExamText(question.questionText),
-                                    onChapterClick = {},
-                                    selectable = false
-                                )
-                            }
-                        }
-                    }
-
-                    // Options List
-                    val options = question.optionsList
-                    val optionLetters = listOf("A", "B", "C", "D", "E", "F")
-
-                    itemsIndexed(options) { index, optionText ->
-                        val isSelected = question.effectiveSelectedIndices.contains(index)
-                        val optionLetter = optionLetters.getOrElse(index) { "${index + 1}" }
-
-                        ElevatedCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable { viewModel.selectOption(index) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.elevatedCardColors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                // Indicator: Checkbox (rounded square) for MULTI_SELECT, Circle for SINGLE_CHOICE
-                                if (question.isMultiSelect) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                        border = if (!isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = "Selected",
-                                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
+                                        if (question.sectionName.isNotBlank() || question.negativeMarks > 0f || question.positiveMarks != 1.0f) {
+                                            val markTag = if (question.negativeMarks > 0f) {
+                                                "+${formatExamMarksShort(question.positiveMarks)}/-${formatExamMarksShort(question.negativeMarks)}"
                                             } else {
-                                                Text(
-                                                    text = optionLetter,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                "+${formatExamMarksShort(question.positiveMarks)}"
                                             }
+                                            val badgeLabel = if (question.sectionName.isNotBlank()) "${question.sectionName} ($markTag)" else markTag
+                                            AppBadge(text = badgeLabel)
+                                        }
+                                        if (question.isMultiSelect) {
+                                            AppBadge(text = "Multi-select", color = colors.warning)
                                         }
                                     }
-                                } else {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                        modifier = Modifier.size(32.dp)
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        AppIconButton(
+                                            icon = if (question.isFlagged) Icons.Default.Flag else Icons.Default.OutlinedFlag,
+                                            contentDescription = if (question.isFlagged) "Unflag question" else "Flag question for review",
+                                            onClick = { viewModel.toggleFlag() },
+                                            tint = if (question.isFlagged) colors.warning else colors.textMuted
+                                        )
+                                        val isThisRegen = uiState.regeneratingQuestionId == question.id
+                                        AppIconButton(
+                                            icon = Icons.Default.AutoFixHigh,
+                                            contentDescription = if (isThisRegen) "Replacing question" else "Report bad question",
+                                            enabled = uiState.regeneratingQuestionId == null,
+                                            onClick = { showReportDialog = true },
+                                            tint = colors.danger
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Question Stem
+                            item(key = "q_stem_${question.id}") {
+                                AppCard(modifier = Modifier.fillMaxWidth()) {
+                                    RichMarkdownRenderer(
+                                        markdown = sanitizeDisplayExamText(question.questionText),
+                                        onChapterClick = {},
+                                        selectable = false
+                                    )
+                                }
+                            }
+
+                            // Options
+                            val options = question.optionsList
+                            val optionLetters = listOf("A", "B", "C", "D", "E", "F")
+                            itemsIndexed(options, key = { idx, _ -> "opt_${question.id}_$idx" }) { index, optionText ->
+                                val isSelected = question.effectiveSelectedIndices.contains(index)
+                                val optionLetter = optionLetters.getOrElse(index) { "${index + 1}" }
+
+                                AppCard(
+                                    onClick = { viewModel.selectOption(index) },
+                                    selected = isSelected,
+                                    contentPadding = PaddingValues(spacing.md),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = optionLetter,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        Surface(
+                                            shape = if (question.isMultiSelect) RoundedCornerShape(6.dp) else CircleShape,
+                                            color = if (isSelected) colors.primary else colors.surfaceSubtle,
+                                            border = if (!isSelected) BorderStroke(1.dp, colors.borderStrong) else null,
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                if (question.isMultiSelect && isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = "Selected",
+                                                        tint = colors.onPrimary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = optionLetter,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSelected) colors.onPrimary else colors.textPrimary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            RichMarkdownRenderer(
+                                                markdown = sanitizeDisplayExamText(optionText),
+                                                onChapterClick = {},
+                                                selectable = false,
+                                                isClickableCard = true
                                             )
                                         }
                                     }
                                 }
-
-                                // Option Content with Markdown & LaTeX support
-                                Box(modifier = Modifier.weight(1f)) {
-                                    RichMarkdownRenderer(
-                                        markdown = sanitizeDisplayExamText(optionText),
-                                        onChapterClick = {},
-                                        selectable = false,
-                                        isClickableCard = true
-                                    )
-                                }
                             }
-                        }
-                    }
                         }
                     }
                 }
             }
 
-            // Question Palette Bottom Sheet
             if (uiState.showPalette) {
                 QuestionPaletteBottomSheet(
                     testWithQuestions = uiState.testWithQuestions,
@@ -690,7 +427,6 @@ fun TakeMockTestScreen(
                 )
             }
 
-            // Submit Confirmation Dialog
             if (uiState.showSubmitConfirmDialog) {
                 val total = uiState.totalQuestions
                 val answered = uiState.answeredCount
@@ -699,75 +435,48 @@ fun TakeMockTestScreen(
 
                 AlertDialog(
                     onDismissRequest = { viewModel.dismissSubmitConfirmation() },
-                    title = { Text("Submit Mock Exam?", fontWeight = FontWeight.Bold) },
+                    title = { Text("Submit Mock Exam?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Summary of your responses:")
-                            Text("• Total Questions: $total", fontWeight = FontWeight.SemiBold)
-                            Text("• Answered: $answered", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                            if (unanswered > 0) {
-                                Text("• Unanswered: $unanswered", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                            }
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            Text("Answered: $answered / $total", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.primary)
                             if (flagged > 0) {
-                                Text("• Marked for Review: $flagged", color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
+                                Text("Marked for review: $flagged", style = MaterialTheme.typography.bodySmall, color = colors.warning)
                             }
-
                             if (unanswered > 0) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "⚠️ You still have $unanswered unanswered question(s). Unanswered questions will receive 0 points.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
+                                StatusBanner(
+                                    message = "$unanswered unanswered question(s) will receive 0 points.",
+                                    severity = StatusSeverity.WARNING
                                 )
                             }
                         }
                     },
                     confirmButton = {
-                        Button(
-                            onClick = {
-                                viewModel.submitTest { testIdResult ->
-                                    onTestSubmitted(testIdResult)
-                                }
-                            },
-                            enabled = !uiState.isSubmitting
-                        ) {
-                            if (uiState.isSubmitting) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text("Confirm & Submit")
-                            }
-                        }
+                        AppButton(
+                            text = if (uiState.isSubmitting) "Submitting..." else "Submit",
+                            onClick = { viewModel.submitTest(onTestSubmitted) },
+                            loading = uiState.isSubmitting
+                        )
                     },
                     dismissButton = {
-                        TextButton(onClick = { viewModel.dismissSubmitConfirmation() }) {
-                            Text("Keep Testing")
-                        }
+                        AppButton(
+                            text = "Keep Testing",
+                            onClick = { viewModel.dismissSubmitConfirmation() },
+                            variant = AppButtonVariant.GHOST
+                        )
                     }
                 )
             }
 
-            // Exit Warning Dialog
             if (showExitDialog) {
                 AlertDialog(
                     onDismissRequest = { showExitDialog = false },
-                    title = { Text("Exit Exam?", fontWeight = FontWeight.Bold) },
-                    text = {
-                        Text("Your responses and time spent are saved offline. You can resume this exam anytime from the course Exam Prep screen.")
-                    },
+                    title = { Text("Exit Exam?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+                    text = { Text("Your progress is saved offline. You can resume anytime from Exam Prep.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted) },
                     confirmButton = {
-                        Button(
-                            onClick = {
-                                showExitDialog = false
-                                onNavigateBack()
-                            }
-                        ) {
-                            Text("Exit Exam")
-                        }
+                        AppButton(text = "Exit", onClick = { showExitDialog = false; onNavigateBack() })
                     },
                     dismissButton = {
-                        TextButton(onClick = { showExitDialog = false }) {
-                            Text("Resume")
-                        }
+                        AppButton(text = "Resume", onClick = { showExitDialog = false }, variant = AppButtonVariant.GHOST)
                     }
                 )
             }
@@ -777,11 +486,11 @@ fun TakeMockTestScreen(
 
 @Composable
 private fun ExamTimerChip(remainingSeconds: Int) {
-    val isUrgent = remainingSeconds <= 300 // Under 5 mins
+    val colors = AppTheme.colors
+    val isUrgent = remainingSeconds <= 300
     val hours = remainingSeconds / 3600
     val minutes = (remainingSeconds % 3600) / 60
     val seconds = remainingSeconds % 60
-
     val timeText = if (hours > 0) {
         String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, minutes, seconds)
     } else {
@@ -789,8 +498,9 @@ private fun ExamTimerChip(remainingSeconds: Int) {
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (isUrgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant
+        shape = MaterialTheme.shapes.small,
+        color = if (isUrgent) colors.dangerSoft else colors.surfaceSubtle,
+        border = BorderStroke(1.dp, if (isUrgent) colors.danger.copy(alpha = 0.4f) else colors.border)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -799,15 +509,15 @@ private fun ExamTimerChip(remainingSeconds: Int) {
         ) {
             Icon(
                 imageVector = Icons.Default.Timer,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = if (isUrgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                contentDescription = "Remaining time",
+                modifier = Modifier.size(14.dp),
+                tint = if (isUrgent) colors.danger else colors.textMuted
             )
             Text(
                 text = timeText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (isUrgent) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (isUrgent) colors.danger else colors.textPrimary
             )
         }
     }
@@ -827,78 +537,63 @@ private fun ExamBottomNavigation(
     onClear: () -> Unit,
     onSubmit: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     Surface(
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        color = MaterialTheme.colorScheme.surface,
+        color = colors.header,
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Previous Button
-            OutlinedButton(
-                onClick = onPrev,
-                enabled = canGoPrev,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(10.dp)
+        Column {
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Prev", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            // Clear Button
-            TextButton(
-                onClick = onClear,
-                enabled = hasSelectedOption,
-                modifier = Modifier.weight(0.9f),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
-            ) {
-                Icon(imageVector = Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Clear", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            // Next, Next Section, or Submit Button
-            if (canGoNext) {
-                Button(
-                    onClick = onNext,
-                    modifier = Modifier.weight(1.2f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Next", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-            } else if (hasNextSection) {
-                Button(
-                    onClick = onAdvanceSection,
-                    modifier = Modifier.weight(1.3f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Next Sec", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-            } else {
-                Button(
-                    onClick = onSubmit,
-                    modifier = Modifier.weight(1.4f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("Submit", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AppButton(
+                    text = "Prev",
+                    onClick = onPrev,
+                    variant = AppButtonVariant.OUTLINED,
+                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    enabled = canGoPrev,
+                    modifier = Modifier.weight(1f)
+                )
+                AppButton(
+                    text = "Clear",
+                    onClick = onClear,
+                    variant = AppButtonVariant.GHOST,
+                    leadingIcon = Icons.Default.Clear,
+                    enabled = hasSelectedOption,
+                    modifier = Modifier.weight(0.9f)
+                )
+                when {
+                    canGoNext -> {
+                        AppButton(
+                            text = "Next",
+                            onClick = onNext,
+                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                    }
+                    hasNextSection -> {
+                        AppButton(
+                            text = "Next Sec",
+                            onClick = onAdvanceSection,
+                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                            modifier = Modifier.weight(1.2f)
+                        )
+                    }
+                    else -> {
+                        AppButton(
+                            text = "Submit",
+                            onClick = onSubmit,
+                            modifier = Modifier.weight(1.2f)
+                        )
+                    }
                 }
             }
         }
@@ -908,7 +603,7 @@ private fun ExamBottomNavigation(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuestionPaletteBottomSheet(
-    testWithQuestions: org.opened.app.core.database.model.MockTestWithQuestions?,
+    testWithQuestions: MockTestWithQuestions?,
     currentIndex: Int,
     useNtaStates: Boolean = true,
     strictSectionTimers: Boolean = false,
@@ -918,18 +613,21 @@ private fun QuestionPaletteBottomSheet(
     onDismiss: () -> Unit,
     onSubmitClick: () -> Unit
 ) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val questions = testWithQuestions?.questions.orEmpty()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = colors.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.md)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -939,40 +637,34 @@ private fun QuestionPaletteBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Question Palette (${questions.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
                     )
                     if (strictSectionTimers && activeSectionName.isNotBlank()) {
                         Text(
-                            text = "Locked to active section: $activeSectionName",
+                            text = "Locked to: $activeSectionName",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = colors.primary
                         )
                     }
                 }
-
-                Button(
+                AppButton(
+                    text = "Submit Exam",
                     onClick = onSubmitClick,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Submit Exam")
-                }
+                    compactHeight = true
+                )
             }
 
-            // Legend Row
-            NtaPaletteLegendRow(
-                useNtaStates = useNtaStates,
-                counts = paletteCounts
-            )
+            NtaPaletteLegendRow(useNtaStates = useNtaStates, counts = paletteCounts)
 
-            // Grid of Question Numbers
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 44.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().height(260.dp)
+                columns = GridCells.Adaptive(minSize = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                modifier = Modifier.fillMaxWidth().height(250.dp)
             ) {
-                gridItemsIndexed(questions) { index, question ->
+                gridItemsIndexed(questions, key = { _, q -> q.id }) { index, question ->
                     val isCurrent = index == currentIndex
                     val state = ExamPatternCatalog.resolvePaletteState(question)
                     val isLockedOther = strictSectionTimers &&
@@ -985,29 +677,35 @@ private fun QuestionPaletteBottomSheet(
                         isLockedOtherSection = isLockedOther
                     )
 
-                    Surface(
-                        shape = CircleShape,
-                        color = visual.containerColor,
-                        border = visual.borderColor?.let { BorderStroke(if (isCurrent) 2.dp else 1.dp, it) },
+                    Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clickable(enabled = !isLockedOther) { onSelectQuestion(index) }
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = !isLockedOther) { onSelectQuestion(index) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "${index + 1}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Bold,
-                                color = visual.contentColor
-                            )
-                            if (visual.showAnsweredDot) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = 3.dp)
-                                        .size(6.dp)
-                                        .background(Color(0xFF16A34A), CircleShape)
+                        Surface(
+                            shape = CircleShape,
+                            color = visual.containerColor,
+                            border = visual.borderColor?.let { BorderStroke(if (isCurrent) 2.dp else 1.dp, it) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${index + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = visual.contentColor
                                 )
+                                if (visual.showAnsweredDot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 3.dp)
+                                            .size(5.dp)
+                                            .background(colors.success, CircleShape)
+                                    )
+                                }
                             }
                         }
                     }

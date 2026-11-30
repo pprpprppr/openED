@@ -2,24 +2,15 @@ package org.opened.app.ui.mocktest
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,21 +19,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppTextField
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
+import org.opened.app.ui.theme.AppTheme
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportBadQuestionDialog(
     questionNumber: Int,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    val quickReasons = listOf(
-        "Wrong answer key",
-        "Ambiguous wording",
-        "Out of syllabus",
-        "Broken formula / options",
-        "Duplicate question"
-    )
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val quickReasons = remember {
+        listOf(
+            "Wrong answer key",
+            "Ambiguous wording",
+            "Out of syllabus",
+            "Broken formula / options",
+            "Duplicate question"
+        )
+    }
+    val reasonOptions = remember(quickReasons) {
+        quickReasons.map { SelectionChipOption(it, it) }
+    }
     var selectedPreset by remember { mutableStateOf(quickReasons.first()) }
     var customReason by remember { mutableStateOf("") }
 
@@ -52,68 +55,63 @@ fun ReportBadQuestionDialog(
             Icon(
                 imageVector = Icons.Default.AutoFixHigh,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = colors.primary
             )
         },
         title = {
             Text(
-                text = "Report & Regenerate Q$questionNumber",
+                text = "Report & Replace Q$questionNumber",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 Text(
-                    text = "Only Q$questionNumber will be replaced by AI; your rest of the exam stays untouched.",
+                    text = "Only Q$questionNumber will be regenerated; the rest of the exam stays intact.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.textMuted
                 )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    quickReasons.forEach { reason ->
-                        FilterChip(
-                            selected = selectedPreset == reason,
-                            onClick = { selectedPreset = reason },
-                            label = { Text(reason) }
-                        )
-                    }
-                }
+                SelectionChips(
+                    options = reasonOptions,
+                    isSelected = { it == selectedPreset },
+                    onSelect = { selectedPreset = it }
+                )
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                OutlinedTextField(
+                AppTextField(
                     value = customReason,
                     onValueChange = { customReason = it },
-                    label = { Text("Additional details (optional)") },
-                    placeholder = { Text("e.g., option B and C are both mathematically valid") },
+                    label = "Details (optional)",
+                    placeholder = "e.g. option B and C are both valid",
+                    singleLine = false,
+                    minLines = 2,
                     maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    showClearButton = false,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(
+            AppButton(
+                text = "Regenerate Q$questionNumber",
                 onClick = {
                     val combined = listOf(selectedPreset, customReason.trim())
                         .filter { it.isNotBlank() }
                         .joinToString(": ")
                     onConfirm(combined)
                 },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Regenerate Q$questionNumber")
-            }
+                leadingIcon = Icons.Default.AutoFixHigh
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
+            AppButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                variant = AppButtonVariant.GHOST
+            )
         }
     )
 }

@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.opened.app.core.database.model.ExamScoreEvaluation
 import org.opened.app.core.database.model.QuestionPaletteState
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppChip
+import org.opened.app.ui.theme.AppTheme
 import java.util.Locale
 
 data class PaletteVisualStyle(
@@ -193,27 +197,19 @@ fun ExamSectionStripBar(
             ) {
                 LazyRow(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     itemsIndexed(sectionNames) { index, secName ->
                         val isActive = index == activeSectionIndex
                         val isLocked = secName in lockedSections || (strictSectionTimers && !isActive)
-                        FilterChip(
+                        AppChip(
+                            label = secName,
                             selected = isActive,
                             onClick = { onSelectSection(index) },
                             enabled = !strictSectionTimers || isActive,
-                            leadingIcon = if (isLocked) {
-                                { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(13.dp)) }
-                            } else null,
-                            label = {
-                                Text(
-                                    text = secName,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            leadingIcon = if (isLocked) Icons.Default.Lock else null,
+                            showCheckWhenSelected = false
                         )
                     }
                 }
@@ -253,14 +249,12 @@ fun ExamSectionStripBar(
                         }
 
                         if (hasNextUnlockedSection) {
-                            OutlinedButton(
+                            AppButton(
+                                text = "Next Sec",
                                 onClick = onAdvanceSection,
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(30.dp)
-                            ) {
-                                Text("Next Sec", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
+                                variant = AppButtonVariant.OUTLINED,
+                                compactHeight = true
+                            )
                         }
                     }
                 }
