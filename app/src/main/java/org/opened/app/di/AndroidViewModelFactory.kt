@@ -10,7 +10,6 @@ import org.opened.app.core.platform.PlatformBackupGateway
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.core.sync.SyncManager
 import org.opened.app.domain.repository.OpenEDRepository
-import org.opened.app.ui.graph.KnowledgeGraphViewModel
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.mastery.MasteryViewModel
 import org.opened.app.ui.mocktest.MockTestListViewModel
@@ -49,8 +48,6 @@ class AndroidViewModelFactory @Inject constructor(
                 TakeMockTestViewModel(repository, aiLearningEngine) as T
             modelClass.isAssignableFrom(MockTestResultViewModel::class.java) ->
                 MockTestResultViewModel(repository) as T
-            modelClass.isAssignableFrom(KnowledgeGraphViewModel::class.java) ->
-                KnowledgeGraphViewModel(repository) as T
             modelClass.isAssignableFrom(MasteryViewModel::class.java) ->
                 MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->

@@ -68,13 +68,13 @@ fun OutgoingBacklinksSection(
             ) {
                 Icon(
                     imageVector = Icons.Default.Hub,
-                    contentDescription = "Knowledge Graph",
+                    contentDescription = "Linked Chapters",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Knowledge Graph & Linked Chapters",
+                    text = "Linked Chapters & Backlinks",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )

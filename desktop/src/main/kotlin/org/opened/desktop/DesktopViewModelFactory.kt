@@ -17,7 +17,6 @@ import org.opened.app.core.ai.provider.TokenUsageTracker
 import org.opened.app.core.learning.AdaptiveLearningEngine
 import org.opened.app.core.sync.SyncManager
 import org.opened.app.core.sync.WebDavSyncProvider
-import org.opened.app.ui.graph.KnowledgeGraphViewModel
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.mastery.MasteryViewModel
 import org.opened.app.ui.mocktest.MockTestListViewModel
@@ -74,7 +73,6 @@ class DesktopAppContainer {
                 MockTestListViewModel::class -> MockTestListViewModel(repository, aiLearningEngine) as T
                 TakeMockTestViewModel::class -> TakeMockTestViewModel(repository, aiLearningEngine) as T
                 MockTestResultViewModel::class -> MockTestResultViewModel(repository) as T
-                KnowledgeGraphViewModel::class -> KnowledgeGraphViewModel(repository) as T
                 MasteryViewModel::class -> MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
                 SettingsViewModel::class -> SettingsViewModel(apiKeyStorage, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine) as T
                 else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.qualifiedName}")

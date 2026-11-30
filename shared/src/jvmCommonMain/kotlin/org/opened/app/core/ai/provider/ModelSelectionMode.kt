@@ -2,7 +2,7 @@ package org.opened.app.core.ai.provider
 
 /**
  * Model selection modes supported across openED providers:
- * - AUTO: Intelligently switches based on task (Curriculum synthesis -> Quality, Streaming lesson -> Balanced, Flashcards -> Economy)
+ * - AUTO: Intelligently switches based on task (Curriculum synthesis -> Quality, Streaming lesson -> Balanced, Quizzes -> Economy)
  * - QUALITY: Maximum reasoning and mathematical/analytical depth
  * - BALANCED: High-throughput, responsive streaming with strong coherence
  * - ECONOMY: Low token consumption, lightweight generation
