@@ -45,6 +45,8 @@ import org.opened.app.core.database.entity.QuestionType
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.database.model.ExamPatternCatalog
+import org.opened.app.core.database.model.ExamPatternConfig
+import org.opened.app.core.database.model.ExamSectionConfig
 import org.opened.app.core.database.model.resolvePromotedCourseLevel
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
@@ -754,7 +756,9 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
         questionCount: Int,
         startQuestionNumber: Int,
         customPrompt: String = "",
-        previouslyTestedQuestionsSummary: String = ""
+        previouslyTestedQuestionsSummary: String = "",
+        sectionDistributionClause: String = "",
+        markingSchemeClause: String = ""
     ): Result<ParsedMockTestBatch> = withContext(Dispatchers.IO) {
         runCatching {
             val prefs = preferencesRepository.userPreferencesFlow.first()
@@ -769,7 +773,9 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
                 questionCount = questionCount,
                 startQuestionNumber = startQuestionNumber,
                 customPrompt = customPrompt,
-                previouslyTestedQuestionsSummary = previouslyTestedQuestionsSummary
+                previouslyTestedQuestionsSummary = previouslyTestedQuestionsSummary,
+                sectionDistributionClause = sectionDistributionClause,
+                markingSchemeClause = markingSchemeClause
             )
             val completion: AiCompletionResponse = multiAiClient.generateContentDetailed(
                 systemInstruction = prefs.customSystemInstructions,
@@ -980,7 +986,10 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         testId: String,
         questionIndex: Int,
         courseTopic: String,
-        item: MockTestQuestionItem
+        item: MockTestQuestionItem,
+        sectionName: String = item.section,
+        positiveMarks: Float = 1.0f,
+        negativeMarks: Float = 0.0f
     ): MockTestQuestionEntity {
         val isMulti = item.type.equals("MULTI_SELECT", ignoreCase = true) || item.correctAnswers.size > 1
         val qType = if (isMulti) QuestionType.MULTI_SELECT else QuestionType.SINGLE_CHOICE
@@ -1003,7 +1012,10 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             isFlagged = false,
             questionType = qType,
             correctAnswers = finalCorrectAnswers,
-            userSelectedAnswers = emptyList()
+            userSelectedAnswers = emptyList(),
+            sectionName = sectionName,
+            positiveMarks = positiveMarks,
+            negativeMarks = negativeMarks
         )
     }
 
@@ -1017,6 +1029,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         targetExamName: String,
         topicList: List<String>,
         customPrompt: String,
+        examPattern: ExamPatternConfig? = null,
         priorPathQuestions: List<MockTestQuestionEntity>,
         seenNormalizedStems: MutableSet<String>,
         allQuestions: MutableList<MockTestQuestionEntity>,
@@ -1093,6 +1106,21 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                             )
                             onProgress(batchIdx + 1, totalBatches, progressCountSnapshot)
 
+                            val (sectionClause, markingClause) = stateMutex.withLock {
+                                val remainingSlots = buildRemainingSectionSlots(
+                                    existingQuestions = allQuestions,
+                                    targetTotalCount = targetTotalCount,
+                                    pattern = examPattern
+                                )
+                                val sliceOffset = plannedBatches.take(batchIdx).sum() - collectedInBatch
+                                buildBatchSectionDirectives(
+                                    remainingSlots = remainingSlots,
+                                    sliceStartOffset = sliceOffset.coerceAtLeast(0),
+                                    count = askCount,
+                                    pattern = examPattern
+                                )
+                            }
+
                             val batchAttemptResult = generateMockTestBatchDetailed(
                                 courseTitle = courseTitle,
                                 courseTopic = courseTopic,
@@ -1104,7 +1132,9 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                 questionCount = askCount,
                                 startQuestionNumber = startNumberSnapshot,
                                 customPrompt = customPrompt,
-                                previouslyTestedQuestionsSummary = rollingSummary
+                                previouslyTestedQuestionsSummary = rollingSummary,
+                                sectionDistributionClause = sectionClause,
+                                markingSchemeClause = markingClause
                             )
 
                             val error = batchAttemptResult.exceptionOrNull()
@@ -1129,11 +1159,20 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                     if (collectedInBatch >= plannedCount || allQuestions.size >= targetTotalCount) break
                                     val normStem = normalizeQuestionStem(item.question)
                                     if (normStem.isNotBlank() && seenNormalizedStems.add(normStem)) {
+                                        val (secName, posMarks, negMarks) = resolveSectionAndMarkingForItem(
+                                            item = item,
+                                            existingQuestions = allQuestions,
+                                            targetTotalCount = targetTotalCount,
+                                            pattern = examPattern
+                                        )
                                         val entity = toMockTestQuestionEntity(
                                             testId = testId,
                                             questionIndex = allQuestions.size,
                                             courseTopic = courseTopic,
-                                            item = item
+                                            item = item,
+                                            sectionName = secName,
+                                            positiveMarks = posMarks,
+                                            negativeMarks = negMarks
                                         )
                                         allQuestions.add(entity)
                                         added.add(entity)
@@ -1195,6 +1234,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         totalQuestions: Int,
         timeLimitMinutes: Int,
         customPrompt: String = "",
+        examPattern: ExamPatternConfig? = null,
         onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit = { _, _, _ -> }
     ): Result<MockTestEntity> = withContext(Dispatchers.IO) {
         val result = runCatching {
@@ -1222,6 +1262,10 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             } else {
                 (targetTotal * examCategory.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
             }
+            val scaledPattern = examPattern?.let {
+                ExamPatternCatalog.scaleToQuestionCount(it, targetTotal, initialTimeLimit)
+            }
+            val encodedPatternJson = scaledPattern?.let { ExamPatternCatalog.encodePattern(it) }.orEmpty()
             val finalTitle = title.ifBlank {
                 if (targetExamName.isNotBlank()) "$targetExamName Mock Test" else "${examCategory.displayName} Mock Test"
             }
@@ -1241,7 +1285,10 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 totalAnswered = 0,
                 timeSpentSeconds = 0,
                 completedAt = 0L,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                patternId = scaledPattern?.patternId.orEmpty(),
+                examPatternJson = encodedPatternJson,
+                maxMarks = scaledPattern?.maxMarks ?: targetTotal.toFloat()
             )
             repository.upsertMockTestHeader(headerTest)
             _generationProgress.value = GenerationProgress(
@@ -1267,6 +1314,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                         targetExamName = targetExamName,
                         topicList = topicList,
                         customPrompt = effectiveCustomPrompt,
+                        examPattern = scaledPattern,
                         priorPathQuestions = previousQuestions,
                         seenNormalizedStems = seenNormalizedStems,
                         allQuestions = allQuestions,
@@ -1316,10 +1364,12 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 (baseCount * examCategory.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
             }
 
+            val finalEval = ExamPatternCatalog.evaluateScore(headerTest, allQuestions, scaledPattern)
             val finalizedTest = headerTest.copy(
                 totalQuestions = if (isComplete) allQuestions.size else targetTotal,
                 timeLimitMinutes = finalTimeLimit,
-                status = finalStatus
+                status = finalStatus,
+                maxMarks = if (finalEval.maxMarks > 0f) finalEval.maxMarks else headerTest.maxMarks
             )
             repository.upsertMockTestHeader(finalizedTest)
             _generationProgress.value = GenerationProgress(
@@ -1401,6 +1451,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             )
 
             val remainingCount = (targetCount - allQuestions.size).coerceAtLeast(0)
+            val resumePattern = ExamPatternCatalog.decodePattern(test.examPatternJson)
             activeGeneratingTestIds.add(testId)
             try {
                 if (remainingCount > 0) {
@@ -1415,6 +1466,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                             targetExamName = test.targetExamName,
                             topicList = topicList,
                             customPrompt = effectiveCustomPrompt,
+                            examPattern = resumePattern,
                             priorPathQuestions = previousQuestions,
                             seenNormalizedStems = seenNormalizedStems,
                             allQuestions = allQuestions,
@@ -1456,13 +1508,15 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             }
 
             val isComplete = allQuestions.size >= targetCount
+            val resumeEval = ExamPatternCatalog.evaluateScore(generatingHeader, allQuestions, resumePattern)
             val updatedTest = generatingHeader.copy(
                 totalQuestions = if (isComplete) allQuestions.size else targetCount,
                 status = if (isComplete) MockTestStatus.NOT_STARTED else MockTestStatus.PARTIAL,
                 timeSpentSeconds = if (resetExisting) 0 else test.timeSpentSeconds,
                 score = if (resetExisting) 0 else test.score,
                 totalCorrect = if (resetExisting) 0 else test.totalCorrect,
-                totalAnswered = if (resetExisting) 0 else test.totalAnswered
+                totalAnswered = if (resetExisting) 0 else test.totalAnswered,
+                maxMarks = if (resumeEval.maxMarks > 0f) resumeEval.maxMarks else test.maxMarks
             )
             repository.upsertMockTestHeader(updatedTest)
             _generationProgress.value = GenerationProgress(
@@ -1483,6 +1537,113 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         private const val TOPUP_RETRY_DELAY_MS = 750L
 
         const val MAX_CONTINUITY_STEMS = 40
+
+        private fun formatMarkShort(value: Float): String {
+            return if (kotlin.math.abs(value - value.toInt()) < 0.01f) {
+                value.toInt().toString()
+            } else {
+                String.format(java.util.Locale.US, "%.2f", value)
+            }
+        }
+
+        fun buildRemainingSectionSlots(
+            existingQuestions: List<MockTestQuestionEntity>,
+            targetTotalCount: Int,
+            pattern: ExamPatternConfig?
+        ): List<ExamSectionConfig> {
+            if (pattern == null || pattern.sections.isEmpty()) return emptyList()
+            val remainingNeeded = (targetTotalCount - existingQuestions.size).coerceAtLeast(0)
+            if (remainingNeeded == 0) return emptyList()
+
+            val existingBySection = existingQuestions.groupingBy { it.sectionName.trim().lowercase() }.eachCount()
+            val slots = mutableListOf<ExamSectionConfig>()
+            for (sec in pattern.sections) {
+                val alreadyHave = existingBySection[sec.name.trim().lowercase()] ?: 0
+                val left = (sec.questionCount - alreadyHave).coerceAtLeast(0)
+                repeat(left) { slots.add(sec) }
+            }
+            var padIdx = 0
+            while (slots.size < remainingNeeded) {
+                slots.add(pattern.sections[padIdx % pattern.sections.size])
+                padIdx++
+            }
+            return if (slots.size > remainingNeeded) slots.take(remainingNeeded) else slots
+        }
+
+        fun buildBatchSectionDirectives(
+            remainingSlots: List<ExamSectionConfig>,
+            sliceStartOffset: Int,
+            count: Int,
+            pattern: ExamPatternConfig?
+        ): Pair<String, String> {
+            if (pattern == null) return "" to ""
+            val markingClause = buildString {
+                append("Exam Standard: ${pattern.examName}. ")
+                append("Default marking: +${formatMarkShort(pattern.defaultPositiveMarks)} / -${formatMarkShort(pattern.defaultNegativeMarks)}.")
+                if (pattern.overallCutoffPercent > 0f) {
+                    append(" Passing cutoff: ${formatMarkShort(pattern.overallCutoffPercent)}%.")
+                }
+            }
+            if (remainingSlots.isEmpty() || count <= 0) {
+                return "" to markingClause
+            }
+            val start = sliceStartOffset.coerceIn(0, (remainingSlots.size - 1).coerceAtLeast(0))
+            val slice = if (start < remainingSlots.size) {
+                remainingSlots.subList(start, (start + count).coerceAtMost(remainingSlots.size))
+            } else {
+                remainingSlots.take(count)
+            }
+            if (slice.isEmpty()) return "" to markingClause
+            val counts = linkedMapOf<String, Pair<Int, ExamSectionConfig>>()
+            for (sec in slice) {
+                val prev = counts[sec.name]
+                counts[sec.name] = ((prev?.first ?: 0) + 1) to sec
+            }
+            val distSummary = counts.entries.joinToString("; ") { (name, pair) ->
+                val sec = pair.second
+                "${pair.first} in \"$name\" (+${formatMarkShort(sec.positiveMarks)} / -${formatMarkShort(sec.negativeMarks)})"
+            }
+            return "Generate exact section breakdown: $distSummary." to markingClause
+        }
+
+        fun resolveSectionAndMarkingForItem(
+            item: MockTestQuestionItem,
+            existingQuestions: List<MockTestQuestionEntity>,
+            targetTotalCount: Int,
+            pattern: ExamPatternConfig?
+        ): Triple<String, Float, Float> {
+            if (pattern == null) return Triple(item.section, 1.0f, 0.0f)
+            if (pattern.sections.isEmpty()) {
+                return Triple(item.section, pattern.defaultPositiveMarks, pattern.defaultNegativeMarks)
+            }
+            val existingBySection = existingQuestions.groupingBy { it.sectionName.trim().lowercase() }.eachCount()
+            val openSections = pattern.sections.filter { sec ->
+                (existingBySection[sec.name.trim().lowercase()] ?: 0) < sec.questionCount
+            }.ifEmpty { pattern.sections }
+
+            val matchedBySectionField = if (item.section.isNotBlank()) {
+                openSections.firstOrNull {
+                    it.name.equals(item.section, ignoreCase = true) ||
+                        it.name.contains(item.section, ignoreCase = true) ||
+                        item.section.contains(it.name, ignoreCase = true)
+                }
+            } else null
+
+            val matchedByTopic = if (matchedBySectionField == null && item.topic.isNotBlank()) {
+                openSections.firstOrNull { sec ->
+                    sec.name.split(" ", "&", "/", ",").any { kw ->
+                        kw.length >= 4 && item.topic.contains(kw, ignoreCase = true)
+                    }
+                }
+            } else null
+
+            val chosen = matchedBySectionField
+                ?: matchedByTopic
+                ?: openSections.firstOrNull()
+                ?: pattern.sections[existingQuestions.size % pattern.sections.size]
+
+            return Triple(chosen.name, chosen.positiveMarks, chosen.negativeMarks)
+        }
         const val MAX_MISSED_CONTINUITY_STEMS = 10
         const val MAX_CONTINUITY_STEM_CHARS = 70
         const val MAX_CONTINUITY_TOPICS = 20
@@ -1724,6 +1885,11 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             val explanation = sanitizeMockTestText(rawExplanation)
             if (explanation.isBlank()) return null
 
+            val rawSection = itemElem.findFirstString(
+                "section", "sectionName", "section_name", "part", "paperSection"
+            )?.trim().orEmpty()
+            val section = sanitizeMockTestText(rawSection)
+
             return MockTestQuestionItem(
                 topic = topic,
                 question = questionText,
@@ -1731,7 +1897,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 correctIndex = finalCorrectIndex,
                 explanation = explanation,
                 type = if (isMulti) "MULTI_SELECT" else "SINGLE_CHOICE",
-                correctAnswers = finalCorrectAnswers
+                correctAnswers = finalCorrectAnswers,
+                section = section
             )
         }
 

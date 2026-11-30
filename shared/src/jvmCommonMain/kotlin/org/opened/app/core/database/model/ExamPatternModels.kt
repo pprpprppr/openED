@@ -662,4 +662,14 @@ object ExamPatternCatalog {
             sectionSummaries = sectionSummaries
         )
     }
+
+    fun resolvePaletteState(question: MockTestQuestionEntity): QuestionPaletteState {
+        return when {
+            question.isAnswered && question.isFlagged -> QuestionPaletteState.ANSWERED_AND_MARKED
+            !question.isAnswered && question.isFlagged -> QuestionPaletteState.MARKED_FOR_REVIEW
+            question.isAnswered -> QuestionPaletteState.ANSWERED
+            question.isVisited -> QuestionPaletteState.NOT_ANSWERED
+            else -> QuestionPaletteState.NOT_VISITED
+        }
+    }
 }

@@ -42,5 +42,6 @@ data class MockTestQuestionItem(
     val correctIndex: Int = 0,
     val explanation: String = "",
     val type: String = "SINGLE_CHOICE", // "SINGLE_CHOICE" or "MULTI_SELECT"
-    val correctAnswers: List<String> = emptyList() // List of valid answer texts or indices
+    val correctAnswers: List<String> = emptyList(), // List of valid answer texts or indices
+    val section: String = ""
 )

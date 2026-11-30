@@ -1044,7 +1044,9 @@ REQUIREMENTS FOR THE GENERATED CUSTOM INSTRUCTION:
         questionCount: Int,
         startQuestionNumber: Int,
         customPrompt: String = "",
-        previouslyTestedQuestionsSummary: String = ""
+        previouslyTestedQuestionsSummary: String = "",
+        sectionDistributionClause: String = "",
+        markingSchemeClause: String = ""
     ): String {
         val examGuideline = when (examCategory.uppercase()) {
             "ENTRANCE" -> """
@@ -1101,6 +1103,18 @@ $customPrompt
             ""
         }
 
+        val patternDirectivesClause = buildString {
+            if (markingSchemeClause.isNotBlank()) {
+                appendLine("OFFICIAL MARKING & PATTERN DIRECTIVES:")
+                appendLine(markingSchemeClause)
+            }
+            if (sectionDistributionClause.isNotBlank()) {
+                appendLine("SECTION ALLOCATION FOR THIS BATCH:")
+                appendLine(sectionDistributionClause)
+                appendLine("- Set \"section\": \"<Exact Section Name>\" on every question object.")
+            }
+        }.let { block -> if (block.isNotBlank()) "\n$block\n" else "" }
+
         val contextRetentionClause = if (previouslyTestedQuestionsSummary.isNotBlank()) {
             """
 PREVIOUSLY TESTED QUESTIONS & CONTINUITY CONTEXT (FOR THIS COURSE/TOPIC):
@@ -1128,7 +1142,7 @@ In this batch, generate EXACTLY $questionCount multiple-choice questions (number
 SYLLABUS / TOPICS ASSIGNED TO THIS BATCH:
 $batchTopicsSummary
 
-$examGuideline
+$examGuideline$patternDirectivesClause
 $customInstructionClause
 $contextRetentionClause
 CRITICAL PEDAGOGICAL REQUIREMENTS:

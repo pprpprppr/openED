@@ -109,7 +109,9 @@ class MockTestResultViewModel @Inject constructor(
                 totalCorrect = 0,
                 totalAnswered = 0,
                 timeSpentSeconds = 0,
-                completedAt = 0L
+                completedAt = 0L,
+                rawMarks = 0f,
+                passedCutoffs = true
             )
             repository.updateMockTest(resetTest)
             repository.resetMockTestQuestions(twq.test.id)

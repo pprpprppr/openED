@@ -393,7 +393,9 @@ fun DesktopMockTestListScreen(
             onGeneratePrompt = viewModel::generateCustomPrompt,
             onClearGeneratedPrompt = viewModel::clearGeneratedPrompt,
             onDismiss = viewModel::dismissCreateDialog,
-            onConfirm = viewModel::createMockTest
+            onConfirm = { cat, exam, q, mins, title, pid, course, prompt, pattern ->
+                viewModel.createMockTest(cat, exam, q, mins, title, pid, course, prompt, pattern)
+            }
         )
     }
 
@@ -538,6 +540,17 @@ private fun DesktopMockTestCard(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DesktopPillBadge(text = test.examCategory.displayName.split(" ")[0])
                 DesktopPillBadge(text = statusLabel, color = statusColor)
+                val decodedPattern = remember(test.examPatternJson) {
+                    org.opened.app.core.database.model.ExamPatternCatalog.decodePattern(test.examPatternJson)
+                }
+                if (decodedPattern != null) {
+                    val markBadge = if (decodedPattern.hasNegativeMarking()) {
+                        "+${org.opened.app.ui.mocktest.formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/-${org.opened.app.ui.mocktest.formatExamMarksShort(decodedPattern.defaultNegativeMarks)}"
+                    } else {
+                        decodedPattern.examName
+                    }
+                    DesktopPillBadge(text = markBadge, color = tokens.accent)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (savedCount > 0) {
@@ -652,7 +665,8 @@ private fun DesktopCreateMockTestDialog(
         customTitle: String,
         targetPathId: String?,
         customCourseName: String,
-        customPrompt: String
+        customPrompt: String,
+        examPattern: org.opened.app.core.database.model.ExamPatternConfig?
     ) -> Unit
 ) {
     val tokens = LocalDesktopTokens.current
@@ -683,6 +697,7 @@ private fun DesktopCreateMockTestDialog(
     var isCustomCount by remember { mutableStateOf(false) }
     var customCountInput by remember { mutableStateOf("") }
     var timeLimitMinutes by remember { mutableIntStateOf(20) }
+    var patternDraft by remember { mutableStateOf(org.opened.app.ui.mocktest.MockTestPatternDraft()) }
 
     LaunchedEffect(generatedCustomPrompt) {
         if (!generatedCustomPrompt.isNullOrBlank()) {
@@ -776,6 +791,7 @@ private fun DesktopCreateMockTestDialog(
                             onClick = {
                                 selectedCategory = cat
                                 targetExamName = ""
+                                patternDraft = org.opened.app.ui.mocktest.MockTestPatternDraft()
                                 timeLimitMinutes = (questionCount * cat.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
                             },
                             label = { Text(cat.displayName.split(" ")[0]) }
@@ -786,7 +802,13 @@ private fun DesktopCreateMockTestDialog(
                 // Target Exam Standard
                 OutlinedTextField(
                     value = targetExamName,
-                    onValueChange = { targetExamName = it },
+                    onValueChange = { input ->
+                        targetExamName = input
+                        val matched = org.opened.app.core.database.model.ExamPatternCatalog.findPreset(input, selectedCategory)
+                        if (matched != null) {
+                            patternDraft = org.opened.app.ui.mocktest.draftFromExamPatternPreset(matched)
+                        }
+                    },
                     label = { Text("Target Exam Standard (Optional)") },
                     placeholder = { Text("e.g. JEE Advanced, AWS SAA-C03, UPSC...") },
                     singleLine = true,
@@ -794,9 +816,32 @@ private fun DesktopCreateMockTestDialog(
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     quickExamRecs.forEach { rec ->
-                        FilterChip(selected = targetExamName == rec, onClick = { targetExamName = rec }, label = { Text(rec, fontSize = 11.sp) })
+                        FilterChip(
+                            selected = targetExamName == rec,
+                            onClick = {
+                                targetExamName = rec
+                                val matched = org.opened.app.core.database.model.ExamPatternCatalog.findPreset(rec, selectedCategory)
+                                patternDraft = org.opened.app.ui.mocktest.draftFromExamPatternPreset(matched)
+                            },
+                            label = { Text(rec, fontSize = 11.sp) }
+                        )
                     }
                 }
+
+                org.opened.app.ui.mocktest.ExamPatternSelectorCard(
+                    selectedCategory = selectedCategory,
+                    targetExamName = targetExamName,
+                    questionCount = questionCount,
+                    timeLimitMinutes = timeLimitMinutes,
+                    draft = patternDraft,
+                    onDraftChange = { patternDraft = it },
+                    onPresetApplied = { preset ->
+                        if (preset != null) {
+                            targetExamName = preset.examName
+                            selectedCategory = preset.examCategory
+                        }
+                    }
+                )
 
                 // Questions & Time Limit Side by Side
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -916,6 +961,13 @@ private fun DesktopCreateMockTestDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Button(
                         onClick = {
+                            val effectivePattern = org.opened.app.ui.mocktest.resolveEffectiveExamPattern(
+                                draft = patternDraft,
+                                category = selectedCategory,
+                                targetExamName = targetExamName.trim(),
+                                questionCount = questionCount,
+                                timeLimitMinutes = timeLimitMinutes
+                            )
                             onConfirm(
                                 selectedCategory,
                                 targetExamName.trim(),
@@ -924,7 +976,8 @@ private fun DesktopCreateMockTestDialog(
                                 customTitle.trim(),
                                 selectedCourseId.ifBlank { null },
                                 targetCourseText.trim(),
-                                customPrompt.trim()
+                                customPrompt.trim(),
+                                effectivePattern
                             )
                         },
                         enabled = targetCourseText.isNotBlank() && questionCount > 0,
@@ -1108,7 +1161,18 @@ fun DesktopTakeMockTestScreen(
                 }
 
                 else -> {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        org.opened.app.ui.mocktest.ExamSectionStripBar(
+                            sectionNames = uiState.sectionNames,
+                            activeSectionIndex = uiState.activeSectionIndex,
+                            lockedSections = uiState.lockedSections,
+                            strictSectionTimers = uiState.strictSectionTimers,
+                            activeSectionRemainingSec = uiState.activeSectionRemainingSec,
+                            hasNextUnlockedSection = uiState.hasNextUnlockedSection,
+                            onSelectSection = { viewModel.selectSection(it) },
+                            onAdvanceSection = { viewModel.advanceToNextSection() }
+                        )
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         // Left Question Stage
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             Column(
@@ -1127,6 +1191,15 @@ fun DesktopTakeMockTestScreen(
                                         DesktopPillBadge(text = "Q${uiState.currentQuestionIndex + 1} / ${uiState.totalQuestions}")
                                         if (question.topic.isNotBlank()) {
                                             DesktopPillBadge(text = question.topic, color = tokens.secondaryAccent)
+                                        }
+                                        if (question.sectionName.isNotBlank() || question.negativeMarks > 0f || question.positiveMarks != 1.0f) {
+                                            val markTag = if (question.negativeMarks > 0f) {
+                                                "+${org.opened.app.ui.mocktest.formatExamMarksShort(question.positiveMarks)}/-${org.opened.app.ui.mocktest.formatExamMarksShort(question.negativeMarks)}"
+                                            } else {
+                                                "+${org.opened.app.ui.mocktest.formatExamMarksShort(question.positiveMarks)}"
+                                            }
+                                            val secText = if (question.sectionName.isNotBlank()) "${question.sectionName} ($markTag)" else markTag
+                                            DesktopPillBadge(text = secText, color = tokens.accent)
                                         }
                                         if (question.isMultiSelect) {
                                             DesktopPillBadge(text = "Multi-Select (Choose all that apply)", color = tokens.warning)
@@ -1238,7 +1311,7 @@ fun DesktopTakeMockTestScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     OutlinedButton(
                                         onClick = { viewModel.prevQuestion() },
-                                        enabled = uiState.currentQuestionIndex > 0,
+                                        enabled = uiState.prevAccessibleIndex != null,
                                         shape = RoundedCornerShape(9.dp)
                                     ) {
                                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(16.dp))
@@ -1254,12 +1327,21 @@ fun DesktopTakeMockTestScreen(
                                     }
                                 }
 
-                                if (uiState.currentQuestionIndex < uiState.totalQuestions - 1) {
+                                if (uiState.nextAccessibleIndex != null) {
                                     Button(
                                         onClick = { viewModel.nextQuestion() },
                                         shape = RoundedCornerShape(9.dp)
                                     ) {
                                         Text("Next Question")
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(16.dp))
+                                    }
+                                } else if (uiState.strictSectionTimers && uiState.hasNextUnlockedSection) {
+                                    Button(
+                                        onClick = { viewModel.advanceToNextSection() },
+                                        shape = RoundedCornerShape(9.dp)
+                                    ) {
+                                        Text("Next Section")
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(16.dp))
                                     }
@@ -1282,9 +1364,14 @@ fun DesktopTakeMockTestScreen(
                         DesktopQuestionPaletteSidebar(
                             questions = allQuestions,
                             currentIndex = uiState.currentQuestionIndex,
+                            useNtaStates = uiState.useNtaPaletteStates,
+                            strictSectionTimers = uiState.strictSectionTimers,
+                            activeSectionName = uiState.activeSectionName,
+                            paletteCounts = uiState.paletteStateCounts(),
                             onSelectQuestion = { viewModel.selectQuestion(it) },
                             onSubmit = { viewModel.showSubmitConfirmation() }
                         )
+                    }
                     }
                 }
             }
@@ -1384,6 +1471,10 @@ private fun DesktopGenerationStateBox(
 private fun DesktopQuestionPaletteSidebar(
     questions: List<MockTestQuestionEntity>,
     currentIndex: Int,
+    useNtaStates: Boolean = true,
+    strictSectionTimers: Boolean = false,
+    activeSectionName: String = "",
+    paletteCounts: Map<org.opened.app.core.database.model.QuestionPaletteState, Int> = emptyMap(),
     onSelectQuestion: (Int) -> Unit,
     onSubmit: () -> Unit
 ) {
@@ -1394,15 +1485,17 @@ private fun DesktopQuestionPaletteSidebar(
             .fillMaxHeight()
             .background(tokens.sidebar)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("QUESTION NAVIGATOR", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = tokens.accent)
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            LegendChip("Answered", tokens.success)
-            LegendChip("Flagged", tokens.warning)
-            LegendChip("Current", tokens.accent)
+        if (strictSectionTimers && activeSectionName.isNotBlank()) {
+            DesktopPillBadge(text = "Active Section: $activeSectionName", color = tokens.accent)
         }
+
+        org.opened.app.ui.mocktest.NtaPaletteLegendRow(
+            useNtaStates = useNtaStates,
+            counts = paletteCounts
+        )
 
         HorizontalDivider(color = tokens.border)
 
@@ -1414,29 +1507,40 @@ private fun DesktopQuestionPaletteSidebar(
         ) {
             itemsIndexed(questions, key = { _, q -> q.id }) { idx, q ->
                 val isCurrent = idx == currentIndex
-                val bgColor = when {
-                    isCurrent -> tokens.accent
-                    q.isFlagged -> tokens.warning.copy(alpha = 0.22f)
-                    q.isAnswered -> tokens.success.copy(alpha = 0.22f)
-                    else -> tokens.card
-                }
-                val fgColor = when {
-                    isCurrent -> Color.White
-                    q.isFlagged -> tokens.warning
-                    q.isAnswered -> tokens.success
-                    else -> tokens.textPrimary
-                }
+                val palState = org.opened.app.core.database.model.ExamPatternCatalog.resolvePaletteState(q)
+                val isLockedOther = strictSectionTimers &&
+                    activeSectionName.isNotBlank() &&
+                    !q.sectionName.equals(activeSectionName, ignoreCase = true)
+                val visual = org.opened.app.ui.mocktest.paletteStateVisualStyle(
+                    state = palState,
+                    useNtaStates = useNtaStates,
+                    isCurrent = isCurrent,
+                    isLockedOtherSection = isLockedOther
+                )
                 Surface(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSelectQuestion(idx) },
+                        .clickable(enabled = !isLockedOther) { onSelectQuestion(idx) },
                     shape = RoundedCornerShape(8.dp),
-                    color = bgColor,
-                    border = BorderStroke(1.dp, if (isCurrent) tokens.accent else tokens.border)
+                    color = visual.containerColor,
+                    border = BorderStroke(
+                        width = if (isCurrent) 2.dp else 1.dp,
+                        color = visual.borderColor ?: tokens.border
+                    )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("${idx + 1}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = fgColor)
+                        Text("${idx + 1}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = visual.contentColor)
+                        if (visual.showAnsweredDot) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 3.dp)
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.success)
+                            )
+                        }
                     }
                 }
             }
@@ -1607,6 +1711,18 @@ fun DesktopMockTestResultScreen(
                                         color = tokens.accent
                                     )
                                 }
+                            }
+
+                            val patternObj = org.opened.app.core.database.model.ExamPatternCatalog.decodePattern(test.examPatternJson)
+                            val scoreEval = uiState.testWithQuestions?.let { twq ->
+                                org.opened.app.core.database.model.ExamPatternCatalog.evaluateScore(twq.test, twq.questions, patternObj)
+                            }
+                            if (scoreEval != null && (patternObj != null || scoreEval.sectionSummaries.size > 1 || test.maxMarks > test.totalQuestions)) {
+                                org.opened.app.ui.mocktest.SectionEvaluationBreakdownCard(
+                                    evaluation = scoreEval,
+                                    patternName = patternObj?.examName ?: test.targetExamName,
+                                    enforceCutoffs = patternObj?.enforceSectionCutoffs == true || (patternObj?.overallCutoffPercent ?: 0f) > 0f
+                                )
                             }
 
                             DesktopCard(contentPadding = 16.dp) {

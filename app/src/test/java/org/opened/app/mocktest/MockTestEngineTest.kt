@@ -1779,6 +1779,153 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertEquals(1, repo.getMockTestById("t-regen")!!.totalAnswered)
     }
 
+    @Test
+    fun testExamPatternScalingNegativeMarkingCutoffsAndNtaPaletteStates() {
+        val jee = org.opened.app.core.database.model.ExamPatternCatalog.findPreset("JEE Advanced")!!
+        val scaled = org.opened.app.core.database.model.ExamPatternCatalog.scaleToQuestionCount(jee, 15, 45)
+        assertEquals(15, scaled.sections.sumOf { it.questionCount })
+        assertEquals(45, scaled.sections.sumOf { it.timeLimitMinutes })
+        assertEquals(3, scaled.sections.size)
+
+        val patternWithCutoffs = scaled.copy(
+            enforceSectionCutoffs = true,
+            sections = scaled.sections.map { it.copy(cutoffPercent = 50f) }
+        )
+
+        val test = MockTestEntity(
+            id = "t-jee",
+            pathId = "p1",
+            title = "JEE Pattern Exam",
+            examCategory = ExamCategory.ENTRANCE,
+            patternId = patternWithCutoffs.patternId,
+            examPatternJson = patternWithCutoffs.encode(),
+            totalQuestions = 15,
+            maxMarks = patternWithCutoffs.maxMarks
+        )
+
+        val questions = (0 until 15).map { idx ->
+            val sec = patternWithCutoffs.sections[idx / 5]
+            val isCorrect = idx < 10 // Physics: 5/5 (+20), Chemistry: 5/5 (+20), Mathematics: 0/5
+            val isWrong = idx in 10..11 // Mathematics: 2 wrong (-2), 3 unattempted (Q12 visited-not-answered, Q13 marked, Q14 not-visited)
+            MockTestQuestionEntity(
+                id = "q-$idx",
+                testId = "t-jee",
+                questionIndex = idx,
+                topic = sec.name,
+                questionText = "Question $idx",
+                optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("A", "B", "C", "D")),
+                correctOptionIndex = 0,
+                explanation = "Explanation $idx",
+                userSelectedOption = when {
+                    isCorrect -> 0
+                    isWrong -> 1
+                    else -> -1
+                },
+                userSelectedAnswers = when {
+                    isCorrect -> listOf("A")
+                    isWrong -> listOf("B")
+                    else -> emptyList()
+                },
+                correctAnswers = listOf("A"),
+                sectionName = sec.name,
+                positiveMarks = sec.positiveMarks,
+                negativeMarks = sec.negativeMarks,
+                isVisited = idx != 14,
+                isFlagged = idx in listOf(2, 13)
+            )
+        }
+
+        val eval = org.opened.app.core.database.model.ExamPatternCatalog.evaluateScore(test, questions, patternWithCutoffs)
+        assertEquals(38f, eval.rawMarks, 0.01f)
+        assertEquals(60f, eval.maxMarks, 0.01f)
+        assertFalse("Mathematics section scored -2 so section cutoff must fail", eval.passedCutoffs)
+        assertFalse(eval.passedSectionCutoffs)
+
+        // NTA 5-state palette check
+        assertEquals(
+            org.opened.app.core.database.model.QuestionPaletteState.ANSWERED_AND_MARKED,
+            org.opened.app.core.database.model.ExamPatternCatalog.resolvePaletteState(questions[2])
+        )
+        assertEquals(
+            org.opened.app.core.database.model.QuestionPaletteState.ANSWERED,
+            org.opened.app.core.database.model.ExamPatternCatalog.resolvePaletteState(questions[0])
+        )
+        assertEquals(
+            org.opened.app.core.database.model.QuestionPaletteState.NOT_ANSWERED,
+            org.opened.app.core.database.model.ExamPatternCatalog.resolvePaletteState(questions[12])
+        )
+        assertEquals(
+            org.opened.app.core.database.model.QuestionPaletteState.MARKED_FOR_REVIEW,
+            org.opened.app.core.database.model.ExamPatternCatalog.resolvePaletteState(questions[13])
+        )
+        assertEquals(
+            org.opened.app.core.database.model.QuestionPaletteState.NOT_VISITED,
+            org.opened.app.core.database.model.ExamPatternCatalog.resolvePaletteState(questions[14])
+        )
+    }
+
+    @Test
+    fun testGenerateFullMockTestWithExamPatternStampsSectionsAndMarking() = runBlocking {
+        val repo = InMemoryMockTestRepository()
+        repo.saveStudyPath(
+            StudyPathEntity(
+                id = "p-jee",
+                title = "JEE Course",
+                topic = "Physics, Chemistry, Mathematics",
+                userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
+                learningGoalsJson = "[]"
+            )
+        )
+        val basePattern = org.opened.app.core.database.model.ExamPatternCatalog.findPreset("JEE Advanced")!!
+        val seenPrompts = mutableListOf<String>()
+
+        val adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { prompt ->
+            seenPrompts.add(prompt)
+            val jsonItems = (1..6).joinToString(",") { i ->
+                val sec = when ((i - 1) / 2) {
+                    0 -> "Physics"
+                    1 -> "Chemistry"
+                    else -> "Mathematics"
+                }
+                """
+                {
+                  "section": "$sec",
+                  "topic": "$sec Topic $i",
+                  "question": "Unique JEE problem number $i regarding $sec equilibrium?",
+                  "type": "SINGLE_CHOICE",
+                  "options": ["Option 1", "Option 2", "Option 3", "Option 4"],
+                  "correctIndex": 0,
+                  "correctAnswers": ["Option 1"],
+                  "explanation": "Option 1 satisfies conservation laws."
+                }
+                """.trimIndent()
+            }
+            AiCompletionResponse(text = """{"questions": [$jsonItems]}""", finishReason = "STOP")
+        }
+
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+        val created = engine.generateFullMockTest(
+            pathId = "p-jee",
+            title = "JEE Scaled 6Q",
+            examCategory = ExamCategory.ENTRANCE,
+            targetExamName = "JEE Advanced",
+            totalQuestions = 6,
+            timeLimitMinutes = 18,
+            examPattern = basePattern
+        ).getOrThrow()
+
+        assertEquals("jee_advanced", created.patternId)
+        assertEquals(24f, created.maxMarks, 0.01f)
+        assertTrue(seenPrompts.any { it.contains("SECTION ALLOCATION FOR THIS BATCH") && it.contains("+4 / -1") })
+
+        val savedQs = repo.getQuestionsForTest(created.id)
+        assertEquals(6, savedQs.size)
+        assertEquals(2, savedQs.count { it.sectionName == "Physics" })
+        assertEquals(2, savedQs.count { it.sectionName == "Chemistry" })
+        assertEquals(2, savedQs.count { it.sectionName == "Mathematics" })
+        assertTrue(savedQs.all { it.positiveMarks == 4.0f && it.negativeMarks == 1.0f })
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,

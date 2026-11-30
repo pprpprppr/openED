@@ -236,7 +236,8 @@ class MockTestListViewModel @Inject constructor(
         customTitle: String,
         targetPathId: String? = null,
         customCourseName: String = "",
-        customPrompt: String = ""
+        customPrompt: String = "",
+        examPattern: org.opened.app.core.database.model.ExamPatternConfig? = null
     ) {
         if (_uiState.value.isGenerating && generationJob?.isActive == true) return
         _uiState.update {
@@ -308,6 +309,7 @@ class MockTestListViewModel @Inject constructor(
                     totalQuestions = questionCount,
                     timeLimitMinutes = timeLimitMinutes,
                     customPrompt = customPrompt,
+                    examPattern = examPattern,
                     onProgress = { currentBatch, totalBatches, questionsGenerated ->
                         _uiState.update { state ->
                             state.copy(

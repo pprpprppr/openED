@@ -434,7 +434,7 @@ fun MockTestListScreen(
                     },
                     onClearGeneratedPrompt = { viewModel.clearGeneratedPrompt() },
                     onDismiss = { viewModel.dismissCreateDialog() },
-                    onConfirm = { category, targetExam, count, timeLimit, customTitle, selectedCourseId, customCourse, customPrompt ->
+                    onConfirm = { category, targetExam, count, timeLimit, customTitle, selectedCourseId, customCourse, customPrompt, examPattern ->
                         viewModel.createMockTest(
                             examCategory = category,
                             targetExamName = targetExam,
@@ -443,7 +443,8 @@ fun MockTestListScreen(
                             customTitle = customTitle,
                             targetPathId = selectedCourseId,
                             customCourseName = customCourse,
-                            customPrompt = customPrompt
+                            customPrompt = customPrompt,
+                            examPattern = examPattern
                         )
                     }
                 )
@@ -874,9 +875,25 @@ private fun MockTestCard(
                                 text = test.targetExamName,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    val decodedPattern = remember(test.examPatternJson) {
+                        org.opened.app.core.database.model.ExamPatternCatalog.decodePattern(test.examPatternJson)
+                    }
+                    if (decodedPattern != null && decodedPattern.hasNegativeMarking()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -1246,7 +1263,8 @@ private fun CreateMockTestDialog(
         customTitle: String,
         selectedCourseId: String?,
         customCourseName: String,
-        customPrompt: String
+        customPrompt: String,
+        examPattern: org.opened.app.core.database.model.ExamPatternConfig?
     ) -> Unit
 ) {
     val initialCourse = remember(initialCourseId, enrolledCourses) {
@@ -1279,6 +1297,7 @@ private fun CreateMockTestDialog(
     var isCustomQuestionCount by remember { mutableStateOf(false) }
     var customQuestionCountInput by remember { mutableStateOf("") }
     var timeLimitMinutes by remember { mutableIntStateOf(20) }
+    var patternDraft by remember { mutableStateOf(MockTestPatternDraft()) }
 
     LaunchedEffect(generatedCustomPrompt) {
         if (!generatedCustomPrompt.isNullOrBlank()) {
@@ -1430,6 +1449,7 @@ private fun CreateMockTestDialog(
                                 onClick = {
                                     selectedCategory = category
                                     targetExamName = ""
+                                    patternDraft = MockTestPatternDraft()
                                     timeLimitMinutes = (questionCount * category.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
                                 },
                                 label = { Text(category.displayName.split(" ")[0]) }
@@ -1448,7 +1468,13 @@ private fun CreateMockTestDialog(
                     )
                     OutlinedTextField(
                         value = targetExamName,
-                        onValueChange = { targetExamName = it },
+                        onValueChange = { input ->
+                            targetExamName = input
+                            val matched = org.opened.app.core.database.model.ExamPatternCatalog.findPreset(input, selectedCategory)
+                            if (matched != null) {
+                                patternDraft = draftFromExamPatternPreset(matched)
+                            }
+                        },
                         placeholder = { Text("e.g. JEE Advanced, AWS SAA-C03, UPSC...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -1463,7 +1489,11 @@ private fun CreateMockTestDialog(
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.clickable { targetExamName = recExam }
+                                modifier = Modifier.clickable {
+                                    targetExamName = recExam
+                                    val matched = org.opened.app.core.database.model.ExamPatternCatalog.findPreset(recExam, selectedCategory)
+                                    patternDraft = draftFromExamPatternPreset(matched)
+                                }
                             ) {
                                 Text(
                                     text = recExam,
@@ -1474,6 +1504,22 @@ private fun CreateMockTestDialog(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ExamPatternSelectorCard(
+                        selectedCategory = selectedCategory,
+                        targetExamName = targetExamName,
+                        questionCount = questionCount,
+                        timeLimitMinutes = timeLimitMinutes,
+                        draft = patternDraft,
+                        onDraftChange = { patternDraft = it },
+                        onPresetApplied = { preset ->
+                            if (preset != null) {
+                                targetExamName = preset.examName
+                                selectedCategory = preset.examCategory
+                            }
+                        }
+                    )
                 }
 
                 // 4. Question Count Selector (with Custom count support)
@@ -1711,6 +1757,13 @@ private fun CreateMockTestDialog(
                     }
                     Button(
                         onClick = {
+                            val effectivePattern = resolveEffectiveExamPattern(
+                                draft = patternDraft,
+                                category = selectedCategory,
+                                targetExamName = targetExamName.trim(),
+                                questionCount = questionCount,
+                                timeLimitMinutes = timeLimitMinutes
+                            )
                             onConfirm(
                                 selectedCategory,
                                 targetExamName.trim(),
@@ -1719,7 +1772,8 @@ private fun CreateMockTestDialog(
                                 customTitle.trim(),
                                 selectedCourseId.ifBlank { null },
                                 targetCourseText.trim(),
-                                customPrompt.trim()
+                                customPrompt.trim(),
+                                effectivePattern
                             )
                         },
                         enabled = isFormValid,

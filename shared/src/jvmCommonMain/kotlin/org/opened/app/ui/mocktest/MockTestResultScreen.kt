@@ -275,6 +275,20 @@ fun MockTestResultScreen(
                         }
                     }
 
+                    val patternObj = org.opened.app.core.database.model.ExamPatternCatalog.decodePattern(test.examPatternJson)
+                    val scoreEval = uiState.testWithQuestions?.let { twq ->
+                        org.opened.app.core.database.model.ExamPatternCatalog.evaluateScore(twq.test, twq.questions, patternObj)
+                    }
+                    if (scoreEval != null && (patternObj != null || scoreEval.sectionSummaries.size > 1 || test.maxMarks > test.totalQuestions)) {
+                        item {
+                            SectionEvaluationBreakdownCard(
+                                evaluation = scoreEval,
+                                patternName = patternObj?.examName ?: test.targetExamName,
+                                enforceCutoffs = patternObj?.enforceSectionCutoffs == true || (patternObj?.overallCutoffPercent ?: 0f) > 0f
+                            )
+                        }
+                    }
+
                     // Topic Breakdown Accordion Card
                     item {
                         ElevatedCard(
