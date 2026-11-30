@@ -49,7 +49,6 @@ import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamCategory
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
@@ -76,7 +75,6 @@ import org.opened.app.core.drive.BackupBundle
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
-import org.opened.app.ui.graph.KnowledgeGraphViewModel
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.mocktest.MockTestResultUiState
 import org.opened.app.ui.mocktest.ResultFilter
@@ -1515,14 +1513,12 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             val prefs = FakePrefsStore(UserPreferences())
             val keyStore = FakeKeyStore("gemini-3.8-flash")
             val homeVm = HomeViewModel(repo, keyStore, prefs)
-            val graphVm = KnowledgeGraphViewModel(repo)
             val engine = createEngineWithAdapter(FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") }, repo, AiProvider.GEMINI, "gemini-3.8-flash")
             val mockVm = MockTestListViewModel(repo, engine)
             mockVm.loadMockTests()
             kotlinx.coroutines.delay(50L)
 
             assertEquals(setOf("anchor-aws", "course-go"), homeVm.uiState.value.studyPaths.map { it.studyPath.id }.toSet())
-            assertEquals(setOf("anchor-aws", "course-go"), graphVm.uiState.value.courses.map { it.pathId }.toSet())
             assertEquals(setOf("anchor-aws", "course-go"), mockVm.uiState.value.enrolledCourses.map { it.studyPath.id }.toSet())
             // groupingPaths keeps non-anchors + anchors owning tests, and hides orphaned 0-test anchors
             assertEquals(setOf("anchor-aws", "course-go", "anchor-rust"), mockVm.uiState.value.groupingPaths.map { it.studyPath.id }.toSet())
@@ -1864,13 +1860,6 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             throw UnsupportedOperationException()
         override suspend fun recalculatePathProgress(pathId: String) {}
         override suspend fun search(query: String): List<SearchResultItem> = emptyList()
-        override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> = emptyFlow()
-        override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> = emptyFlow()
-        override fun getDueFlashcardCount(): Flow<Int> = flowOf(0)
-        override suspend fun insertFlashcards(cards: List<FlashcardEntity>) {}
-        override suspend fun updateFlashcard(card: FlashcardEntity) {}
-        override suspend fun deleteFlashcardsForChapter(chapterId: String) {}
-        override suspend fun getAllFlashcards(): List<FlashcardEntity> = emptyList()
         override fun getMasteryQuizzesFlow(chapterId: String): Flow<List<MasteryQuizEntity>> = emptyFlow()
         override suspend fun saveMasteryQuiz(quiz: MasteryQuizEntity) {}
         override suspend fun getAllQuizzes(): List<MasteryQuizEntity> = emptyList()

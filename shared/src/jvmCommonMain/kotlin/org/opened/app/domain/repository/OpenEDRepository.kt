@@ -6,7 +6,6 @@ import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
@@ -66,15 +65,6 @@ interface OpenEDRepository {
 
     suspend fun recalculatePathProgress(pathId: String)
     suspend fun search(query: String): List<SearchResultItem>
-
-    // --- Flashcards ---
-    fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>>
-    fun getDueFlashcardsFlow(nowMillis: Long = System.currentTimeMillis()): Flow<List<FlashcardEntity>>
-    fun getDueFlashcardCount(): Flow<Int>
-    suspend fun insertFlashcards(cards: List<FlashcardEntity>)
-    suspend fun updateFlashcard(card: FlashcardEntity)
-    suspend fun deleteFlashcardsForChapter(chapterId: String)
-    suspend fun getAllFlashcards(): List<FlashcardEntity>
 
     // --- Mastery / Feynman ---
     fun getMasteryQuizzesFlow(chapterId: String): Flow<List<MasteryQuizEntity>>

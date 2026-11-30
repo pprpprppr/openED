@@ -19,7 +19,6 @@ import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamCategory
-import org.opened.app.core.database.entity.FlashcardEntity
 import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
@@ -1267,22 +1266,6 @@ class DesktopOpenEDRepository(
         val end = (index + query.length + 80).coerceAtMost(text.length)
         return (if (start > 0) "..." else "") + text.substring(start, end).replace("\n", " ") + (if (end < text.length) "..." else "")
     }
-
-    // ---- Flashcards (table dropped in DB v7; interface cleaned in Commit 3) ----
-
-    override fun getFlashcardsForChapterFlow(chapterId: String): Flow<List<FlashcardEntity>> = emptyFlow()
-
-    override fun getDueFlashcardsFlow(nowMillis: Long): Flow<List<FlashcardEntity>> = emptyFlow()
-
-    override fun getDueFlashcardCount(): Flow<Int> = flowOf(0)
-
-    override suspend fun insertFlashcards(cards: List<FlashcardEntity>) = Unit
-
-    override suspend fun updateFlashcard(card: FlashcardEntity) = Unit
-
-    override suspend fun deleteFlashcardsForChapter(chapterId: String) = Unit
-
-    override suspend fun getAllFlashcards(): List<FlashcardEntity> = emptyList()
 
     // ---- Mastery / Feynman ----
 
