@@ -26,7 +26,7 @@ data class BackupBundle(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
     val version: Int = 3,
     val exportedAt: Long = System.currentTimeMillis(),
-    val appVersion: String = "1.15.2",
+    val appVersion: String = "1.15.3",
     val studyPaths: List<StudyPathEntity> = emptyList(),
     val modules: List<ModuleEntity> = emptyList(),
     val chapters: List<ChapterEntity> = emptyList(),
