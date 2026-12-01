@@ -176,10 +176,10 @@ fun main() {
             ) {
                 DesktopLayoutController(
                     readerWidthPreset = ReaderWidthPreset.fromId(userPrefs.readerWidthPreset),
-                    readerFontScale = userPrefs.readerFontScale.coerceIn(0.85f, 1.4f),
+                    readerFontScale = userPrefs.readerFontScale.coerceIn(0.80f, 1.50f),
                     isReaderZenMode = isReaderZenMode,
                     examWidthPreset = ExamWidthPreset.fromId(userPrefs.examWidthPreset),
-                    examFontScale = userPrefs.examFontScale.coerceIn(0.85f, 1.4f),
+                    examFontScale = userPrefs.examFontScale.coerceIn(0.80f, 1.50f),
                     examDefaultFullscreen = userPrefs.examDefaultFullscreen,
                     isWindowFullscreen = windowState.placement == WindowPlacement.Fullscreen,
                     onSetReaderWidthPreset = { preset ->

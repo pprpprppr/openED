@@ -482,8 +482,12 @@ object MockTestExporter {
     --code-bg: #0f172a;
   }
   * { box-sizing: border-box; }
-  body {
+  html, body {
     margin: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     background: var(--bg); color: var(--text);
     -webkit-font-smoothing: antialiased;
@@ -525,8 +529,9 @@ object MockTestExporter {
   .timer-pill.low { color: var(--red); border-color: var(--red); background: var(--red-bg); }
   .timer-pill.muted { color: var(--muted); border-color: var(--border); background: var(--surface-2); }
 
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 16px; max-width: 1320px; margin: 16px auto; padding: 0 18px 40px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 16px; max-width: 1320px; width: 100%; margin: 16px auto; padding: 0 18px 40px; }
+  .layout > div { min-width: 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; min-width: 0; max-width: 100%; }
   .section-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .sec-tab { padding: 6px 11px; border-radius: 8px; font-size: 12px; min-height: 32px; background: var(--surface-2); border: 1px solid var(--border); }
   .sec-tab.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
@@ -541,12 +546,24 @@ object MockTestExporter {
   .q-stem p:last-child { margin-bottom: 0; }
   .q-stem pre.code-block, .explanation pre.code-block {
     background: var(--code-bg); color: #e2e8f0; padding: 11px 13px; border-radius: 10px;
-    overflow-x: auto; font-size: 13px; line-height: 1.45; margin: 10px 0; border: 1px solid var(--border);
+    overflow-x: auto; font-size: calc(13px * var(--fs)); line-height: 1.45; margin: 10px 0; border: 1px solid var(--border);
   }
   code.inline-code {
     background: var(--surface-2); border: 1px solid var(--border); padding: 1px 5px;
     border-radius: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em;
   }
+
+  .font-menu {
+    display: none; position: fixed; z-index: 60; width: 264px; max-width: calc(100vw - 16px);
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+    padding: 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.38);
+  }
+  .font-menu.open { display: block; }
+  .font-step-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+  .font-pct-label { font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--accent); min-width: 48px; text-align: center; }
+  .font-preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .font-preset-btn { min-height: 34px; padding: 4px 6px; font-size: 12px; }
+  .font-preset-btn.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
 
   .opt-list { display: flex; flex-direction: column; gap: 9px; }
   .opt-btn {
@@ -603,14 +620,14 @@ object MockTestExporter {
   .pal-close-btn { display: none; }
 
   @media (max-width: 900px) {
-    header { position: static; padding: 10px 12px; gap: 8px; }
+    header { position: static; width: 100%; padding: 10px 12px; gap: 8px; }
     .title-wrap { flex-basis: 100%; }
     .title-wrap h1 { font-size: 15px; white-space: normal; }
     .header-actions { width: 100%; justify-content: space-between; }
     .hide-mobile-label { display: none; }
-    .layout { grid-template-columns: 1fr; margin: 8px auto 76px; padding: 0 8px 16px; gap: 10px; }
+    .layout { grid-template-columns: minmax(0, 1fr); width: 100%; margin: 8px auto 76px; padding: 0 8px 16px; gap: 10px; }
     .card { padding: 14px; border-radius: 12px; }
-    .section-bar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; margin-bottom: 10px; }
+    .section-bar { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; margin-bottom: 10px; }
     .section-bar::-webkit-scrollbar { display: none; }
     .sec-tab { white-space: nowrap; flex: 0 0 auto; }
     .desktop-nav-row { display: none; }
@@ -638,8 +655,8 @@ object MockTestExporter {
   #print-sheet { display: none; }
   @media print {
     body, body.light { background: #ffffff !important; color: #000000 !important; }
-    header, .layout, .mobile-dock, .drawer-backdrop { display: none !important; }
-    #print-sheet { display: block !important; padding: 12px; font-size: 12px; color: #000; }
+    header, .layout, .mobile-dock, .drawer-backdrop, .font-menu { display: none !important; }
+    #print-sheet { display: block !important; padding: 12px; font-size: calc(12px * var(--fs)); color: #000; }
     .print-q { margin-bottom: 14px; page-break-inside: avoid; }
     .print-key { page-break-before: always; }
   }
@@ -654,7 +671,7 @@ object MockTestExporter {
   <div class="header-actions">
     <button id="global-timer-pill" type="button" class="timer-pill" title="Click to show or hide timer"></button>
     <span id="section-timer-pill" class="timer-pill" style="display:none;"></span>
-    <button id="font-btn" type="button" title="Cycle question text size">Aa</button>
+    <button id="font-btn" type="button" aria-expanded="false" aria-controls="font-menu" title="Adjust text size">Aa 100%</button>
     <button id="theme-btn" type="button" class="icon-btn" title="Switch Light / Dark theme" aria-label="Switch theme"></button>
     <button id="print-btn" type="button" title="Print paper">
       <svg class="svg-ic" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -663,6 +680,8 @@ object MockTestExporter {
     <button id="submit-btn" type="button" class="primary">Submit</button>
   </div>
 </header>
+
+<div id="font-menu" class="font-menu" role="dialog" aria-label="Text resize options"></div>
 
 <main class="layout">
   <div>
@@ -708,10 +727,12 @@ object MockTestExporter {
     sectionRemaining: data.sections.length ? (data.sections[0].timeLimitMinutes * 60) : 0,
     filter: 'ALL',
     hideTimer: false,
-    fontScaleIndex: 1,
+    fontScaleIndex: 2,
+    fontMenuOpen: false,
     paletteOpen: false
   };
-  const fontScales = [0.92, 1.0, 1.14];
+  const fontScales = [0.80, 0.90, 1.00, 1.15, 1.30, 1.50];
+  const defaultFontScaleIndex = 2;
 
   // Safely restore prior browser progress if available
   try {
@@ -763,6 +784,7 @@ object MockTestExporter {
   const secTimerPill = document.getElementById('section-timer-pill');
   const themeBtn = document.getElementById('theme-btn');
   const fontBtn = document.getElementById('font-btn');
+  const fontMenuEl = document.getElementById('font-menu');
   const submitBtn = document.getElementById('submit-btn');
 
   titleEl.textContent = data.title;
@@ -815,8 +837,52 @@ object MockTestExporter {
     const isLight = document.body.classList.contains('light');
     themeBtn.innerHTML = isLight ? ICONS.moon : ICONS.sun;
     themeBtn.title = isLight ? 'Switch to Dark theme' : 'Switch to Light theme';
-    document.documentElement.style.setProperty('--fs', String(fontScales[state.fontScaleIndex] || 1));
-    fontBtn.textContent = state.fontScaleIndex === 0 ? 'Aa−' : (state.fontScaleIndex === 2 ? 'Aa+' : 'Aa');
+    const scale = fontScales[state.fontScaleIndex] || 1;
+    const pct = Math.round(scale * 100);
+    document.documentElement.style.setProperty('--fs', String(scale));
+    fontBtn.textContent = 'Aa ' + pct + '%';
+    if (state.fontMenuOpen) renderFontMenu();
+  }
+
+  function renderFontMenu() {
+    const scale = fontScales[state.fontScaleIndex] || 1;
+    const pct = Math.round(scale * 100);
+    let fHtml = '<div style="font-size:12px;font-weight:700;margin-bottom:8px;color:var(--muted);">Text Size</div>';
+    fHtml += '<div class="font-step-row">';
+    fHtml += '<button type="button" id="fs-dec" ' + (state.fontScaleIndex <= 0 ? 'disabled' : '') + '>A−</button>';
+    fHtml += '<span class="font-pct-label">' + pct + '%</span>';
+    fHtml += '<button type="button" id="fs-inc" ' + (state.fontScaleIndex >= fontScales.length - 1 ? 'disabled' : '') + '>A+</button>';
+    fHtml += '<button type="button" class="ghost" id="fs-reset" ' + (state.fontScaleIndex === defaultFontScaleIndex ? 'disabled' : '') + '>Reset</button>';
+    fHtml += '</div><div class="font-preset-grid">';
+    fontScales.forEach((val, idx) => {
+      const lbl = Math.round(val * 100) + '%';
+      fHtml += '<button type="button" class="font-preset-btn ' + (idx === state.fontScaleIndex ? 'active' : '') + '" data-fidx="' + idx + '">' + lbl + '</button>';
+    });
+    fHtml += '</div>';
+    fontMenuEl.innerHTML = fHtml;
+    const setScaleIdx = (nextIdx) => {
+      state.fontScaleIndex = Math.max(0, Math.min(fontScales.length - 1, nextIdx));
+      syncThemeControls();
+      saveState();
+    };
+    const dec = document.getElementById('fs-dec'); if (dec) dec.onclick = () => setScaleIdx(state.fontScaleIndex - 1);
+    const inc = document.getElementById('fs-inc'); if (inc) inc.onclick = () => setScaleIdx(state.fontScaleIndex + 1);
+    const rst = document.getElementById('fs-reset'); if (rst) rst.onclick = () => setScaleIdx(defaultFontScaleIndex);
+    fontMenuEl.querySelectorAll('[data-fidx]').forEach(el => el.onclick = () => setScaleIdx(Number(el.dataset.fidx)));
+  }
+
+  function setFontMenuOpen(open) {
+    state.fontMenuOpen = open;
+    fontBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      renderFontMenu();
+      const rect = fontBtn.getBoundingClientRect();
+      const menuW = Math.min(264, window.innerWidth - 16);
+      const clampedLeft = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.left));
+      fontMenuEl.style.top = Math.round(rect.bottom + 6) + 'px';
+      fontMenuEl.style.left = Math.round(clampedLeft) + 'px';
+    }
+    fontMenuEl.classList.toggle('open', open);
   }
 
   function updateTimersUi() {
@@ -1173,11 +1239,15 @@ object MockTestExporter {
     try { localStorage.setItem('opened_html_theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (_) {}
     syncThemeControls();
   };
-  fontBtn.onclick = () => {
-    state.fontScaleIndex = (state.fontScaleIndex + 1) % fontScales.length;
-    syncThemeControls();
-    saveState();
+  fontBtn.onclick = (e) => {
+    e.stopPropagation();
+    setFontMenuOpen(!state.fontMenuOpen);
   };
+  document.addEventListener('click', (e) => {
+    if (state.fontMenuOpen && !fontMenuEl.contains(e.target) && e.target !== fontBtn) {
+      setFontMenuOpen(false);
+    }
+  });
   timerPill.onclick = () => {
     if (state.timeRemaining <= 120) return;
     state.hideTimer = !state.hideTimer;
@@ -1189,7 +1259,18 @@ object MockTestExporter {
 
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && state.fontMenuOpen) { setFontMenuOpen(false); return; }
     if (e.key === 'Escape' && state.paletteOpen) { setPaletteOpen(false); return; }
+    if (e.key === '+' || e.key === '=') {
+      state.fontScaleIndex = Math.min(fontScales.length - 1, state.fontScaleIndex + 1);
+      syncThemeControls(); saveState(); return;
+    } else if (e.key === '-' || e.key === '_') {
+      state.fontScaleIndex = Math.max(0, state.fontScaleIndex - 1);
+      syncThemeControls(); saveState(); return;
+    } else if (e.key === '0') {
+      state.fontScaleIndex = defaultFontScaleIndex;
+      syncThemeControls(); saveState(); return;
+    }
     if (e.key === 'ArrowRight' || e.key === 'n' || e.key === 'N') {
       if (state.current < data.questions.length - 1 && canAccessQuestion(state.current + 1)) { state.current++; render(); }
     } else if (e.key === 'ArrowLeft' || e.key === 'p' || e.key === 'P') {

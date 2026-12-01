@@ -111,6 +111,7 @@ import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
 import org.opened.app.ui.workspace.RevisionHistoryBottomSheet
+import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
 import org.opened.desktop.ui.LocalDesktopLayoutController
 import java.awt.Cursor
 
@@ -871,14 +872,7 @@ private fun ReaderViewSettingsPopoverContent(
             SelectionChipOption(preset, shortLabel)
         }
     }
-    val scaleOptions = remember {
-        listOf(
-            SelectionChipOption(0.9f, "90%"),
-            SelectionChipOption(1.0f, "100%"),
-            SelectionChipOption(1.15f, "115%"),
-            SelectionChipOption(1.3f, "130%")
-        )
-    }
+    val scaleOptions = remember { DESKTOP_TEXT_SCALE_OPTIONS }
 
     Column(
         modifier = Modifier

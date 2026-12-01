@@ -107,11 +107,14 @@ class MockTestExporterTest {
         assertTrue(html.contains("negativeMarks"))
         assertTrue(html.contains("Mechanics"))
         assertTrue(html.contains("@media (max-width: 900px)"))
+        assertTrue(html.contains("grid-template-columns: minmax(0, 1fr);"))
         assertTrue(html.contains("id=\"mobile-dock\""))
         assertTrue(html.contains("function renderRichText"))
         assertTrue(html.contains("cleanTopic.toLowerCase() !== cleanSection.toLowerCase()"))
         assertTrue(html.contains("opened_html_exam_"))
         assertTrue(html.contains("data-filter"))
+        assertTrue(html.contains("id=\"font-menu\""))
+        assertTrue(html.contains("[0.80, 0.90, 1.00, 1.15, 1.30, 1.50]"))
     }
 
     @Test

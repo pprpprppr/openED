@@ -2,8 +2,18 @@ package org.opened.desktop.ui
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import org.opened.app.ui.designsystem.SelectionChipOption
 import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
+
+val DESKTOP_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = listOf(
+    SelectionChipOption(0.80f, "80%"),
+    SelectionChipOption(0.90f, "90%"),
+    SelectionChipOption(1.00f, "100%"),
+    SelectionChipOption(1.15f, "115%"),
+    SelectionChipOption(1.30f, "130%"),
+    SelectionChipOption(1.50f, "150%")
+)
 
 @Immutable
 data class DesktopLayoutController(

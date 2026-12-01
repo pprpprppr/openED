@@ -46,6 +46,7 @@ import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
+import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
 import org.opened.desktop.ui.theme.toAppThemePreset
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -206,6 +207,9 @@ class DesktopCoreTest {
         assertEquals(ExamWidthPreset.FOCUSED, ExamWidthPreset.fromId("focused"))
         assertEquals(ExamWidthPreset.FULL, ExamWidthPreset.fromId("full"))
         assertEquals(null, ExamWidthPreset.FULL.maxWidthDp)
+
+        assertEquals(listOf(0.80f, 0.90f, 1.00f, 1.15f, 1.30f, 1.50f), DESKTOP_TEXT_SCALE_OPTIONS.map { it.value })
+        assertEquals(listOf("80%", "90%", "100%", "115%", "130%", "150%"), DESKTOP_TEXT_SCALE_OPTIONS.map { it.label })
     }
 
     @Test
