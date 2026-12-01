@@ -161,3 +161,88 @@ val HighContrastDarkAppColors = DarkAppColors.copy(
     textPrimary = Color.White,
     textMuted = Color(0xFFE2E8F0)
 )
+
+// 2026 Tonal Borderless Themes (surface luminance layering, zero noisy box outlines)
+val ZenDarkAppColors = DarkAppColors.copy(
+    isDark = true,
+    isBorderless = true,
+    background = Color(0xFF0D1016),
+    sidebar = Color(0xFF11151E),
+    header = Color(0xFF0D1016),
+    surface = Color(0xFF161B26),
+    surfaceSubtle = Color(0xFF1F2636),
+    surfaceHover = Color(0xFF283145),
+    border = Color(0xFF1F2636),
+    borderStrong = Color(0xFF394563),
+    primary = Color(0xFF818CF8),
+    onPrimary = Color(0xFF0B1020),
+    primarySoft = Color(0x33818CF8),
+    onPrimarySoft = Color(0xFFE0E7FF),
+    secondary = Color(0xFF38BDF8),
+    secondarySoft = Color(0x2838BDF8),
+    textPrimary = Color(0xFFF1F5F9),
+    textMuted = Color(0xFF9BA6B8)
+)
+
+val NordicDarkAppColors = DarkAppColors.copy(
+    isDark = true,
+    isBorderless = true,
+    background = Color(0xFF0C1214),
+    sidebar = Color(0xFF10181B),
+    header = Color(0xFF0C1214),
+    surface = Color(0xFF141E22),
+    surfaceSubtle = Color(0xFF1C2A30),
+    surfaceHover = Color(0xFF24363D),
+    border = Color(0xFF1C2A30),
+    borderStrong = Color(0xFF334C54),
+    primary = Color(0xFF2DD4BF),
+    onPrimary = Color(0xFF042F2E),
+    primarySoft = Color(0x2E2DD4BF),
+    onPrimarySoft = Color(0xFFCCFBF1),
+    secondary = Color(0xFF60A5FA),
+    secondarySoft = Color(0x2660A5FA),
+    textPrimary = Color(0xFFECFEFF),
+    textMuted = Color(0xFF94B0B7)
+)
+
+val LinenLightAppColors = LightAppColors.copy(
+    isDark = false,
+    isBorderless = true,
+    background = Color(0xFFF2F1EC),
+    sidebar = Color(0xFFEBE9E2),
+    header = Color(0xFFF2F1EC),
+    surface = Color(0xFFFFFFFF),
+    surfaceSubtle = Color(0xFFE8E6DF),
+    surfaceHover = Color(0xFFDFDCD3),
+    border = Color(0xFFE4E2DA),
+    borderStrong = Color(0xFFC9C5BA),
+    primary = Color(0xFF2563EB),
+    onPrimary = Color.White,
+    primarySoft = Color(0xFFDBEAFE),
+    onPrimarySoft = Color(0xFF1E3A8A),
+    secondary = Color(0xFF0284C7),
+    secondarySoft = Color(0xFFE0F2FE),
+    textPrimary = Color(0xFF18181B),
+    textMuted = Color(0xFF52525B)
+)
+
+val SepiaLightAppColors = LightAppColors.copy(
+    isDark = false,
+    isBorderless = true,
+    background = Color(0xFFF3ECE0),
+    sidebar = Color(0xFFEBE2D3),
+    header = Color(0xFFF3ECE0),
+    surface = Color(0xFFFCF9F2),
+    surfaceSubtle = Color(0xFFEAE1D0),
+    surfaceHover = Color(0xFFE0D4BE),
+    border = Color(0xFFE3D8C5),
+    borderStrong = Color(0xFFCBBBA0),
+    primary = Color(0xFF0F766E),
+    onPrimary = Color.White,
+    primarySoft = Color(0xFFCCFBF1),
+    onPrimarySoft = Color(0xFF134E4A),
+    secondary = Color(0xFFB45309),
+    secondarySoft = Color(0xFFFEF3C7),
+    textPrimary = Color(0xFF231E18),
+    textMuted = Color(0xFF5C5346)
+)

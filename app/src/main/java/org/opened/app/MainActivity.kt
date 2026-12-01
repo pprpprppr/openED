@@ -22,6 +22,7 @@ import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
 import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.settings.AndroidBackupAndExportSection
 import org.opened.app.ui.theme.AppDensity
+import org.opened.app.ui.theme.AppThemePreset
 import org.opened.app.ui.theme.OpenEDTheme
 import javax.inject.Inject
 
@@ -50,7 +51,9 @@ class MainActivity : ComponentActivity() {
             OpenEDTheme(
                 highContrast = userPrefs.highContrastEnabled,
                 reducedMotion = userPrefs.reducedMotionEnabled,
-                density = AppDensity.fromId(userPrefs.uiDensity)
+                density = AppDensity.fromId(userPrefs.uiDensity),
+                themePreset = AppThemePreset.fromId(userPrefs.themePreset),
+                borderlessOverride = userPrefs.borderlessEnabled
             ) {
                 CompositionLocalProvider(
                     LocalOpenEdViewModelFactory provides viewModelFactory,

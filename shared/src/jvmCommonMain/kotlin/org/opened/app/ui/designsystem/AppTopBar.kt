@@ -99,6 +99,8 @@ fun AppTopBar(
                 content = actions
             )
         }
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        if (!colors.isBorderless) {
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+        }
     }
 }

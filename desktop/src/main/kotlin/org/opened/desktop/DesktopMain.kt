@@ -7,8 +7,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.formdev.flatlaf.FlatDarkLaf
 import com.formdev.flatlaf.FlatLightLaf
@@ -22,8 +24,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -34,7 +38,11 @@ import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.platform.LocalPlatformExamReminderSync
 import org.opened.app.ui.platform.LocalPlatformFileExporter
 import org.opened.app.ui.theme.AppDensity
+import org.opened.app.ui.theme.ExamWidthPreset
+import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.desktop.ui.DesktopAppShell
+import org.opened.desktop.ui.DesktopLayoutController
+import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
 import java.awt.Color
 import java.awt.Dimension
@@ -63,7 +71,32 @@ fun main() {
         val userPrefs by container.preferencesStore.userPreferencesFlow.collectAsState(initial = UserPreferences())
         val themeMode by container.preferencesStore.desktopThemeModeFlow.collectAsState(initial = DesktopThemeMode.MODERN_DARK)
         val navController = rememberNavController()
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = navBackStackEntry?.destination?.route
+        val isWorkspaceRoute = currentRoute?.startsWith("workspace/") == true
+        val isTakingExam = currentRoute?.startsWith("take_mock_test") == true
         val scope = rememberCoroutineScope()
+
+        var isReaderZenMode by remember { mutableStateOf(false) }
+        var autoExamFullscreenEntered by remember { mutableStateOf(false) }
+
+        LaunchedEffect(isWorkspaceRoute) {
+            if (!isWorkspaceRoute && isReaderZenMode) {
+                isReaderZenMode = false
+            }
+        }
+
+        LaunchedEffect(isTakingExam, userPrefs.examDefaultFullscreen) {
+            if (isTakingExam && userPrefs.examDefaultFullscreen && !autoExamFullscreenEntered) {
+                windowState.placement = WindowPlacement.Fullscreen
+                autoExamFullscreenEntered = true
+            } else if (!isTakingExam && autoExamFullscreenEntered) {
+                if (windowState.placement == WindowPlacement.Fullscreen) {
+                    windowState.placement = WindowPlacement.Floating
+                }
+                autoExamFullscreenEntered = false
+            }
+        }
 
         Window(
             onCloseRequest = {
@@ -73,11 +106,30 @@ fun main() {
             title = "openED — PC Knowledge Studio",
             icon = appIcon,
             onKeyEvent = { event ->
-                if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
-                    navController.popBackStack()
-                    true
-                } else {
-                    false
+                when {
+                    event.type == KeyEventType.KeyUp && event.key == Key.F11 -> {
+                        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+                            WindowPlacement.Floating
+                        } else {
+                            WindowPlacement.Fullscreen
+                        }
+                        true
+                    }
+                    event.type == KeyEventType.KeyUp && event.key == Key.Escape -> {
+                        if (isTakingExam) {
+                            false
+                        } else if (windowState.placement == WindowPlacement.Fullscreen) {
+                            windowState.placement = WindowPlacement.Floating
+                            true
+                        } else if (isWorkspaceRoute && isReaderZenMode) {
+                            isReaderZenMode = false
+                            true
+                        } else {
+                            navController.popBackStack()
+                            true
+                        }
+                    }
+                    else -> false
                 }
             }
         ) {
@@ -85,7 +137,7 @@ fun main() {
 
             LaunchedEffect(themeMode) {
                 runCatching {
-                    if (themeMode == DesktopThemeMode.MODERN_WHITE) {
+                    if (!themeMode.isDark) {
                         FlatLightLaf.setup()
                     } else {
                         FlatDarkLaf.setup()
@@ -113,14 +165,68 @@ fun main() {
                 }
             }
 
+            val layoutController = remember(
+                userPrefs.readerWidthPreset,
+                userPrefs.readerFontScale,
+                isReaderZenMode,
+                userPrefs.examWidthPreset,
+                userPrefs.examFontScale,
+                userPrefs.examDefaultFullscreen,
+                windowState.placement
+            ) {
+                DesktopLayoutController(
+                    readerWidthPreset = ReaderWidthPreset.fromId(userPrefs.readerWidthPreset),
+                    readerFontScale = userPrefs.readerFontScale.coerceIn(0.85f, 1.4f),
+                    isReaderZenMode = isReaderZenMode,
+                    examWidthPreset = ExamWidthPreset.fromId(userPrefs.examWidthPreset),
+                    examFontScale = userPrefs.examFontScale.coerceIn(0.85f, 1.4f),
+                    examDefaultFullscreen = userPrefs.examDefaultFullscreen,
+                    isWindowFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                    onSetReaderWidthPreset = { preset ->
+                        scope.launch { container.preferencesStore.setReaderWidthPreset(preset.id) }
+                    },
+                    onSetReaderFontScale = { scale ->
+                        scope.launch { container.preferencesStore.setReaderFontScale(scale) }
+                    },
+                    onSetReaderZenMode = { zen ->
+                        isReaderZenMode = zen
+                    },
+                    onSetExamWidthPreset = { preset ->
+                        scope.launch { container.preferencesStore.setExamWidthPreset(preset.id) }
+                    },
+                    onSetExamFontScale = { scale ->
+                        scope.launch { container.preferencesStore.setExamFontScale(scale) }
+                    },
+                    onSetExamDefaultFullscreen = { enabled ->
+                        scope.launch { container.preferencesStore.setExamDefaultFullscreen(enabled) }
+                    },
+                    onSetWindowFullscreen = { fullscreen ->
+                        windowState.placement = if (fullscreen) {
+                            WindowPlacement.Fullscreen
+                        } else {
+                            WindowPlacement.Floating
+                        }
+                    },
+                    onToggleWindowFullscreen = {
+                        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+                            WindowPlacement.Floating
+                        } else {
+                            WindowPlacement.Fullscreen
+                        }
+                    }
+                )
+            }
+
             DesktopOpenEDTheme(
                 themeMode = themeMode,
                 highContrast = userPrefs.highContrastEnabled,
                 reducedMotion = userPrefs.reducedMotionEnabled,
-                density = AppDensity.fromId(userPrefs.uiDensity)
+                density = AppDensity.fromId(userPrefs.uiDensity),
+                borderlessOverride = userPrefs.borderlessEnabled
             ) {
                 CompositionLocalProvider(
                     LocalDesktopWindow provides window,
+                    LocalDesktopLayoutController provides layoutController,
                     LocalOpenEdViewModelFactory provides container.viewModelFactory,
                     LocalPlatformBackupSection provides { uiState, vm ->
                         DesktopBackupAndExportSection(uiState = uiState, viewModel = vm)
@@ -163,6 +269,7 @@ fun main() {
                             onSelectThemeMode = { selectedMode ->
                                 scope.launch {
                                     container.preferencesStore.setDesktopThemeMode(selectedMode)
+                                    container.preferencesStore.setBorderlessEnabled(selectedMode.isBorderless)
                                 }
                             }
                         )

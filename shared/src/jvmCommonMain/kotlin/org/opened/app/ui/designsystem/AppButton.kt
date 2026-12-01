@@ -88,7 +88,11 @@ fun AppButton(
             if (isFocused) BorderStroke(2.dp, colors.borderStrong) else null
         )
         AppButtonVariant.TONAL -> Triple(
-            if (isHovered && isEnabled) colors.primarySoft.copy(alpha = 0.85f) else colors.primarySoft,
+            if (isHovered && isEnabled) {
+                colors.primarySoft.copy(alpha = (colors.primarySoft.alpha * 1.35f).coerceAtMost(0.95f))
+            } else {
+                colors.primarySoft
+            },
             colors.onPrimarySoft,
             if (isFocused) BorderStroke(1.5.dp, colors.primary) else null
         )

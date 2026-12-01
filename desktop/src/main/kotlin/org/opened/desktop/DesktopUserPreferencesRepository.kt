@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -18,10 +19,20 @@ import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.core.platform.UserPreferencesStore
 import java.io.IOException
 
-enum class DesktopThemeMode(val id: String, val label: String, val subtitle: String) {
-    MODERN_DARK("dark", "Dark", "Modern sleek carbon workspace"),
-    MODERN_WHITE("white", "White", "Crisp pure white daylight theme"),
-    EXISTING("existing", "Classic", "Original openED Studio theme");
+enum class DesktopThemeMode(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val isDark: Boolean,
+    val isBorderless: Boolean
+) {
+    MODERN_DARK("dark", "Dark", "Crisp indigo dark workspace", isDark = true, isBorderless = false),
+    MODERN_WHITE("white", "White", "Clean daylight white workspace", isDark = false, isBorderless = false),
+    ZEN_DARK("zen_dark", "Zen Ink", "2026 borderless dark slate", isDark = true, isBorderless = true),
+    NORDIC_DARK("nordic_dark", "Nordic", "2026 borderless spruce & teal", isDark = true, isBorderless = true),
+    LINEN_LIGHT("linen_light", "Soft Linen", "2026 borderless warm daylight", isDark = false, isBorderless = true),
+    SEPIA_LIGHT("sepia_light", "Warm Sepia", "2026 borderless eye-care ivory", isDark = false, isBorderless = true),
+    EXISTING("existing", "Classic", "Original openED Studio theme", isDark = true, isBorderless = false);
 
     companion object {
         fun fromId(id: String?): DesktopThemeMode =
@@ -56,6 +67,13 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
         val LINKED_BACKUP_URI = stringPreferencesKey("linked_backup_uri")
         val MAX_OUTPUT_TOKENS_OVERRIDE = intPreferencesKey("max_output_tokens_override")
         val UI_DENSITY = stringPreferencesKey("ui_density")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val BORDERLESS_ENABLED = booleanPreferencesKey("borderless_enabled")
+        val READER_WIDTH_PRESET = stringPreferencesKey("reader_width_preset")
+        val READER_FONT_SCALE = floatPreferencesKey("reader_font_scale")
+        val EXAM_WIDTH_PRESET = stringPreferencesKey("exam_width_preset")
+        val EXAM_FONT_SCALE = floatPreferencesKey("exam_font_scale")
+        val EXAM_DEFAULT_FULLSCREEN = booleanPreferencesKey("exam_default_fullscreen")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -85,7 +103,14 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
                 webDavUsername = p[Keys.WEBDAV_USERNAME] ?: "",
                 linkedBackupUri = p[Keys.LINKED_BACKUP_URI],
                 maxOutputTokensOverride = p[Keys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0,
-                uiDensity = p[Keys.UI_DENSITY] ?: UserPreferences.DEFAULT_UI_DENSITY
+                uiDensity = p[Keys.UI_DENSITY] ?: UserPreferences.DEFAULT_UI_DENSITY,
+                themePreset = p[Keys.THEME_PRESET] ?: UserPreferences.DEFAULT_THEME_PRESET,
+                borderlessEnabled = p[Keys.BORDERLESS_ENABLED] ?: false,
+                readerWidthPreset = p[Keys.READER_WIDTH_PRESET] ?: UserPreferences.DEFAULT_READER_WIDTH,
+                readerFontScale = p[Keys.READER_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
+                examWidthPreset = p[Keys.EXAM_WIDTH_PRESET] ?: UserPreferences.DEFAULT_EXAM_WIDTH,
+                examFontScale = p[Keys.EXAM_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
+                examDefaultFullscreen = p[Keys.EXAM_DEFAULT_FULLSCREEN] ?: false
             )
         }
 
@@ -136,5 +161,33 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
 
     override suspend fun setUiDensity(density: String) {
         dataStore.edit { it[Keys.UI_DENSITY] = density }
+    }
+
+    override suspend fun setThemePreset(preset: String) {
+        dataStore.edit { it[Keys.THEME_PRESET] = preset }
+    }
+
+    override suspend fun setBorderlessEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.BORDERLESS_ENABLED] = enabled }
+    }
+
+    override suspend fun setReaderWidthPreset(widthPreset: String) {
+        dataStore.edit { it[Keys.READER_WIDTH_PRESET] = widthPreset }
+    }
+
+    override suspend fun setReaderFontScale(scale: Float) {
+        dataStore.edit { it[Keys.READER_FONT_SCALE] = scale }
+    }
+
+    override suspend fun setExamWidthPreset(widthPreset: String) {
+        dataStore.edit { it[Keys.EXAM_WIDTH_PRESET] = widthPreset }
+    }
+
+    override suspend fun setExamFontScale(scale: Float) {
+        dataStore.edit { it[Keys.EXAM_FONT_SCALE] = scale }
+    }
+
+    override suspend fun setExamDefaultFullscreen(enabled: Boolean) {
+        dataStore.edit { it[Keys.EXAM_DEFAULT_FULLSCREEN] = enabled }
     }
 }

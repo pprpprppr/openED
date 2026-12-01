@@ -26,7 +26,15 @@ data class UserPreferences(
     // Mock Test / AI Output Token Override (0 = Auto/Model Default)
     val maxOutputTokensOverride: Int = 0,
     // UI Density ("compact" default, or "comfortable")
-    val uiDensity: String = DEFAULT_UI_DENSITY
+    val uiDensity: String = DEFAULT_UI_DENSITY,
+    // Theme & Borderless + Desktop Reading / Exam Layout
+    val themePreset: String = DEFAULT_THEME_PRESET,
+    val borderlessEnabled: Boolean = false,
+    val readerWidthPreset: String = DEFAULT_READER_WIDTH,
+    val readerFontScale: Float = DEFAULT_FONT_SCALE,
+    val examWidthPreset: String = DEFAULT_EXAM_WIDTH,
+    val examFontScale: Float = DEFAULT_FONT_SCALE,
+    val examDefaultFullscreen: Boolean = false
 ) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"
@@ -35,6 +43,10 @@ data class UserPreferences(
         const val DEFAULT_LEARNING_LANGUAGE = "English"
         const val DEFAULT_SYNC_PROVIDER = "LOCAL"
         const val DEFAULT_UI_DENSITY = "compact"
+        const val DEFAULT_THEME_PRESET = "system"
+        const val DEFAULT_READER_WIDTH = "balanced"
+        const val DEFAULT_EXAM_WIDTH = "balanced"
+        const val DEFAULT_FONT_SCALE = 1.0f
         val SUPPORTED_LANGUAGES = listOf("English", "Spanish", "French", "German", "Mandarin", "Hindi", "Arabic", "Portuguese", "Japanese")
         val SUPPORTED_SYNC_PROVIDERS = listOf("LOCAL", "GOOGLE_DRIVE", "WEBDAV")
         const val DEFAULT_SYSTEM_INSTRUCTIONS =

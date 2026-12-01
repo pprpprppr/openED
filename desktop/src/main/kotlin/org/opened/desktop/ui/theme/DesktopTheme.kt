@@ -7,6 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import org.opened.app.ui.theme.AppDensity
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.AppThemePreset
 import org.opened.app.ui.theme.AppThemeVariant
 import org.opened.app.ui.theme.DarkAppColors
 import org.opened.app.ui.theme.OpenEDTheme
@@ -16,6 +17,7 @@ import org.opened.desktop.DesktopThemeMode
 data class DesktopTokens(
     val mode: DesktopThemeMode,
     val isDark: Boolean,
+    val isBorderless: Boolean,
     val canvas: Color,
     val sidebar: Color,
     val header: Color,
@@ -37,6 +39,7 @@ val LocalDesktopTokens = staticCompositionLocalOf {
     DesktopTokens(
         mode = DesktopThemeMode.MODERN_DARK,
         isDark = DarkAppColors.isDark,
+        isBorderless = DarkAppColors.isBorderless,
         canvas = DarkAppColors.background,
         sidebar = DarkAppColors.sidebar,
         header = DarkAppColors.header,
@@ -55,15 +58,25 @@ val LocalDesktopTokens = staticCompositionLocalOf {
     )
 }
 
+fun DesktopThemeMode.toAppThemePreset(): AppThemePreset = when (this) {
+    DesktopThemeMode.MODERN_DARK -> AppThemePreset.DARK
+    DesktopThemeMode.MODERN_WHITE -> AppThemePreset.LIGHT
+    DesktopThemeMode.ZEN_DARK -> AppThemePreset.ZEN_DARK
+    DesktopThemeMode.NORDIC_DARK -> AppThemePreset.NORDIC_DARK
+    DesktopThemeMode.LINEN_LIGHT -> AppThemePreset.LINEN_LIGHT
+    DesktopThemeMode.SEPIA_LIGHT -> AppThemePreset.SEPIA_LIGHT
+    DesktopThemeMode.EXISTING -> AppThemePreset.CLASSIC
+}
+
 @Composable
 fun DesktopOpenEDTheme(
     themeMode: DesktopThemeMode,
     highContrast: Boolean = false,
     reducedMotion: Boolean = false,
     density: AppDensity = AppDensity.COMPACT,
+    borderlessOverride: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val isDark = themeMode != DesktopThemeMode.MODERN_WHITE
     val variant = if (themeMode == DesktopThemeMode.EXISTING) {
         AppThemeVariant.DESKTOP_CLASSIC
     } else {
@@ -71,17 +84,20 @@ fun DesktopOpenEDTheme(
     }
 
     OpenEDTheme(
-        darkTheme = isDark,
+        darkTheme = themeMode.isDark,
         dynamicColor = false,
         highContrast = highContrast,
         reducedMotion = reducedMotion,
         density = density,
-        themeVariant = variant
+        themeVariant = variant,
+        themePreset = themeMode.toAppThemePreset(),
+        borderlessOverride = borderlessOverride
     ) {
         val colors = AppTheme.colors
         val tokens = DesktopTokens(
             mode = themeMode,
             isDark = colors.isDark,
+            isBorderless = colors.isBorderless,
             canvas = colors.background,
             sidebar = colors.sidebar,
             header = colors.header,

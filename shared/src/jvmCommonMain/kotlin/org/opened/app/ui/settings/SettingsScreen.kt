@@ -106,6 +106,7 @@ import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppDensity
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.AppThemePreset
 
 @Composable
 fun SettingsScreen(
@@ -704,6 +705,17 @@ fun AppearanceAccessibilitySettingsSection(
     val densityOptions = remember {
         AppDensity.entries.map { SelectionChipOption(it, it.label) }
     }
+    val themePresetOptions = remember {
+        AppThemePreset.entries.map { preset ->
+            val tag = when {
+                preset == AppThemePreset.SYSTEM -> preset.label
+                preset.isBorderlessDefault && preset.isDarkOverride == true -> "${preset.label} (Dark Borderless)"
+                preset.isBorderlessDefault && preset.isDarkOverride == false -> "${preset.label} (Light Borderless)"
+                else -> preset.label
+            }
+            SelectionChipOption(preset, tag)
+        }
+    }
     val languageOptions = remember {
         UserPreferences.SUPPORTED_LANGUAGES.map { SelectionChipOption(it, it) }
     }
@@ -712,7 +724,7 @@ fun AppearanceAccessibilitySettingsSection(
         SectionHeader(
             title = "Appearance & Accessibility",
             icon = Icons.Default.Palette,
-            infoText = "Adjust layout density, teaching language, high-contrast WCAG AAA colors, and motion preferences."
+            infoText = "Choose light, dark, or 2026 borderless themes, adjust density, language, high contrast, and motion."
         )
 
         if (topSlot != null) {
@@ -721,7 +733,33 @@ fun AppearanceAccessibilitySettingsSection(
             Spacer(modifier = Modifier.height(spacing.sm))
             HorizontalDivider(thickness = 1.dp, color = colors.border)
             Spacer(modifier = Modifier.height(spacing.sm))
+        } else {
+            Spacer(modifier = Modifier.height(spacing.xs))
+            SectionHeader(
+                title = "Theme & Style",
+                infoText = "Pick System, Classic, or 2026 tonal borderless dark & light themes."
+            )
+            SelectionChips(
+                options = themePresetOptions,
+                isSelected = { it == uiState.themePreset },
+                onSelect = viewModel::setThemePreset,
+                scrollable = true
+            )
+            Spacer(modifier = Modifier.height(spacing.sm))
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+            Spacer(modifier = Modifier.height(spacing.sm))
         }
+
+        SettingsToggleRow(
+            title = "Borderless Layout Mode",
+            subtitle = "Replace card & chip outlines with 2026 tonal surface layering",
+            checked = uiState.borderlessEnabled,
+            onCheckedChange = viewModel::setBorderlessEnabled
+        )
+
+        Spacer(modifier = Modifier.height(spacing.xs))
+        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        Spacer(modifier = Modifier.height(spacing.sm))
 
         SectionHeader(
             title = "Layout Density",

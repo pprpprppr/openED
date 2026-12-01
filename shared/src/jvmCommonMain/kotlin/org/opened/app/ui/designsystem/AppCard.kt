@@ -53,14 +53,14 @@ fun AppCard(
         isHovered && onClick != null -> colors.surfaceSubtle
         else -> colors.surface
     }
-    val resolvedBorderColor = when {
-        isFocused && onClick != null -> colors.primary
-        selected -> colors.primary
-        borderColor != null -> borderColor
-        isHovered && onClick != null -> colors.borderStrong
-        else -> colors.border
+    val resolvedBorder: BorderStroke? = when {
+        isFocused && onClick != null -> BorderStroke(1.5.dp, colors.primary)
+        selected -> BorderStroke(if (onClick != null) 1.5.dp else 1.dp, colors.primary)
+        borderColor != null -> BorderStroke(1.dp, borderColor)
+        colors.isBorderless -> null
+        isHovered && onClick != null -> BorderStroke(1.dp, colors.borderStrong)
+        else -> BorderStroke(1.dp, colors.border)
     }
-    val borderWidth = if ((selected || isFocused) && onClick != null) 1.5.dp else 1.dp
 
     val clickableModifier = if (onClick != null) {
         Modifier
@@ -79,7 +79,7 @@ fun AppCard(
         modifier = modifier.then(clickableModifier),
         shape = shape,
         color = resolvedBg,
-        border = BorderStroke(borderWidth, resolvedBorderColor),
+        border = resolvedBorder,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

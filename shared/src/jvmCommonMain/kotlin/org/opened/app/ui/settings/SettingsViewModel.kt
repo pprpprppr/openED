@@ -32,6 +32,7 @@ import org.opened.app.core.sync.SyncManager
 import org.opened.app.core.sync.SyncResult
 import org.opened.app.domain.repository.OpenEDRepository
 import org.opened.app.ui.theme.AppDensity
+import org.opened.app.ui.theme.AppThemePreset
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -177,6 +178,8 @@ class SettingsViewModel @Inject constructor(
                             highContrastEnabled = prefs.highContrastEnabled,
                             reducedMotionEnabled = prefs.reducedMotionEnabled,
                             uiDensity = AppDensity.fromId(prefs.uiDensity),
+                            themePreset = AppThemePreset.fromId(prefs.themePreset),
+                            borderlessEnabled = prefs.borderlessEnabled,
                             syncProviderId = prefs.syncProviderId,
                             webDavServerUrl = prefs.webDavServerUrl,
                             webDavUsername = prefs.webDavUsername,
@@ -982,6 +985,26 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
             preferencesRepository.setUiDensity(density.id)
             _uiState.update { it.copy(uiDensity = density) }
+        }
+    }
+
+    fun setThemePreset(preset: AppThemePreset) {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            preferencesRepository.setThemePreset(preset.id)
+            preferencesRepository.setBorderlessEnabled(preset.isBorderlessDefault)
+            _uiState.update {
+                it.copy(
+                    themePreset = preset,
+                    borderlessEnabled = preset.isBorderlessDefault
+                )
+            }
+        }
+    }
+
+    fun setBorderlessEnabled(enabled: Boolean) {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            preferencesRepository.setBorderlessEnabled(enabled)
+            _uiState.update { it.copy(borderlessEnabled = enabled) }
         }
     }
 

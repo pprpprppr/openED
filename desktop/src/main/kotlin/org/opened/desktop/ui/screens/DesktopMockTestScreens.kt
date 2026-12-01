@@ -1,8 +1,10 @@
 package org.opened.desktop.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -30,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -38,18 +44,25 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,8 +71,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,13 +82,27 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -93,7 +122,9 @@ import org.opened.app.ui.designsystem.AppBadge
 import org.opened.app.ui.designsystem.AppButton
 import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.designsystem.AppChip
 import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
 import org.opened.app.ui.designsystem.AppTopBar
 import org.opened.app.ui.designsystem.EmptyState
 import org.opened.app.ui.designsystem.SectionHeader
@@ -119,8 +150,11 @@ import org.opened.app.ui.mocktest.formatExamMarksShort
 import org.opened.app.ui.mocktest.paletteStateVisualStyle
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.platform.rememberPlatformCopyFeedback
 import org.opened.app.ui.platform.rememberPlatformFileExporter
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.ExamWidthPreset
+import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.components.formatRemainingClock
 import org.opened.desktop.ui.components.sanitizeDisplayExamText
 import java.text.SimpleDateFormat
@@ -227,7 +261,17 @@ fun DesktopMockTestListScreen(
                 } else null,
                 onNavigateBack = onNavigateBack,
                 actions = {
+                    val layoutController = LocalDesktopLayoutController.current
+                    AppChip(
+                        label = "Real Exam Full-Screen",
+                        selected = layoutController.examDefaultFullscreen,
+                        leadingIcon = if (layoutController.examDefaultFullscreen) Icons.Default.Fullscreen else Icons.Default.FullscreenExit,
+                        onClick = {
+                            layoutController.onSetExamDefaultFullscreen(!layoutController.examDefaultFullscreen)
+                        }
+                    )
                     if (uiState.allMockTests.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
                         AppButton(
                             text = "New Exam",
                             onClick = { viewModel.openCreateDialog() },
@@ -632,11 +676,21 @@ fun DesktopTakeMockTestScreen(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
     var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
+    var showNavigator by rememberSaveable { mutableStateOf(true) }
+    var showScratchpad by rememberSaveable { mutableStateOf(false) }
+    var hideTimer by rememberSaveable { mutableStateOf(false) }
+    var showViewMenu by remember { mutableStateOf(false) }
+    var showShortcutsDialog by remember { mutableStateOf(false) }
+    var isScratchpadFocused by remember { mutableStateOf(false) }
+    var scratchpadText by rememberSaveable(testId) { mutableStateOf("") }
+    val examFocusRequester = remember { FocusRequester() }
     val snackbarHostState = remember { SnackbarHostState() }
+    val copyToClipboard = rememberPlatformCopyFeedback()
 
     LaunchedEffect(uiState.actionMessage) {
         val msg = uiState.actionMessage
@@ -663,7 +717,16 @@ fun DesktopTakeMockTestScreen(
         }
     }
 
+    LaunchedEffect(uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
+        if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
+            runCatching { examFocusRequester.requestFocus() }
+        }
+    }
+
     PlatformBackHandler(onBack = handleBack)
+
+    val activeQuestion = uiState.currentQuestion
+    val hasModalOpen = uiState.showSubmitConfirmDialog || showExitDialog || questionPendingReport != null
 
     Scaffold(
         containerColor = colors.background,
@@ -674,6 +737,83 @@ fun DesktopTakeMockTestScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(colors.background)
+                .focusRequester(examFocusRequester)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> when {
+                            showViewMenu -> {
+                                showViewMenu = false
+                                true
+                            }
+                            showShortcutsDialog -> {
+                                showShortcutsDialog = false
+                                true
+                            }
+                            !hasModalOpen && layoutController.isWindowFullscreen -> {
+                                layoutController.onSetWindowFullscreen(false)
+                                true
+                            }
+                            !hasModalOpen -> {
+                                handleBack()
+                                true
+                            }
+                            else -> false
+                        }
+                        else -> {
+                            val allowExamKeys = activeQuestion != null &&
+                                !uiState.isIncompleteGeneration &&
+                                !uiState.isGeneratingQuestions &&
+                                !isScratchpadFocused &&
+                                !hasModalOpen &&
+                                !showShortcutsDialog &&
+                                !showViewMenu &&
+                                !event.isCtrlPressed &&
+                                !event.isMetaPressed &&
+                                !event.isAltPressed
+                            if (!allowExamKeys) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.N, Key.DirectionRight -> when {
+                                    uiState.nextAccessibleIndex != null -> {
+                                        viewModel.nextQuestion()
+                                        true
+                                    }
+                                    uiState.strictSectionTimers && uiState.hasNextUnlockedSection -> {
+                                        viewModel.advanceToNextSection()
+                                        true
+                                    }
+                                    else -> false
+                                }
+                                Key.P, Key.DirectionLeft -> if (uiState.prevAccessibleIndex != null) {
+                                    viewModel.prevQuestion()
+                                    true
+                                } else false
+                                Key.F -> {
+                                    viewModel.toggleFlag()
+                                    true
+                                }
+                                Key.One, Key.NumPad1 -> if (activeQuestion.optionsList.isNotEmpty()) {
+                                    viewModel.selectOption(0)
+                                    true
+                                } else false
+                                Key.Two, Key.NumPad2 -> if (activeQuestion.optionsList.size > 1) {
+                                    viewModel.selectOption(1)
+                                    true
+                                } else false
+                                Key.Three, Key.NumPad3 -> if (activeQuestion.optionsList.size > 2) {
+                                    viewModel.selectOption(2)
+                                    true
+                                } else false
+                                Key.Four, Key.NumPad4 -> if (activeQuestion.optionsList.size > 3) {
+                                    viewModel.selectOption(3)
+                                    true
+                                } else false
+                                else -> false
+                            }
+                        }
+                    }
+                }
         ) {
             AppTopBar(
                 title = uiState.testWithQuestions?.test?.title ?: "Mock Examination",
@@ -683,26 +823,107 @@ fun DesktopTakeMockTestScreen(
                 onNavigateBack = handleBack,
                 actions = {
                     if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
-                        val timerColor = if (uiState.remainingSeconds < 120) colors.danger else colors.primary
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = timerColor.copy(alpha = 0.14f)
+                        val isCriticalTime = uiState.remainingSeconds < 120
+                        val timerVisible = isCriticalTime || !hideTimer
+                        val timerColor = when {
+                            isCriticalTime -> colors.danger
+                            hideTimer -> colors.textMuted
+                            else -> colors.primary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = AppTheme.sizes.minTouchTarget)
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(enabled = !isCriticalTime) {
+                                    hideTimer = !hideTimer
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = timerColor.copy(alpha = if (hideTimer && !isCriticalTime) 0.10f else 0.14f)
                             ) {
-                                Icon(Icons.Default.Timer, contentDescription = "Time remaining", tint = timerColor, modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = formatRemainingClock(uiState.remainingSeconds),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = timerColor
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (timerVisible) Icons.Default.Timer else Icons.Default.VisibilityOff,
+                                        contentDescription = if (timerVisible) "Click to hide timer" else "Click to show timer",
+                                        tint = timerColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (timerVisible) formatRemainingClock(uiState.remainingSeconds) else "Timer hidden",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = timerColor
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        Box {
+                            AppButton(
+                                text = "Aa",
+                                onClick = { showViewMenu = !showViewMenu },
+                                leadingIcon = Icons.Default.FormatSize,
+                                variant = if (showViewMenu) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+                                compactHeight = true
+                            )
+                            DropdownMenu(
+                                expanded = showViewMenu,
+                                onDismissRequest = { showViewMenu = false },
+                                containerColor = colors.surface
+                            ) {
+                                ExamViewSettingsPopoverContent(
+                                    selectedWidth = layoutController.examWidthPreset,
+                                    selectedFontScale = layoutController.examFontScale,
+                                    defaultFullscreen = layoutController.examDefaultFullscreen,
+                                    isFullscreen = layoutController.isWindowFullscreen,
+                                    hideTimer = hideTimer,
+                                    canHideTimer = !isCriticalTime,
+                                    onSelectWidth = layoutController.onSetExamWidthPreset,
+                                    onSelectFontScale = layoutController.onSetExamFontScale,
+                                    onToggleDefaultFullscreen = {
+                                        layoutController.onSetExamDefaultFullscreen(!layoutController.examDefaultFullscreen)
+                                    },
+                                    onToggleFullscreen = layoutController.onToggleWindowFullscreen,
+                                    onToggleTimer = {
+                                        if (!isCriticalTime) hideTimer = !hideTimer
+                                    }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(spacing.xs))
+                        AppButton(
+                            text = "Scratchpad",
+                            onClick = { showScratchpad = !showScratchpad },
+                            leadingIcon = Icons.Default.EditNote,
+                            variant = if (showScratchpad) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+                            compactHeight = true
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        AppButton(
+                            text = "Navigator",
+                            onClick = { showNavigator = !showNavigator },
+                            leadingIcon = Icons.AutoMirrored.Filled.MenuOpen,
+                            variant = if (showNavigator) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+                            compactHeight = true
+                        )
+                        AppIconButton(
+                            icon = if (layoutController.isWindowFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = if (layoutController.isWindowFullscreen) "Exit Full Screen (F11)" else "Real Exam Full Screen (F11)",
+                            tint = if (layoutController.isWindowFullscreen) colors.primary else colors.textMuted,
+                            onClick = layoutController.onToggleWindowFullscreen
+                        )
+                        AppIconButton(
+                            icon = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "Exam Keyboard Shortcuts",
+                            tint = colors.textMuted,
+                            onClick = { showShortcutsDialog = true }
+                        )
                         AppButton(
                             text = "Submit",
                             onClick = { viewModel.showSubmitConfirmation() },
@@ -760,110 +981,137 @@ fun DesktopTakeMockTestScreen(
                             onAdvanceSection = { viewModel.advanceToNextSection() }
                         )
 
+                        val baseDensity = LocalDensity.current
+                        val examDensity = remember(baseDensity, layoutController.examFontScale) {
+                            Density(
+                                density = baseDensity.density,
+                                fontScale = baseDensity.fontScale * layoutController.examFontScale
+                            )
+                        }
+                        val examMaxWidth = layoutController.examWidthPreset.maxWidthDp
+
                         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(spacing.xl),
-                                    verticalArrangement = Arrangement.spacedBy(spacing.md)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                CompositionLocalProvider(LocalDensity provides examDensity) {
+                                    Box(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        contentAlignment = Alignment.TopCenter
                                     ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                                            AppBadge(text = "Q${uiState.currentQuestionIndex + 1} / ${uiState.totalQuestions}")
-                                            if (question.topic.isNotBlank()) {
-                                                AppBadge(text = question.topic, color = colors.secondary)
-                                            }
-                                            if (question.sectionName.isNotBlank() || question.negativeMarks > 0f || question.positiveMarks != 1.0f) {
-                                                val markTag = if (question.negativeMarks > 0f) {
-                                                    "+${formatExamMarksShort(question.positiveMarks)}/-${formatExamMarksShort(question.negativeMarks)}"
-                                                } else {
-                                                    "+${formatExamMarksShort(question.positiveMarks)}"
-                                                }
-                                                val secText = if (question.sectionName.isNotBlank()) "${question.sectionName} ($markTag)" else markTag
-                                                AppBadge(text = secText)
-                                            }
-                                            if (question.isMultiSelect) {
-                                                AppBadge(text = "Multi-Select", color = colors.warning)
-                                            }
-                                        }
-
-                                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                                            AppButton(
-                                                text = if (question.isFlagged) "Flagged" else "Flag",
-                                                onClick = { viewModel.toggleFlag() },
-                                                variant = if (question.isFlagged) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
-                                                leadingIcon = if (question.isFlagged) Icons.Default.Flag else Icons.Default.OutlinedFlag,
-                                                compactHeight = true
-                                            )
-                                            val isThisRegen = uiState.regeneratingQuestionId == question.id
-                                            AppButton(
-                                                text = if (isThisRegen) "Replacing..." else "Report",
-                                                onClick = { questionPendingReport = question },
-                                                variant = AppButtonVariant.DESTRUCTIVE,
-                                                leadingIcon = Icons.Default.AutoFixHigh,
-                                                enabled = uiState.regeneratingQuestionId == null,
-                                                loading = isThisRegen,
-                                                compactHeight = true
-                                            )
-                                        }
-                                    }
-
-                                    AppCard(modifier = Modifier.fillMaxWidth()) {
-                                        RichMarkdownRenderer(
-                                            markdown = sanitizeDisplayExamText(question.questionText),
-                                            onChapterClick = {}
-                                        )
-                                    }
-
-                                    val selectedIndices = question.effectiveSelectedIndices.toSet()
-                                    question.optionsList.forEachIndexed { idx, optText ->
-                                        val isSelected = idx in selectedIndices
-                                        val letter = ('A' + idx).toString()
-                                        AppCard(
-                                            onClick = { viewModel.selectOption(idx) },
-                                            selected = isSelected,
-                                            contentPadding = PaddingValues(spacing.md),
-                                            modifier = Modifier.fillMaxWidth()
+                                        Column(
+                                            modifier = Modifier
+                                                .then(
+                                                    if (examMaxWidth != null) {
+                                                        Modifier.widthIn(max = examMaxWidth)
+                                                    } else {
+                                                        Modifier.fillMaxWidth()
+                                                    }
+                                                )
+                                                .fillMaxSize()
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(spacing.xl),
+                                            verticalArrangement = Arrangement.spacedBy(spacing.md)
                                         ) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Surface(
-                                                    shape = if (question.isMultiSelect) RoundedCornerShape(6.dp) else CircleShape,
-                                                    color = if (isSelected) colors.primary else colors.surfaceSubtle,
-                                                    border = if (question.isMultiSelect && !isSelected) BorderStroke(1.dp, colors.borderStrong) else null,
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        if (question.isMultiSelect && isSelected) {
-                                                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                                                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                                    AppBadge(text = "Q${uiState.currentQuestionIndex + 1} / ${uiState.totalQuestions}")
+                                                    if (question.topic.isNotBlank()) {
+                                                        AppBadge(text = question.topic, color = colors.secondary)
+                                                    }
+                                                    if (question.sectionName.isNotBlank() || question.negativeMarks > 0f || question.positiveMarks != 1.0f) {
+                                                        val markTag = if (question.negativeMarks > 0f) {
+                                                            "+${formatExamMarksShort(question.positiveMarks)}/-${formatExamMarksShort(question.negativeMarks)}"
                                                         } else {
-                                                            Text(letter, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (isSelected) colors.onPrimary else colors.textPrimary)
+                                                            "+${formatExamMarksShort(question.positiveMarks)}"
                                                         }
+                                                        val secText = if (question.sectionName.isNotBlank()) "${question.sectionName} ($markTag)" else markTag
+                                                        AppBadge(text = secText)
+                                                    }
+                                                    if (question.isMultiSelect) {
+                                                        AppBadge(text = "Multi-Select", color = colors.warning)
                                                     }
                                                 }
-                                                Spacer(modifier = Modifier.width(spacing.sm))
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    RichMarkdownRenderer(
-                                                        markdown = sanitizeDisplayExamText(optText),
-                                                        onChapterClick = {},
-                                                        selectable = false,
-                                                        isClickableCard = true
+
+                                                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                                    AppButton(
+                                                        text = if (question.isFlagged) "Flagged" else "Flag",
+                                                        onClick = { viewModel.toggleFlag() },
+                                                        variant = if (question.isFlagged) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+                                                        leadingIcon = if (question.isFlagged) Icons.Default.Flag else Icons.Default.OutlinedFlag,
+                                                        compactHeight = true
                                                     )
+                                                    val isThisRegen = uiState.regeneratingQuestionId == question.id
+                                                    AppButton(
+                                                        text = if (isThisRegen) "Replacing..." else "Report",
+                                                        onClick = { questionPendingReport = question },
+                                                        variant = AppButtonVariant.DESTRUCTIVE,
+                                                        leadingIcon = Icons.Default.AutoFixHigh,
+                                                        enabled = uiState.regeneratingQuestionId == null,
+                                                        loading = isThisRegen,
+                                                        compactHeight = true
+                                                    )
+                                                }
+                                            }
+
+                                            AppCard(modifier = Modifier.fillMaxWidth()) {
+                                                RichMarkdownRenderer(
+                                                    markdown = sanitizeDisplayExamText(question.questionText),
+                                                    onChapterClick = {}
+                                                )
+                                            }
+
+                                            val selectedIndices = question.effectiveSelectedIndices.toSet()
+                                            question.optionsList.forEachIndexed { idx, optText ->
+                                                val isSelected = idx in selectedIndices
+                                                val letter = ('A' + idx).toString()
+                                                AppCard(
+                                                    onClick = { viewModel.selectOption(idx) },
+                                                    selected = isSelected,
+                                                    contentPadding = PaddingValues(spacing.md),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Surface(
+                                                            shape = if (question.isMultiSelect) RoundedCornerShape(6.dp) else CircleShape,
+                                                            color = if (isSelected) colors.primary else colors.surfaceSubtle,
+                                                            border = if (question.isMultiSelect && !isSelected && !colors.isBorderless) {
+                                                                BorderStroke(1.dp, colors.borderStrong)
+                                                            } else null,
+                                                            modifier = Modifier.size(28.dp)
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                if (question.isMultiSelect && isSelected) {
+                                                                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = colors.onPrimary, modifier = Modifier.size(16.dp))
+                                                                } else {
+                                                                    Text(letter, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (isSelected) colors.onPrimary else colors.textPrimary)
+                                                                }
+                                                            }
+                                                        }
+                                                        Spacer(modifier = Modifier.width(spacing.sm))
+                                                        Box(modifier = Modifier.weight(1f)) {
+                                                            RichMarkdownRenderer(
+                                                                markdown = sanitizeDisplayExamText(optText),
+                                                                onChapterClick = {},
+                                                                selectable = false,
+                                                                isClickableCard = true
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
 
-                                HorizontalDivider(thickness = 1.dp, color = colors.border)
+                                if (!colors.isBorderless) {
+                                    HorizontalDivider(thickness = 1.dp, color = colors.border)
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -914,17 +1162,41 @@ fun DesktopTakeMockTestScreen(
                                 }
                             }
 
-                            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
-                            DesktopQuestionPaletteSidebar(
-                                questions = allQuestions,
-                                currentIndex = uiState.currentQuestionIndex,
-                                useNtaStates = uiState.useNtaPaletteStates,
-                                strictSectionTimers = uiState.strictSectionTimers,
-                                activeSectionName = uiState.activeSectionName,
-                                paletteCounts = uiState.paletteStateCounts(),
-                                onSelectQuestion = { viewModel.selectQuestion(it) },
-                                onSubmit = { viewModel.showSubmitConfirmation() }
-                            )
+                            AnimatedVisibility(visible = showScratchpad) {
+                                Row(modifier = Modifier.fillMaxHeight()) {
+                                    if (!colors.isBorderless) {
+                                        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                                    }
+                                    DesktopExamScratchpadSidebar(
+                                        text = scratchpadText,
+                                        onTextChange = { scratchpadText = it },
+                                        onCopy = {
+                                            copyToClipboard("Exam Scratchpad", scratchpadText, "Scratchpad copied")
+                                        },
+                                        onClear = { scratchpadText = "" },
+                                        onFocusChanged = { isScratchpadFocused = it },
+                                        onClose = { showScratchpad = false }
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showNavigator) {
+                                Row(modifier = Modifier.fillMaxHeight()) {
+                                    if (!colors.isBorderless) {
+                                        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                                    }
+                                    DesktopQuestionPaletteSidebar(
+                                        questions = allQuestions,
+                                        currentIndex = uiState.currentQuestionIndex,
+                                        useNtaStates = uiState.useNtaPaletteStates,
+                                        strictSectionTimers = uiState.strictSectionTimers,
+                                        activeSectionName = uiState.activeSectionName,
+                                        paletteCounts = uiState.paletteStateCounts(),
+                                        onSelectQuestion = { viewModel.selectQuestion(it) },
+                                        onSubmit = { viewModel.showSubmitConfirmation() }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -972,6 +1244,257 @@ fun DesktopTakeMockTestScreen(
             }
         )
     }
+
+    if (showShortcutsDialog) {
+        ExamShortcutsHelpDialog(
+            onDismiss = { showShortcutsDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ExamViewSettingsPopoverContent(
+    selectedWidth: ExamWidthPreset,
+    selectedFontScale: Float,
+    defaultFullscreen: Boolean,
+    isFullscreen: Boolean,
+    hideTimer: Boolean,
+    canHideTimer: Boolean,
+    onSelectWidth: (ExamWidthPreset) -> Unit,
+    onSelectFontScale: (Float) -> Unit,
+    onToggleDefaultFullscreen: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onToggleTimer: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val widthOptions = remember {
+        ExamWidthPreset.entries.map { preset ->
+            val shortLabel = when (preset) {
+                ExamWidthPreset.FOCUSED -> "Focused"
+                ExamWidthPreset.BALANCED -> "Wide"
+                ExamWidthPreset.FULL -> "Full"
+            }
+            SelectionChipOption(preset, shortLabel)
+        }
+    }
+    val scaleOptions = remember {
+        listOf(
+            SelectionChipOption(0.9f, "90%"),
+            SelectionChipOption(1.0f, "100%"),
+            SelectionChipOption(1.15f, "115%"),
+            SelectionChipOption(1.3f, "130%")
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .width(340.dp)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm)
+    ) {
+        Text(
+            text = "Question Column Width",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
+        SelectionChips(
+            options = widthOptions,
+            isSelected = { it == selectedWidth },
+            onSelect = onSelectWidth,
+            showCheckWhenSelected = false
+        )
+
+        Text(
+            text = "Exam Text Size",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
+        SelectionChips(
+            options = scaleOptions,
+            isSelected = { kotlin.math.abs(it - selectedFontScale) < 0.03f },
+            onSelect = onSelectFontScale,
+            showCheckWhenSelected = false
+        )
+
+        if (!colors.isBorderless) {
+            HorizontalDivider(color = colors.border)
+        }
+
+        ExamPopoverSwitchRow(
+            label = "Real Exam Full Screen (F11)",
+            checked = isFullscreen,
+            onToggle = onToggleFullscreen
+        )
+        ExamPopoverSwitchRow(
+            label = "Auto Full-Screen on Exam Start",
+            checked = defaultFullscreen,
+            onToggle = onToggleDefaultFullscreen
+        )
+        ExamPopoverSwitchRow(
+            label = if (canHideTimer) "Hide Countdown Timer" else "Timer Locked (< 2 min left)",
+            checked = if (canHideTimer) hideTimer else false,
+            enabled = canHideTimer,
+            onToggle = onToggleTimer
+        )
+    }
+}
+
+@Composable
+private fun ExamPopoverSwitchRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onToggle: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AppTheme.sizes.minTouchTarget)
+            .clickable(enabled = enabled, onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) colors.textPrimary else colors.textMuted,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = { if (enabled) onToggle() }
+        )
+    }
+}
+
+@Composable
+private fun DesktopExamScratchpadSidebar(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onCopy: () -> Unit,
+    onClear: () -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    Column(
+        modifier = Modifier
+            .width(300.dp)
+            .fillMaxHeight()
+            .background(colors.sidebar)
+            .padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            SectionHeader(title = "Scratchpad", modifier = Modifier.weight(1f))
+            Row {
+                AppIconButton(
+                    icon = Icons.Default.ContentCopy,
+                    contentDescription = "Copy Scratchpad",
+                    tint = colors.textMuted,
+                    enabled = text.isNotBlank(),
+                    onClick = onCopy
+                )
+                AppIconButton(
+                    icon = Icons.Default.DeleteOutline,
+                    contentDescription = "Clear Scratchpad",
+                    tint = colors.textMuted,
+                    enabled = text.isNotBlank(),
+                    onClick = onClear
+                )
+                AppIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close Scratchpad",
+                    tint = colors.textMuted,
+                    onClick = onClose
+                )
+            }
+        }
+        Text(
+            text = "Private rough work for formulas & eliminations (kept during this attempt).",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted
+        )
+        AppTextField(
+            value = text,
+            onValueChange = onTextChange,
+            placeholder = "Type formulas, reasoning steps, or eliminations...",
+            singleLine = false,
+            minLines = 12,
+            maxLines = 40,
+            showClearButton = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
+        )
+    }
+}
+
+@Composable
+private fun ExamShortcutsHelpDialog(
+    onDismiss: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val shortcuts = remember {
+        listOf(
+            "Next Question" to "N  or  Right Arrow",
+            "Previous Question" to "P  or  Left Arrow",
+            "Select Option A–D" to "1, 2, 3, 4",
+            "Flag / Unflag Question" to "F",
+            "Full Screen Mode" to "F11",
+            "Exit Full Screen / Exam" to "Esc (with safe confirmation)"
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Exam Keyboard Shortcuts",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Text(
+                    text = "Shortcuts pause automatically while typing in the Scratchpad or any dialog.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+                shortcuts.forEach { (action, keys) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = action,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textPrimary
+                        )
+                        AppBadge(text = keys, color = colors.primary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            AppButton(text = "Done", onClick = onDismiss)
+        }
+    )
 }
 
 @Composable
@@ -1043,7 +1566,9 @@ private fun DesktopQuestionPaletteSidebar(
 
         NtaPaletteLegendRow(useNtaStates = useNtaStates, counts = paletteCounts)
 
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        if (!colors.isBorderless) {
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+        }
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -1074,10 +1599,14 @@ private fun DesktopQuestionPaletteSidebar(
                         modifier = Modifier.size(40.dp),
                         shape = MaterialTheme.shapes.small,
                         color = visual.containerColor,
-                        border = BorderStroke(
-                            width = if (isCurrent) 2.dp else 1.dp,
-                            color = visual.borderColor ?: colors.border
-                        )
+                        border = if (colors.isBorderless && !isCurrent) {
+                            null
+                        } else {
+                            BorderStroke(
+                                width = if (isCurrent) 2.dp else 1.dp,
+                                color = visual.borderColor ?: colors.border
+                            )
+                        }
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(

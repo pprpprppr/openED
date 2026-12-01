@@ -41,8 +41,12 @@ import com.formdev.flatlaf.util.SystemFileChooser
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.core.drive.SyncConflictResolution
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
+import org.opened.app.ui.theme.AppThemePreset
+import org.opened.app.ui.theme.ExamWidthPreset
+import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
+import org.opened.desktop.ui.theme.toAppThemePreset
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -164,9 +168,44 @@ class DesktopCoreTest {
     fun `desktop theme mode parses dark white existing and defaults safely`() {
         assertEquals(DesktopThemeMode.MODERN_DARK, DesktopThemeMode.fromId("dark"))
         assertEquals(DesktopThemeMode.MODERN_WHITE, DesktopThemeMode.fromId("WHITE"))
+        assertEquals(DesktopThemeMode.ZEN_DARK, DesktopThemeMode.fromId("zen_dark"))
+        assertEquals(DesktopThemeMode.NORDIC_DARK, DesktopThemeMode.fromId("nordic_dark"))
+        assertEquals(DesktopThemeMode.LINEN_LIGHT, DesktopThemeMode.fromId("linen_light"))
+        assertEquals(DesktopThemeMode.SEPIA_LIGHT, DesktopThemeMode.fromId("sepia_light"))
         assertEquals(DesktopThemeMode.EXISTING, DesktopThemeMode.fromId("existing"))
         assertEquals(DesktopThemeMode.MODERN_DARK, DesktopThemeMode.fromId(null))
         assertEquals(DesktopThemeMode.MODERN_DARK, DesktopThemeMode.fromId("unknown"))
+
+        assertTrue(DesktopThemeMode.ZEN_DARK.isBorderless)
+        assertTrue(DesktopThemeMode.ZEN_DARK.isDark)
+        assertTrue(DesktopThemeMode.LINEN_LIGHT.isBorderless)
+        assertFalse(DesktopThemeMode.LINEN_LIGHT.isDark)
+        assertFalse(DesktopThemeMode.MODERN_DARK.isBorderless)
+
+        assertEquals(AppThemePreset.ZEN_DARK, DesktopThemeMode.ZEN_DARK.toAppThemePreset())
+        assertEquals(AppThemePreset.NORDIC_DARK, DesktopThemeMode.NORDIC_DARK.toAppThemePreset())
+        assertEquals(AppThemePreset.LINEN_LIGHT, DesktopThemeMode.LINEN_LIGHT.toAppThemePreset())
+        assertEquals(AppThemePreset.SEPIA_LIGHT, DesktopThemeMode.SEPIA_LIGHT.toAppThemePreset())
+        assertEquals(AppThemePreset.CLASSIC, DesktopThemeMode.EXISTING.toAppThemePreset())
+    }
+
+    @Test
+    fun `theme presets and reader exam width presets parse with safe defaults`() {
+        assertEquals(AppThemePreset.SYSTEM, AppThemePreset.fromId(null))
+        assertEquals(AppThemePreset.ZEN_DARK, AppThemePreset.fromId("ZEN_DARK"))
+        assertEquals(AppThemePreset.SEPIA_LIGHT, AppThemePreset.fromId("sepia_light"))
+        assertEquals(AppThemePreset.SYSTEM, AppThemePreset.fromId("does-not-exist"))
+
+        assertEquals(ReaderWidthPreset.BALANCED, ReaderWidthPreset.fromId(null))
+        assertEquals(ReaderWidthPreset.FOCUSED, ReaderWidthPreset.fromId("focused"))
+        assertEquals(ReaderWidthPreset.WIDE, ReaderWidthPreset.fromId("wide"))
+        assertEquals(ReaderWidthPreset.FULL, ReaderWidthPreset.fromId("full"))
+        assertEquals(null, ReaderWidthPreset.FULL.maxWidthDp)
+
+        assertEquals(ExamWidthPreset.BALANCED, ExamWidthPreset.fromId(null))
+        assertEquals(ExamWidthPreset.FOCUSED, ExamWidthPreset.fromId("focused"))
+        assertEquals(ExamWidthPreset.FULL, ExamWidthPreset.fromId("full"))
+        assertEquals(null, ExamWidthPreset.FULL.maxWidthDp)
     }
 
     @Test

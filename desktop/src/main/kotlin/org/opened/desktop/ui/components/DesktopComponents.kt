@@ -147,7 +147,9 @@ fun DesktopPageHeader(
                 actions()
             }
         }
-        HorizontalDivider(color = colors.border)
+        if (!colors.isBorderless) {
+            HorizontalDivider(color = colors.border)
+        }
     }
 }
 
@@ -158,25 +160,44 @@ fun DesktopThemeSwitcher(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
+    // Concise 3-mode sidebar quick switch: Dark, White, or Borderless Zen (preserving light/dark polarity)
+    val quickItems = listOf(
+        Triple(
+            "Dark",
+            Icons.Default.DarkMode,
+            if (currentMode.isBorderless) DesktopThemeMode.ZEN_DARK else DesktopThemeMode.MODERN_DARK
+        ) to (currentMode.isDark && !currentMode.isBorderless && currentMode != DesktopThemeMode.EXISTING),
+        Triple(
+            "Light",
+            Icons.Default.LightMode,
+            if (currentMode.isBorderless) DesktopThemeMode.LINEN_LIGHT else DesktopThemeMode.MODERN_WHITE
+        ) to (!currentMode.isDark && !currentMode.isBorderless),
+        Triple(
+            "Zen",
+            Icons.Default.AutoAwesome,
+            when {
+                currentMode == DesktopThemeMode.ZEN_DARK -> DesktopThemeMode.LINEN_LIGHT
+                currentMode == DesktopThemeMode.LINEN_LIGHT -> DesktopThemeMode.ZEN_DARK
+                currentMode.isDark -> DesktopThemeMode.ZEN_DARK
+                else -> DesktopThemeMode.LINEN_LIGHT
+            }
+        ) to (currentMode.isBorderless || currentMode == DesktopThemeMode.EXISTING)
+    )
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(colors.surfaceSubtle)
-            .border(1.dp, colors.border, MaterialTheme.shapes.small)
+            .let { if (colors.isBorderless) it else it.border(1.dp, colors.border, MaterialTheme.shapes.small) }
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        DesktopThemeMode.entries.forEach { mode ->
-            val selected = mode == currentMode
+        quickItems.forEach { (item, selected) ->
+            val (label, icon, targetMode) = item
             val interactionSource = remember { MutableInteractionSource() }
             val isHovered by interactionSource.collectIsHoveredAsState()
             val isFocused by interactionSource.collectIsFocusedAsState()
-            val icon = when (mode) {
-                DesktopThemeMode.MODERN_DARK -> Icons.Default.DarkMode
-                DesktopThemeMode.MODERN_WHITE -> Icons.Default.LightMode
-                DesktopThemeMode.EXISTING -> Icons.Default.AutoAwesome
-            }
             val bg = when {
                 selected -> colors.primary
                 isHovered -> colors.surfaceHover
@@ -190,7 +211,7 @@ fun DesktopThemeSwitcher(
                     .clickable(
                         interactionSource = interactionSource,
                         indication = androidx.compose.material3.ripple(),
-                        onClick = { onSelectMode(mode) }
+                        onClick = { onSelectMode(targetMode) }
                     ),
                 shape = MaterialTheme.shapes.extraSmall,
                 color = bg,
@@ -203,13 +224,13 @@ fun DesktopThemeSwitcher(
                 ) {
                     Icon(
                         imageVector = icon,
-                        contentDescription = mode.label,
+                        contentDescription = label,
                         tint = if (selected) colors.onPrimary else colors.textMuted,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = mode.label,
+                        text = label,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) colors.onPrimary else colors.textMuted,

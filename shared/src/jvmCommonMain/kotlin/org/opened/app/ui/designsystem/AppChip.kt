@@ -71,11 +71,12 @@ fun AppChip(
         else -> colors.surfaceSubtle
     }
     val fg = if (selected) selectedContentColor else colors.textPrimary
-    val borderColor = when {
-        isFocused && enabled -> colors.primary
-        selected -> selectedColor.copy(alpha = 0.7f)
-        isHovered && enabled -> colors.borderStrong
-        else -> colors.border
+    val resolvedBorder = when {
+        isFocused && enabled -> BorderStroke(1.25.dp, colors.primary)
+        selected -> BorderStroke(1.25.dp, selectedColor.copy(alpha = 0.7f))
+        colors.isBorderless -> null
+        isHovered && enabled -> BorderStroke(1.dp, colors.borderStrong)
+        else -> BorderStroke(1.dp, colors.border)
     }
 
     Box(
@@ -99,7 +100,7 @@ fun AppChip(
             shape = shape,
             color = bg,
             contentColor = fg,
-            border = BorderStroke(if (selected || isFocused) 1.25.dp else 1.dp, borderColor)
+            border = resolvedBorder
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),

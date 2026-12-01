@@ -27,6 +27,59 @@ enum class AppThemeVariant {
     DESKTOP_CLASSIC
 }
 
+enum class AppThemePreset(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val isDarkOverride: Boolean?,
+    val isBorderlessDefault: Boolean
+) {
+    SYSTEM("system", "System", "Follow device appearance", null, false),
+    DARK("dark", "Midnight Dark", "Crisp indigo dark with subtle hairlines", true, false),
+    LIGHT("white", "Daylight Paper", "Clean pure white daylight theme", false, false),
+    ZEN_DARK("zen_dark", "Zen Ink", "2026 borderless dark tonal workspace", true, true),
+    NORDIC_DARK("nordic_dark", "Nordic Mist", "2026 borderless charcoal & mint-teal", true, true),
+    LINEN_LIGHT("linen_light", "Soft Linen", "2026 borderless warm editorial daylight", false, true),
+    SEPIA_LIGHT("sepia_light", "Warm Sepia", "2026 borderless eye-care ivory paper", false, true),
+    CLASSIC("existing", "Classic Studio", "Original openED cyan dark theme", true, false);
+
+    companion object {
+        fun fromId(id: String?): AppThemePreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SYSTEM
+    }
+}
+
+enum class ReaderWidthPreset(
+    val id: String,
+    val label: String,
+    val maxWidthDp: Dp?
+) {
+    FOCUSED("focused", "Narrow (760dp)", 760.dp),
+    BALANCED("balanced", "Balanced (1000dp)", 1000.dp),
+    WIDE("wide", "Wide (1240dp)", 1240.dp),
+    FULL("full", "Full Width", null);
+
+    companion object {
+        fun fromId(id: String?): ReaderWidthPreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BALANCED
+    }
+}
+
+enum class ExamWidthPreset(
+    val id: String,
+    val label: String,
+    val maxWidthDp: Dp?
+) {
+    FOCUSED("focused", "Focused (820dp)", 820.dp),
+    BALANCED("balanced", "Wide (1120dp)", 1120.dp),
+    FULL("full", "Full Width", null);
+
+    companion object {
+        fun fromId(id: String?): ExamWidthPreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BALANCED
+    }
+}
+
 @Immutable
 data class AppSpacing(
     val xxs: Dp,
@@ -106,6 +159,7 @@ val ComfortableAppSizes = AppComponentSizes(
 @Immutable
 data class AppColors(
     val isDark: Boolean,
+    val isBorderless: Boolean = false,
     val background: Color,
     val sidebar: Color,
     val header: Color,

@@ -8,6 +8,7 @@ import org.opened.app.core.ai.provider.ProviderDiagnostics
 import org.opened.app.core.ai.provider.TokenCostSummary
 import org.opened.app.core.datastore.UserPreferences
 import org.opened.app.ui.theme.AppDensity
+import org.opened.app.ui.theme.AppThemePreset
 
 @Immutable
 data class SettingsUiState(
@@ -40,6 +41,8 @@ data class SettingsUiState(
     val highContrastEnabled: Boolean = false,
     val reducedMotionEnabled: Boolean = false,
     val uiDensity: AppDensity = AppDensity.COMPACT,
+    val themePreset: AppThemePreset = AppThemePreset.SYSTEM,
+    val borderlessEnabled: Boolean = false,
     // Phase 9: Sync Architecture
     val syncProviderId: String = UserPreferences.DEFAULT_SYNC_PROVIDER,
     val webDavServerUrl: String = "",

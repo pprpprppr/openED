@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -50,6 +51,13 @@ class UserPreferencesRepository @Inject constructor(
         val LINKED_BACKUP_URI = stringPreferencesKey("linked_backup_uri")
         val MAX_OUTPUT_TOKENS_OVERRIDE = intPreferencesKey("max_output_tokens_override")
         val UI_DENSITY = stringPreferencesKey("ui_density")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val BORDERLESS_ENABLED = booleanPreferencesKey("borderless_enabled")
+        val READER_WIDTH_PRESET = stringPreferencesKey("reader_width_preset")
+        val READER_FONT_SCALE = floatPreferencesKey("reader_font_scale")
+        val EXAM_WIDTH_PRESET = stringPreferencesKey("exam_width_preset")
+        val EXAM_FONT_SCALE = floatPreferencesKey("exam_font_scale")
+        val EXAM_DEFAULT_FULLSCREEN = booleanPreferencesKey("exam_default_fullscreen")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -83,7 +91,14 @@ class UserPreferencesRepository @Inject constructor(
                 webDavUsername = preferences[PreferencesKeys.WEBDAV_USERNAME] ?: "",
                 linkedBackupUri = preferences[PreferencesKeys.LINKED_BACKUP_URI],
                 maxOutputTokensOverride = preferences[PreferencesKeys.MAX_OUTPUT_TOKENS_OVERRIDE] ?: 0,
-                uiDensity = preferences[PreferencesKeys.UI_DENSITY] ?: UserPreferences.DEFAULT_UI_DENSITY
+                uiDensity = preferences[PreferencesKeys.UI_DENSITY] ?: UserPreferences.DEFAULT_UI_DENSITY,
+                themePreset = preferences[PreferencesKeys.THEME_PRESET] ?: UserPreferences.DEFAULT_THEME_PRESET,
+                borderlessEnabled = preferences[PreferencesKeys.BORDERLESS_ENABLED] ?: false,
+                readerWidthPreset = preferences[PreferencesKeys.READER_WIDTH_PRESET] ?: UserPreferences.DEFAULT_READER_WIDTH,
+                readerFontScale = preferences[PreferencesKeys.READER_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
+                examWidthPreset = preferences[PreferencesKeys.EXAM_WIDTH_PRESET] ?: UserPreferences.DEFAULT_EXAM_WIDTH,
+                examFontScale = preferences[PreferencesKeys.EXAM_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
+                examDefaultFullscreen = preferences[PreferencesKeys.EXAM_DEFAULT_FULLSCREEN] ?: false
             )
         }
 
@@ -209,6 +224,48 @@ class UserPreferencesRepository @Inject constructor(
     override suspend fun setUiDensity(density: String) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.UI_DENSITY] = density
+        }
+    }
+
+    override suspend fun setThemePreset(preset: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.THEME_PRESET] = preset
+        }
+    }
+
+    override suspend fun setBorderlessEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.BORDERLESS_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun setReaderWidthPreset(widthPreset: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.READER_WIDTH_PRESET] = widthPreset
+        }
+    }
+
+    override suspend fun setReaderFontScale(scale: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.READER_FONT_SCALE] = scale
+        }
+    }
+
+    override suspend fun setExamWidthPreset(widthPreset: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXAM_WIDTH_PRESET] = widthPreset
+        }
+    }
+
+    override suspend fun setExamFontScale(scale: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXAM_FONT_SCALE] = scale
+        }
+    }
+
+    override suspend fun setExamDefaultFullscreen(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXAM_DEFAULT_FULLSCREEN] = enabled
         }
     }
 }

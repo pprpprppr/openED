@@ -71,7 +71,7 @@ fun StatusBanner(
             .let { if (effectiveClick != null) it.clickable(onClick = effectiveClick) else it },
         shape = shape,
         color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f))
+        border = if (colors.isBorderless) null else BorderStroke(1.dp, fg.copy(alpha = 0.35f))
     ) {
         Row(
             modifier = Modifier

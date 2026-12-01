@@ -1,5 +1,10 @@
 package org.opened.desktop.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -80,8 +85,12 @@ fun DesktopAppShell(
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
     val sizes = AppTheme.sizes
+    val layoutController = LocalDesktopLayoutController.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Home.route
+    val isWorkspaceRoute = currentRoute.startsWith("workspace/")
+    val isExamRoute = currentRoute.startsWith("take_mock_test")
+    val showAppRail = !isExamRoute && !(isWorkspaceRoute && layoutController.isReaderZenMode)
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -91,13 +100,19 @@ fun DesktopAppShell(
     }
 
     Row(modifier = Modifier.fillMaxSize().background(colors.background)) {
-        Column(
-            modifier = Modifier
-                .width(sizes.sidebarWidth)
-                .fillMaxHeight()
-                .background(colors.sidebar)
-                .padding(spacing.md)
+        AnimatedVisibility(
+            visible = showAppRail,
+            enter = fadeIn() + expandHorizontally(),
+            exit = fadeOut() + shrinkHorizontally()
         ) {
+            Row(modifier = Modifier.fillMaxHeight()) {
+                Column(
+                    modifier = Modifier
+                        .width(sizes.sidebarWidth)
+                        .fillMaxHeight()
+                        .background(colors.sidebar)
+                        .padding(spacing.md)
+                ) {
             val brandInteraction = remember { MutableInteractionSource() }
             val brandHovered by brandInteraction.collectIsHoveredAsState()
             val brandFocused by brandInteraction.collectIsFocusedAsState()
@@ -185,7 +200,9 @@ fun DesktopAppShell(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            HorizontalDivider(color = colors.border)
+            if (!colors.isBorderless) {
+                HorizontalDivider(color = colors.border)
+            }
             Spacer(modifier = Modifier.height(spacing.sm))
 
             SectionHeader(
@@ -200,15 +217,19 @@ fun DesktopAppShell(
 
             Spacer(modifier = Modifier.height(spacing.sm))
 
-            SidebarNavItem(
-                icon = Icons.Default.Settings,
-                label = "Settings",
-                selected = currentRoute == Screen.Settings.route,
-                onClick = { navigateTopLevel(Screen.Settings.route) }
-            )
-        }
+                    SidebarNavItem(
+                        icon = Icons.Default.Settings,
+                        label = "Settings",
+                        selected = currentRoute == Screen.Settings.route,
+                        onClick = { navigateTopLevel(Screen.Settings.route) }
+                    )
+                }
 
-        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                if (!colors.isBorderless) {
+                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                }
+            }
+        }
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             NavHost(

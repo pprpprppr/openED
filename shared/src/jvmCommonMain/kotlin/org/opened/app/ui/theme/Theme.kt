@@ -134,6 +134,52 @@ private val HighContrastLightColorScheme = lightColorScheme(
     outlineVariant = HighContrastLightAppColors.border
 )
 
+private fun AppColors.toMaterialColorScheme(): androidx.compose.material3.ColorScheme {
+    return if (isDark) {
+        DarkColorScheme.copy(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primarySoft,
+            onPrimaryContainer = onPrimarySoft,
+            secondary = secondary,
+            background = background,
+            onBackground = textPrimary,
+            surface = surface,
+            onSurface = textPrimary,
+            surfaceVariant = surfaceSubtle,
+            onSurfaceVariant = textMuted,
+            outline = borderStrong,
+            outlineVariant = border,
+            surfaceContainerLowest = background,
+            surfaceContainerLow = sidebar,
+            surfaceContainer = surface,
+            surfaceContainerHigh = surfaceSubtle,
+            surfaceContainerHighest = surfaceHover
+        )
+    } else {
+        LightColorScheme.copy(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primarySoft,
+            onPrimaryContainer = onPrimarySoft,
+            secondary = secondary,
+            background = background,
+            onBackground = textPrimary,
+            surface = surface,
+            onSurface = textPrimary,
+            surfaceVariant = surfaceSubtle,
+            onSurfaceVariant = textMuted,
+            outline = borderStrong,
+            outlineVariant = border,
+            surfaceContainerLowest = surface,
+            surfaceContainerLow = background,
+            surfaceContainer = sidebar,
+            surfaceContainerHigh = surfaceSubtle,
+            surfaceContainerHighest = surfaceHover
+        )
+    }
+}
+
 @Composable
 fun OpenEDTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -142,24 +188,45 @@ fun OpenEDTheme(
     reducedMotion: Boolean = false,
     density: AppDensity = AppDensity.COMPACT,
     themeVariant: AppThemeVariant = AppThemeVariant.DEFAULT,
+    themePreset: AppThemePreset? = null,
+    borderlessOverride: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val dynamicScheme = if (dynamicColor) platformDynamicColorScheme(darkTheme) else null
-    val colorScheme = when {
-        highContrast && darkTheme -> HighContrastDarkColorScheme
-        highContrast && !darkTheme -> HighContrastLightColorScheme
-        dynamicScheme != null -> dynamicScheme
-        darkTheme && themeVariant == AppThemeVariant.DESKTOP_CLASSIC -> ClassicDarkColorScheme
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val effectiveDark = when {
+        themePreset?.isDarkOverride != null -> themePreset.isDarkOverride
+        else -> darkTheme
     }
 
-    val appColors = when {
-        highContrast && darkTheme -> HighContrastDarkAppColors
-        highContrast && !darkTheme -> HighContrastLightAppColors
-        darkTheme && themeVariant == AppThemeVariant.DESKTOP_CLASSIC -> ClassicDarkAppColors
-        darkTheme -> DarkAppColors
+    val baseAppColors = when {
+        highContrast && effectiveDark -> HighContrastDarkAppColors
+        highContrast && !effectiveDark -> HighContrastLightAppColors
+        themePreset == AppThemePreset.ZEN_DARK -> ZenDarkAppColors
+        themePreset == AppThemePreset.NORDIC_DARK -> NordicDarkAppColors
+        themePreset == AppThemePreset.LINEN_LIGHT -> LinenLightAppColors
+        themePreset == AppThemePreset.SEPIA_LIGHT -> SepiaLightAppColors
+        themePreset == AppThemePreset.CLASSIC -> ClassicDarkAppColors
+        themePreset == AppThemePreset.DARK -> DarkAppColors
+        themePreset == AppThemePreset.LIGHT -> LightAppColors
+        effectiveDark && themeVariant == AppThemeVariant.DESKTOP_CLASSIC -> ClassicDarkAppColors
+        effectiveDark -> DarkAppColors
         else -> LightAppColors
+    }
+
+    val appColors = if (borderlessOverride && !highContrast && !baseAppColors.isBorderless) {
+        baseAppColors.copy(isBorderless = true)
+    } else {
+        baseAppColors
+    }
+
+    val dynamicScheme = if (dynamicColor && !highContrast && (themePreset == null || themePreset == AppThemePreset.SYSTEM)) {
+        platformDynamicColorScheme(effectiveDark)
+    } else null
+
+    val colorScheme = when {
+        highContrast && effectiveDark -> HighContrastDarkColorScheme
+        highContrast && !effectiveDark -> HighContrastLightColorScheme
+        dynamicScheme != null -> dynamicScheme
+        else -> appColors.toMaterialColorScheme()
     }
 
     val spacing = when (density) {
@@ -171,7 +238,7 @@ fun OpenEDTheme(
         AppDensity.COMFORTABLE -> ComfortableAppSizes
     }
 
-    PlatformThemeSideEffect(colorScheme = colorScheme, darkTheme = darkTheme)
+    PlatformThemeSideEffect(colorScheme = colorScheme, darkTheme = effectiveDark)
 
     CompositionLocalProvider(
         LocalReducedMotion provides reducedMotion,
@@ -197,6 +264,8 @@ fun OpenEdTheme(
     reducedMotion: Boolean = false,
     density: AppDensity = AppDensity.COMPACT,
     themeVariant: AppThemeVariant = AppThemeVariant.DEFAULT,
+    themePreset: AppThemePreset? = null,
+    borderlessOverride: Boolean = false,
     content: @Composable () -> Unit
 ) {
     OpenEDTheme(
@@ -206,6 +275,8 @@ fun OpenEdTheme(
         reducedMotion = reducedMotion,
         density = density,
         themeVariant = themeVariant,
+        themePreset = themePreset,
+        borderlessOverride = borderlessOverride,
         content = content
     )
 }

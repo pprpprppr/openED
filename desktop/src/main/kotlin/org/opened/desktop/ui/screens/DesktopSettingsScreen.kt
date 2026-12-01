@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,9 +56,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.opened.app.ui.designsystem.AppBadge
 import org.opened.app.ui.designsystem.AppCard
 import org.opened.app.ui.designsystem.AppTopBar
 import org.opened.app.ui.designsystem.SectionHeader
+import org.opened.app.ui.theme.ClassicDarkAppColors
+import org.opened.app.ui.theme.DarkAppColors
+import org.opened.app.ui.theme.LightAppColors
+import org.opened.app.ui.theme.LinenLightAppColors
+import org.opened.app.ui.theme.NordicDarkAppColors
+import org.opened.app.ui.theme.SepiaLightAppColors
+import org.opened.app.ui.theme.ZenDarkAppColors
 import org.opened.app.ui.platform.LocalPlatformBackupSection
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.settings.ActiveModelSettingsSection
@@ -70,7 +80,7 @@ import org.opened.app.ui.theme.AppTheme
 import org.opened.desktop.DesktopThemeMode
 
 private enum class DesktopSettingsCategory(val label: String, val icon: ImageVector) {
-    APPEARANCE("Appearance & Accessibility", Icons.Default.Palette),
+    APPEARANCE("Themes & Display", Icons.Default.Palette),
     AI_ENGINE("AI Engine & Models", Icons.Default.Key),
     TOKEN_USAGE("Token & Cost Usage", Icons.Default.Paid),
     PERSONA("Tutor Persona & Prompts", Icons.Default.Psychology),
@@ -170,7 +180,9 @@ fun DesktopSettingsScreen(
                     }
                 }
 
-                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                if (!colors.isBorderless) {
+                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                }
 
                 // Right Category Stage
                 Box(
@@ -234,6 +246,7 @@ fun DesktopSettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DesktopThemePickerGrid(
     currentThemeMode: DesktopThemeMode,
@@ -243,59 +256,70 @@ private fun DesktopThemePickerGrid(
     val spacing = AppTheme.spacing
 
     SectionHeader(
-        title = "Desktop Theme",
-        infoText = "Choose between Modern Dark, Modern White, or Classic Studio for the PC app."
+        title = "Themes (Dark, Light & 2026 Borderless)",
+        infoText = "Includes 2026 tonal borderless themes (Zen Ink, Nordic, Soft Linen, Warm Sepia) and framed workspaces."
     )
     Spacer(modifier = Modifier.height(spacing.xs))
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        maxItemsInEachRow = 4
     ) {
         DesktopThemeMode.entries.forEach { mode ->
             val isSelected = currentThemeMode == mode
-            val previewBg = when (mode) {
-                DesktopThemeMode.MODERN_DARK -> Color(0xFF0A0D14)
-                DesktopThemeMode.MODERN_WHITE -> Color(0xFFFFFFFF)
-                DesktopThemeMode.EXISTING -> Color(0xFF0B0F19)
+            val previewPalette = when (mode) {
+                DesktopThemeMode.MODERN_DARK -> DarkAppColors
+                DesktopThemeMode.MODERN_WHITE -> LightAppColors
+                DesktopThemeMode.ZEN_DARK -> ZenDarkAppColors
+                DesktopThemeMode.NORDIC_DARK -> NordicDarkAppColors
+                DesktopThemeMode.LINEN_LIGHT -> LinenLightAppColors
+                DesktopThemeMode.SEPIA_LIGHT -> SepiaLightAppColors
+                DesktopThemeMode.EXISTING -> ClassicDarkAppColors
             }
-            val previewSidebar = when (mode) {
-                DesktopThemeMode.MODERN_DARK -> Color(0xFF0F131D)
-                DesktopThemeMode.MODERN_WHITE -> Color(0xFFF8FAFC)
-                DesktopThemeMode.EXISTING -> Color(0xFF111827)
-            }
-            val previewAccent = when (mode) {
-                DesktopThemeMode.MODERN_DARK -> Color(0xFF818CF8)
-                DesktopThemeMode.MODERN_WHITE -> Color(0xFF4F46E5)
-                DesktopThemeMode.EXISTING -> Color(0xFF22D3EE)
-            }
-            val previewIcon = when (mode) {
-                DesktopThemeMode.MODERN_DARK -> Icons.Default.DarkMode
-                DesktopThemeMode.MODERN_WHITE -> Icons.Default.LightMode
-                DesktopThemeMode.EXISTING -> Icons.Default.AutoAwesome
+            val previewIcon = when {
+                mode == DesktopThemeMode.EXISTING -> Icons.Default.AutoAwesome
+                mode.isDark -> Icons.Default.DarkMode
+                else -> Icons.Default.LightMode
             }
 
             AppCard(
                 onClick = { onSelectThemeMode(mode) },
                 selected = isSelected,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = true).widthIn(min = 150.dp),
                 contentPadding = PaddingValues(spacing.sm)
             ) {
+                // Realistic miniature window preview showing framed vs borderless tonal card layering
                 Surface(
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = MaterialTheme.shapes.small,
-                    color = previewBg,
-                    border = BorderStroke(1.dp, colors.border)
+                    color = previewPalette.background,
+                    border = if (mode.isBorderless) null else BorderStroke(1.dp, previewPalette.border)
                 ) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.width(26.dp).fillMaxHeight().background(previewSidebar))
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight().padding(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .width(36.dp)
-                                    .height(8.dp)
-                                    .clip(MaterialTheme.shapes.extraSmall)
-                                    .background(previewAccent)
-                            )
+                        Box(modifier = Modifier.width(24.dp).fillMaxHeight().background(previewPalette.sidebar))
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(6.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = MaterialTheme.shapes.extraSmall,
+                                color = previewPalette.surface,
+                                border = if (mode.isBorderless) null else BorderStroke(1.dp, previewPalette.border)
+                            ) {
+                                Box(modifier = Modifier.padding(6.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(32.dp)
+                                            .height(7.dp)
+                                            .clip(MaterialTheme.shapes.extraSmall)
+                                            .background(previewPalette.primary)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -305,23 +329,32 @@ private fun DesktopThemePickerGrid(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             previewIcon,
                             contentDescription = null,
                             tint = if (isSelected) colors.primary else colors.textMuted,
-                            modifier = Modifier.size(AppTheme.sizes.iconSm)
+                            modifier = Modifier.size(AppTheme.sizes.iconXs)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = mode.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (mode.isBorderless) {
+                        AppBadge(text = "Borderless", color = colors.primary)
+                    }
                     if (isSelected) {
-                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = colors.primary, modifier = Modifier.size(AppTheme.sizes.iconSm))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = colors.primary, modifier = Modifier.size(AppTheme.sizes.iconXs))
                     }
                 }
             }

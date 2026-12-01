@@ -96,10 +96,10 @@ fun AppTextField(
         keyboardActions = keyboardActions,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = colors.surface,
-            unfocusedContainerColor = colors.surface,
+            unfocusedContainerColor = if (colors.isBorderless) colors.surfaceSubtle else colors.surface,
             disabledContainerColor = colors.surfaceSubtle,
             focusedBorderColor = colors.primary,
-            unfocusedBorderColor = colors.borderStrong,
+            unfocusedBorderColor = if (colors.isBorderless) androidx.compose.ui.graphics.Color.Transparent else colors.borderStrong,
             errorBorderColor = colors.danger,
             focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary

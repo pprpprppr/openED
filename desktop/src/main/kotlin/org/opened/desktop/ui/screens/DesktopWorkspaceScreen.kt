@@ -2,9 +2,15 @@ package org.opened.desktop.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -35,9 +41,13 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
@@ -45,6 +55,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,20 +64,29 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.AcademicDomainClassifier
@@ -82,12 +102,17 @@ import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppCard
 import org.opened.app.ui.designsystem.AppIconButton
 import org.opened.app.ui.designsystem.EmptyState
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
 import org.opened.app.ui.mastery.MasteryBottomSheet
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
 import org.opened.app.ui.workspace.RevisionHistoryBottomSheet
+import org.opened.desktop.ui.LocalDesktopLayoutController
+import java.awt.Cursor
 
 @Composable
 fun DesktopWorkspaceScreen(
@@ -99,9 +124,12 @@ fun DesktopWorkspaceScreen(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showSyllabusSidebar by remember { mutableStateOf(true) }
+    var showSyllabusSidebar by rememberSaveable { mutableStateOf(true) }
+    var syllabusWidthDp by rememberSaveable { mutableStateOf(280f) }
+    var showReaderViewMenu by remember { mutableStateOf(false) }
     val readerListState = rememberLazyListState()
 
     LaunchedEffect(pathId, initialChapterId) {
@@ -144,6 +172,11 @@ fun DesktopWorkspaceScreen(
                         pathWithModules = path,
                         activeChapterId = uiState.activeChapterId,
                         isExpandingCourse = uiState.isExpandingCourse,
+                        widthDp = syllabusWidthDp.dp,
+                        onResizeDeltaDp = { deltaDp ->
+                            syllabusWidthDp = (syllabusWidthDp + deltaDp).coerceIn(220f, 440f)
+                        },
+                        onResetWidth = { syllabusWidthDp = 280f },
                         onSelectChapter = { viewModel.selectChapter(it) },
                         onExpandCourse = { viewModel.expandCourseSyllabus() },
                         onNavigateToMockTests = onNavigateToMockTests
@@ -180,8 +213,8 @@ fun DesktopWorkspaceScreen(
                                 )
                                 AppIconButton(
                                     icon = Icons.AutoMirrored.Filled.MenuOpen,
-                                    contentDescription = "Toggle Syllabus",
-                                    tint = colors.primary,
+                                    contentDescription = if (showSyllabusSidebar) "Hide Syllabus" else "Show Syllabus",
+                                    tint = if (showSyllabusSidebar) colors.primary else colors.textMuted,
                                     onClick = { showSyllabusSidebar = !showSyllabusSidebar }
                                 )
                                 Spacer(modifier = Modifier.width(spacing.xs))
@@ -211,6 +244,48 @@ fun DesktopWorkspaceScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
+                                Box {
+                                    WorkspaceToolbarButton(
+                                        icon = Icons.Default.FormatSize,
+                                        label = "Aa",
+                                        active = showReaderViewMenu,
+                                        onClick = { showReaderViewMenu = !showReaderViewMenu }
+                                    )
+                                    DropdownMenu(
+                                        expanded = showReaderViewMenu,
+                                        onDismissRequest = { showReaderViewMenu = false },
+                                        containerColor = colors.surface
+                                    ) {
+                                        ReaderViewSettingsPopoverContent(
+                                            selectedWidth = layoutController.readerWidthPreset,
+                                            selectedFontScale = layoutController.readerFontScale,
+                                            showSyllabus = showSyllabusSidebar,
+                                            isZenMode = layoutController.isReaderZenMode,
+                                            isFullscreen = layoutController.isWindowFullscreen,
+                                            onSelectWidth = layoutController.onSetReaderWidthPreset,
+                                            onSelectFontScale = layoutController.onSetReaderFontScale,
+                                            onToggleSyllabus = { showSyllabusSidebar = !showSyllabusSidebar },
+                                            onToggleZenMode = {
+                                                layoutController.onSetReaderZenMode(!layoutController.isReaderZenMode)
+                                            },
+                                            onToggleFullscreen = layoutController.onToggleWindowFullscreen
+                                        )
+                                    }
+                                }
+                                WorkspaceToolbarButton(
+                                    icon = Icons.Default.CenterFocusStrong,
+                                    label = if (layoutController.isReaderZenMode) "Exit Zen" else "Zen",
+                                    active = layoutController.isReaderZenMode,
+                                    onClick = {
+                                        layoutController.onSetReaderZenMode(!layoutController.isReaderZenMode)
+                                    }
+                                )
+                                AppIconButton(
+                                    icon = if (layoutController.isWindowFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                    contentDescription = if (layoutController.isWindowFullscreen) "Exit Full Screen (F11)" else "Full Screen (F11)",
+                                    tint = if (layoutController.isWindowFullscreen) colors.primary else colors.textMuted,
+                                    onClick = layoutController.onToggleWindowFullscreen
+                                )
                                 if (hasContent && !uiState.isStreaming) {
                                     WorkspaceToolbarButton(
                                         icon = Icons.Default.School,
@@ -245,7 +320,9 @@ fun DesktopWorkspaceScreen(
                                 )
                             }
                         }
-                        HorizontalDivider(color = colors.border)
+                        if (!colors.isBorderless) {
+                            HorizontalDivider(color = colors.border)
+                        }
                     }
                 }
 
@@ -332,90 +409,123 @@ fun DesktopWorkspaceScreen(
                                     }
                                 }
 
-                                Box(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    contentAlignment = Alignment.TopCenter
-                                ) {
-                                    LazyColumn(
-                                        state = readerListState,
-                                        modifier = Modifier
-                                            .widthIn(max = AppTheme.sizes.maxReadingWidth)
-                                            .fillMaxSize(),
-                                        contentPadding = PaddingValues(horizontal = spacing.lg, vertical = spacing.md),
-                                        verticalArrangement = Arrangement.spacedBy(spacing.md)
+                                val baseDensity = LocalDensity.current
+                                val readerDensity = remember(baseDensity, layoutController.readerFontScale) {
+                                    Density(
+                                        density = baseDensity.density,
+                                        fontScale = baseDensity.fontScale * layoutController.readerFontScale
+                                    )
+                                }
+                                val readerMaxWidth = layoutController.readerWidthPreset.maxWidthDp
+                                val readerHorizontalPadding = if (layoutController.readerWidthPreset == ReaderWidthPreset.FULL) {
+                                    spacing.xl
+                                } else {
+                                    spacing.lg
+                                }
+
+                                CompositionLocalProvider(LocalDensity provides readerDensity) {
+                                    Box(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        contentAlignment = Alignment.TopCenter
                                     ) {
-                                        if (displayMarkdown.isBlank() && !uiState.isStreaming) {
-                                            item {
-                                                EmptyState(
-                                                    icon = Icons.Default.AutoAwesome,
-                                                    title = currentChapter.title,
-                                                    description = currentChapter.summary.ifBlank {
-                                                        "Generate rich explanations, code/math blocks, diagrams, and interactive cross-links."
-                                                    },
-                                                    actionLabel = "Generate Lesson",
-                                                    actionIcon = Icons.Default.AutoAwesome,
-                                                    onAction = { viewModel.generateChapterContent() }
+                                        LazyColumn(
+                                            state = readerListState,
+                                            modifier = Modifier
+                                                .then(
+                                                    if (readerMaxWidth != null) {
+                                                        Modifier.widthIn(max = readerMaxWidth)
+                                                    } else {
+                                                        Modifier.fillMaxWidth()
+                                                    }
                                                 )
-                                            }
-                                        } else {
-                                            item(key = "chapter_body_${currentChapter.id}") {
-                                                AppCard(
-                                                    contentPadding = PaddingValues(spacing.lg),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    RichMarkdownRenderer(
-                                                        markdown = displayMarkdown,
-                                                        onChapterClick = { targetTitle ->
-                                                            viewModel.navigateToChapterByTitle(targetTitle)
+                                                .fillMaxSize(),
+                                            contentPadding = PaddingValues(
+                                                horizontal = readerHorizontalPadding,
+                                                vertical = spacing.md
+                                            ),
+                                            verticalArrangement = Arrangement.spacedBy(spacing.md)
+                                        ) {
+                                            if (displayMarkdown.isBlank() && !uiState.isStreaming) {
+                                                item {
+                                                    EmptyState(
+                                                        icon = Icons.Default.AutoAwesome,
+                                                        title = currentChapter.title,
+                                                        description = currentChapter.summary.ifBlank {
+                                                            "Generate rich explanations, code/math blocks, diagrams, and interactive cross-links."
                                                         },
-                                                        isStreaming = uiState.isStreaming
+                                                        actionLabel = "Generate Lesson",
+                                                        actionIcon = Icons.Default.AutoAwesome,
+                                                        onAction = { viewModel.generateChapterContent() }
                                                     )
                                                 }
-                                            }
-
-                                            if (chapterDetails != null && !uiState.isStreaming) {
-                                                item(key = "socratic_${currentChapter.id}") {
-                                                    SocraticQaSection(
-                                                        qas = chapterDetails.qas,
-                                                        isAskingQuestion = uiState.isAskingQuestion,
-                                                        onAskQuestion = { viewModel.askSocraticQuestion(it) },
-                                                        onAppendToChapter = { viewModel.appendQaToChapter(it) },
-                                                        onChapterClick = { viewModel.navigateToChapterByTitle(it) }
-                                                    )
-                                                }
-
-                                                item(key = "mastery_footer_${currentChapter.id}") {
+                                            } else {
+                                                item(key = "chapter_body_${currentChapter.id}") {
+                                                    val bodyPadding = if (layoutController.isReaderZenMode ||
+                                                        layoutController.readerWidthPreset == ReaderWidthPreset.WIDE ||
+                                                        layoutController.readerWidthPreset == ReaderWidthPreset.FULL
+                                                    ) {
+                                                        PaddingValues(horizontal = spacing.xl, vertical = spacing.lg)
+                                                    } else {
+                                                        PaddingValues(spacing.lg)
+                                                    }
                                                     AppCard(
-                                                        containerColor = colors.primarySoft.copy(alpha = 0.28f),
-                                                        borderColor = colors.primary.copy(alpha = 0.35f),
+                                                        contentPadding = bodyPadding,
                                                         modifier = Modifier.fillMaxWidth()
                                                     ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        RichMarkdownRenderer(
+                                                            markdown = displayMarkdown,
+                                                            onChapterClick = { targetTitle ->
+                                                                viewModel.navigateToChapterByTitle(targetTitle)
+                                                            },
+                                                            isStreaming = uiState.isStreaming
+                                                        )
+                                                    }
+                                                }
+
+                                                if (chapterDetails != null && !uiState.isStreaming) {
+                                                    item(key = "socratic_${currentChapter.id}") {
+                                                        SocraticQaSection(
+                                                            qas = chapterDetails.qas,
+                                                            isAskingQuestion = uiState.isAskingQuestion,
+                                                            onAskQuestion = { viewModel.askSocraticQuestion(it) },
+                                                            onAppendToChapter = { viewModel.appendQaToChapter(it) },
+                                                            onChapterClick = { viewModel.navigateToChapterByTitle(it) }
+                                                        )
+                                                    }
+
+                                                    item(key = "mastery_footer_${currentChapter.id}") {
+                                                        AppCard(
+                                                            containerColor = colors.primarySoft.copy(alpha = 0.28f),
+                                                            borderColor = if (colors.isBorderless) null else colors.primary.copy(alpha = 0.35f),
+                                                            modifier = Modifier.fillMaxWidth()
                                                         ) {
-                                                            Column(modifier = Modifier.weight(1f)) {
-                                                                Text(
-                                                                    text = "Mastery Check & Recall",
-                                                                    style = MaterialTheme.typography.titleMedium,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    color = colors.textPrimary
-                                                                )
-                                                                Text(
-                                                                    text = "Test retention with an adaptive quiz or Feynman explanation.",
-                                                                    style = MaterialTheme.typography.bodySmall,
-                                                                    color = colors.textMuted
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                            ) {
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(
+                                                                        text = "Mastery Check & Recall",
+                                                                        style = MaterialTheme.typography.titleMedium,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        color = colors.textPrimary
+                                                                    )
+                                                                    Text(
+                                                                        text = "Test retention with an adaptive quiz or Feynman explanation.",
+                                                                        style = MaterialTheme.typography.bodySmall,
+                                                                        color = colors.textMuted
+                                                                    )
+                                                                }
+                                                                Spacer(modifier = Modifier.width(spacing.sm))
+                                                                AppButton(
+                                                                    text = "Test Mastery",
+                                                                    onClick = { viewModel.openMasterySheet() },
+                                                                    leadingIcon = Icons.Default.School,
+                                                                    variant = AppButtonVariant.PRIMARY,
+                                                                    compactHeight = true
                                                                 )
                                                             }
-                                                            Spacer(modifier = Modifier.width(spacing.sm))
-                                                            AppButton(
-                                                                text = "Test Mastery",
-                                                                onClick = { viewModel.openMasterySheet() },
-                                                                leadingIcon = Icons.Default.School,
-                                                                variant = AppButtonVariant.PRIMARY,
-                                                                compactHeight = true
-                                                            )
                                                         }
                                                     }
                                                 }
@@ -478,17 +588,22 @@ fun DesktopWorkspaceScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DesktopSyllabusPanel(
     pathWithModules: StudyPathWithModules,
     activeChapterId: String?,
     isExpandingCourse: Boolean,
+    widthDp: Dp,
+    onResizeDeltaDp: (Float) -> Unit,
+    onResetWidth: () -> Unit,
     onSelectChapter: (String) -> Unit,
     onExpandCourse: () -> Unit,
     onNavigateToMockTests: () -> Unit
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val density = LocalDensity.current
     val expandedModules = remember(pathWithModules.studyPath.id) {
         mutableStateMapOf<String, Boolean>().apply {
             pathWithModules.modules.forEach { put(it.module.id, true) }
@@ -497,7 +612,7 @@ private fun DesktopSyllabusPanel(
     val sortedModules = remember(pathWithModules) { pathWithModules.sortedModules }
     val progress = pathWithModules.calculatedProgress.coerceIn(0f, 1f)
 
-    Row(modifier = Modifier.width(280.dp).fillMaxHeight()) {
+    Row(modifier = Modifier.width(widthDp).fillMaxHeight()) {
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -544,7 +659,9 @@ private fun DesktopSyllabusPanel(
                 )
             }
 
-            HorizontalDivider(color = colors.border)
+            if (!colors.isBorderless) {
+                HorizontalDivider(color = colors.border)
+            }
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -629,7 +746,7 @@ private fun DesktopSyllabusPanel(
                                 },
                                 border = when {
                                     chFocused -> BorderStroke(1.5.dp, colors.primary)
-                                    isActive -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
+                                    isActive && !colors.isBorderless -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f))
                                     else -> null
                                 }
                             ) {
@@ -659,7 +776,9 @@ private fun DesktopSyllabusPanel(
                 }
             }
 
-            HorizontalDivider(color = colors.border)
+            if (!colors.isBorderless) {
+                HorizontalDivider(color = colors.border)
+            }
 
             Column(
                 modifier = Modifier.padding(spacing.sm),
@@ -685,7 +804,165 @@ private fun DesktopSyllabusPanel(
                 )
             }
         }
-        Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+        val handleInteraction = remember { MutableInteractionSource() }
+        val handleHovered by handleInteraction.collectIsHoveredAsState()
+        var isDragging by remember { mutableStateOf(false) }
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .fillMaxHeight()
+                .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
+                .hoverable(handleInteraction)
+                .combinedClickable(
+                    interactionSource = handleInteraction,
+                    indication = null,
+                    onDoubleClick = onResetWidth,
+                    onClick = {}
+                )
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { deltaPx ->
+                        onResizeDeltaDp(deltaPx / density.density)
+                    },
+                    onDragStarted = { isDragging = true },
+                    onDragStopped = { isDragging = false }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            val lineWidth = if (handleHovered || isDragging) 2.dp else 1.dp
+            val lineColor = when {
+                isDragging || handleHovered -> colors.primary.copy(alpha = 0.7f)
+                colors.isBorderless -> Color.Transparent
+                else -> colors.border
+            }
+            Box(
+                modifier = Modifier
+                    .width(lineWidth)
+                    .fillMaxHeight()
+                    .background(lineColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderViewSettingsPopoverContent(
+    selectedWidth: ReaderWidthPreset,
+    selectedFontScale: Float,
+    showSyllabus: Boolean,
+    isZenMode: Boolean,
+    isFullscreen: Boolean,
+    onSelectWidth: (ReaderWidthPreset) -> Unit,
+    onSelectFontScale: (Float) -> Unit,
+    onToggleSyllabus: () -> Unit,
+    onToggleZenMode: () -> Unit,
+    onToggleFullscreen: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val widthOptions = remember {
+        ReaderWidthPreset.entries.map { preset ->
+            val shortLabel = when (preset) {
+                ReaderWidthPreset.FOCUSED -> "Narrow"
+                ReaderWidthPreset.BALANCED -> "Balanced"
+                ReaderWidthPreset.WIDE -> "Wide"
+                ReaderWidthPreset.FULL -> "Full"
+            }
+            SelectionChipOption(preset, shortLabel)
+        }
+    }
+    val scaleOptions = remember {
+        listOf(
+            SelectionChipOption(0.9f, "90%"),
+            SelectionChipOption(1.0f, "100%"),
+            SelectionChipOption(1.15f, "115%"),
+            SelectionChipOption(1.3f, "130%")
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .width(340.dp)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm)
+    ) {
+        Text(
+            text = "Reading Width",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
+        SelectionChips(
+            options = widthOptions,
+            isSelected = { it == selectedWidth },
+            onSelect = onSelectWidth,
+            showCheckWhenSelected = false
+        )
+
+        Text(
+            text = "Lesson Text Size",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
+        SelectionChips(
+            options = scaleOptions,
+            isSelected = { kotlin.math.abs(it - selectedFontScale) < 0.03f },
+            onSelect = onSelectFontScale,
+            showCheckWhenSelected = false
+        )
+
+        HorizontalDivider(color = colors.border)
+
+        ReaderPopoverSwitchRow(
+            label = "Syllabus Sidebar",
+            checked = showSyllabus,
+            onToggle = onToggleSyllabus
+        )
+        ReaderPopoverSwitchRow(
+            label = "Zen Focus (Hide Navigation Rail)",
+            checked = isZenMode,
+            onToggle = onToggleZenMode
+        )
+        ReaderPopoverSwitchRow(
+            label = "Full Screen Window (F11)",
+            checked = isFullscreen,
+            onToggle = onToggleFullscreen
+        )
+        Text(
+            text = "Tip: Drag syllabus edge to resize (220–440dp), double-click to reset.",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted
+        )
+    }
+}
+
+@Composable
+private fun ReaderPopoverSwitchRow(
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AppTheme.sizes.minTouchTarget)
+            .clickable(onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() }
+        )
     }
 }
 

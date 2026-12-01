@@ -91,6 +91,13 @@ interface UserPreferencesStore {
     suspend fun setLinkedBackupUri(uri: String?)
     suspend fun setMaxOutputTokensOverride(maxTokens: Int)
     suspend fun setUiDensity(density: String) {}
+    suspend fun setThemePreset(preset: String) {}
+    suspend fun setBorderlessEnabled(enabled: Boolean) {}
+    suspend fun setReaderWidthPreset(widthPreset: String) {}
+    suspend fun setReaderFontScale(scale: Float) {}
+    suspend fun setExamWidthPreset(widthPreset: String) {}
+    suspend fun setExamFontScale(scale: Float) {}
+    suspend fun setExamDefaultFullscreen(enabled: Boolean) {}
 }
 
 /**
