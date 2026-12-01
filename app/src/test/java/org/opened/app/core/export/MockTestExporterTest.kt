@@ -106,6 +106,12 @@ class MockTestExporterTest {
         assertTrue(html.contains("positiveMarks"))
         assertTrue(html.contains("negativeMarks"))
         assertTrue(html.contains("Mechanics"))
+        assertTrue(html.contains("@media (max-width: 900px)"))
+        assertTrue(html.contains("id=\"mobile-dock\""))
+        assertTrue(html.contains("function renderRichText"))
+        assertTrue(html.contains("cleanTopic.toLowerCase() !== cleanSection.toLowerCase()"))
+        assertTrue(html.contains("opened_html_exam_"))
+        assertTrue(html.contains("data-filter"))
     }
 
     @Test

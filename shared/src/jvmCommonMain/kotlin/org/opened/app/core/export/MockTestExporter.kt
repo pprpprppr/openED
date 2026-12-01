@@ -455,78 +455,190 @@ object MockTestExporter {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>$safeHtmlTitle — openED Interactive Mock Exam</title>
 <style>
   :root {
-    --bg: #0f172a; --surface: #1e293b; --surface-2: #273449; --border: #334155;
-    --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --accent-bg: rgba(56,189,248,0.14);
-    --green: #22c55e; --red: #ef4444; --amber: #f59e0b; --purple: #a855f7;
+    --bg: #0c1018; --surface: #141a26; --surface-2: #1c2436; --surface-hover: #253048;
+    --border: #2a3449; --border-strong: #3b4966;
+    --text: #f1f5f9; --muted: #94a3b8;
+    --accent: #38bdf8; --accent-ink: #07131d; --accent-bg: rgba(56,189,248,0.14);
+    --green: #34d399; --green-bg: rgba(52,211,153,0.14);
+    --red: #f87171; --red-bg: rgba(248,113,113,0.14);
+    --amber: #fbbf24; --amber-bg: rgba(251,191,36,0.14);
+    --purple: #c084fc; --purple-bg: rgba(192,132,252,0.16);
+    --code-bg: #0a0e16;
+    --fs: 1;
   }
   body.light {
-    --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #cbd5e1;
-    --text: #0f172a; --muted: #475569; --accent: #0284c7; --accent-bg: rgba(2,132,199,0.10);
-    --green: #16a34a; --red: #dc2626; --amber: #d97706; --purple: #7e22ce;
+    --bg: #f6f7fb; --surface: #ffffff; --surface-2: #eff2f8; --surface-hover: #e5eaf3;
+    --border: #d9e0ec; --border-strong: #b9c4d6;
+    --text: #0f172a; --muted: #475569;
+    --accent: #0284c7; --accent-ink: #ffffff; --accent-bg: rgba(2,132,199,0.10);
+    --green: #047857; --green-bg: rgba(4,120,87,0.11);
+    --red: #dc2626; --red-bg: rgba(220,38,38,0.10);
+    --amber: #b45309; --amber-bg: rgba(180,83,9,0.11);
+    --purple: #7e22ce; --purple-bg: rgba(126,34,206,0.10);
+    --code-bg: #0f172a;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  header {
-    display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
-    padding: 14px 22px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20;
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg); color: var(--text);
+    -webkit-font-smoothing: antialiased;
   }
-  .title-wrap h1 { margin: 0; font-size: 18px; }
-  .title-wrap small { color: var(--muted); font-size: 12px; }
-  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .timer-pill { padding: 7px 12px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent); }
-  .timer-pill.low { color: var(--red); border-color: var(--red); background: rgba(239,68,68,0.14); }
   button {
-    cursor: pointer; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2);
-    color: var(--text); padding: 8px 14px; font-weight: 600; font-size: 13px;
+    font-family: inherit; cursor: pointer; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    padding: 8px 12px; font-weight: 600; font-size: 13px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+    min-height: 38px;
   }
-  button.primary { background: var(--accent); color: #0b1120; border-color: transparent; }
-  body.light button.primary { color: #ffffff; }
-  button.danger { background: var(--red); color: #ffffff; border-color: transparent; }
-  button.warn { border-color: var(--amber); color: var(--amber); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  .layout { display: grid; grid-template-columns: 1fr 310px; gap: 18px; max-width: 1260px; margin: 20px auto; padding: 0 18px 48px; }
-  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
-  .section-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-  .sec-tab { padding: 6px 12px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+  button:hover:not(:disabled) { background: var(--surface-hover); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--accent); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  button.ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+  button.warn { border-color: var(--amber); color: var(--amber); background: transparent; }
+  button.warn.flagged { background: var(--amber-bg); }
+  button.icon-btn { width: 38px; height: 38px; padding: 0; }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  .svg-ic { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  header {
+    display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;
+    padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .title-wrap { min-width: 0; flex: 1 1 240px; }
+  .title-wrap h1 { margin: 0; font-size: 16px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title-wrap small { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .timer-pill {
+    padding: 6px 11px; border-radius: 999px; font-weight: 700; font-size: 13px;
+    font-variant-numeric: tabular-nums; background: var(--accent-bg); color: var(--accent);
+    border: 1px solid var(--accent); display: inline-flex; align-items: center; gap: 5px;
+    cursor: pointer; min-height: 36px;
+  }
+  .timer-pill.low { color: var(--red); border-color: var(--red); background: var(--red-bg); }
+  .timer-pill.muted { color: var(--muted); border-color: var(--border); background: var(--surface-2); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 16px; max-width: 1320px; margin: 16px auto; padding: 0 18px 40px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+  .section-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .sec-tab { padding: 6px 11px; border-radius: 8px; font-size: 12px; min-height: 32px; background: var(--surface-2); border: 1px solid var(--border); }
   .sec-tab.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
-  .q-meta { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-  .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
-  .q-stem { font-size: 16px; line-height: 1.55; margin-bottom: 18px; white-space: pre-wrap; }
-  .opt-list { display: flex; flex-direction: column; gap: 10px; }
-  .opt-btn {
-    display: flex; align-items: flex-start; gap: 12px; text-align: left; width: 100%; padding: 13px 15px;
-    border-radius: 11px; border: 1.5px solid var(--border); background: var(--surface-2); font-weight: 500; line-height: 1.45;
+  .q-meta { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .q-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; flex: 1 1 auto; }
+  .badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .badge.accent { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
+  .badge.amber { color: var(--amber); border-color: var(--amber); background: var(--amber-bg); }
+
+  .q-stem { font-size: calc(16px * var(--fs)); line-height: 1.55; margin-bottom: 16px; overflow-wrap: anywhere; }
+  .q-stem p { margin: 0 0 8px; }
+  .q-stem p:last-child { margin-bottom: 0; }
+  .q-stem pre.code-block, .explanation pre.code-block {
+    background: var(--code-bg); color: #e2e8f0; padding: 11px 13px; border-radius: 10px;
+    overflow-x: auto; font-size: 13px; line-height: 1.45; margin: 10px 0; border: 1px solid var(--border);
   }
+  code.inline-code {
+    background: var(--surface-2); border: 1px solid var(--border); padding: 1px 5px;
+    border-radius: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em;
+  }
+
+  .opt-list { display: flex; flex-direction: column; gap: 9px; }
+  .opt-btn {
+    display: flex; align-items: flex-start; gap: 11px; text-align: left; width: 100%; padding: 12px 14px;
+    border-radius: 11px; border: 1.5px solid var(--border); background: var(--surface-2); font-weight: 500;
+    font-size: calc(14.5px * var(--fs)); line-height: 1.45; min-height: 48px; justify-content: flex-start;
+  }
+  .opt-btn .opt-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .opt-btn.selected { border-color: var(--accent); background: var(--accent-bg); }
-  .opt-btn.correct-review { border-color: var(--green); background: rgba(34,197,94,0.14); }
-  .opt-btn.wrong-review { border-color: var(--red); background: rgba(239,68,68,0.14); }
-  .opt-letter { min-width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px; background: var(--surface); border: 1px solid var(--border); }
-  .opt-btn.selected .opt-letter { background: var(--accent); color: #0f172a; border-color: transparent; }
-  .nav-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
-  .palette-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
-  .pal-btn { height: 36px; padding: 0; border-radius: 8px; font-weight: 700; font-size: 12px; }
+  .opt-btn.correct-review { border-color: var(--green); background: var(--green-bg); }
+  .opt-btn.wrong-review { border-color: var(--red); background: var(--red-bg); }
+  .opt-letter {
+    min-width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 700; font-size: 12px; background: var(--surface); border: 1px solid var(--border); flex: 0 0 auto; margin-top: 1px;
+  }
+  .opt-btn.selected .opt-letter { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+
+  .nav-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .nav-group { display: flex; gap: 8px; align-items: center; }
+
+  #palette-sidebar { position: sticky; top: 72px; align-self: start; }
+  .pal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .pal-summary { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .palette-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-top: 10px; max-height: 430px; overflow-y: auto; padding: 2px; }
+  .pal-btn { height: 36px; min-height: 36px; padding: 0; border-radius: 8px; font-weight: 700; font-size: 12px; }
   .pal-not-visited { background: var(--surface-2); color: var(--muted); }
-  .pal-not-answered { background: rgba(239,68,68,0.18); border-color: var(--red); color: var(--red); }
-  .pal-answered { background: rgba(34,197,94,0.20); border-color: var(--green); color: var(--green); }
-  .pal-marked { background: rgba(168,85,247,0.20); border-color: var(--purple); color: var(--purple); }
-  .pal-ans-marked { background: rgba(56,189,248,0.20); border-color: var(--purple); color: var(--accent); box-shadow: inset 0 -3px 0 var(--green); }
+  .pal-not-answered { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+  .pal-answered { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+  .pal-marked { background: var(--purple-bg); border-color: var(--purple); color: var(--purple); }
+  .pal-ans-marked { background: var(--accent-bg); border-color: var(--purple); color: var(--accent); box-shadow: inset 0 -3px 0 var(--green); }
   .pal-current { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px; color: var(--muted); margin-top: 12px; }
-  .explanation { margin-top: 16px; padding: 13px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--accent); font-size: 14px; line-height: 1.5; }
-  .results-banner { margin-bottom: 16px; }
-  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; margin: 14px 0; }
-  .metric-box { background: var(--surface-2); padding: 12px; border-radius: 10px; border: 1px solid var(--border); }
-  .metric-box .val { font-size: 20px; font-weight: 800; color: var(--accent); }
+
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 11px; color: var(--muted); margin-top: 12px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; border: 1px solid var(--border); display: inline-block; flex: 0 0 auto; }
+  .dot-ans { background: var(--green); border-color: var(--green); }
+  .dot-noans { background: var(--red); border-color: var(--red); }
+  .dot-mark { background: var(--purple); border-color: var(--purple); }
+  .dot-ansmark { background: linear-gradient(135deg, var(--accent) 55%, var(--green) 55%); border-color: var(--purple); }
+  .dot-unvis { background: var(--surface-2); }
+
+  .explanation { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid var(--accent); font-size: calc(14px * var(--fs)); line-height: 1.5; }
+  .results-banner { margin-bottom: 14px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; margin: 12px 0; }
+  .metric-box { background: var(--surface-2); padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
+  .metric-box .val { font-size: 18px; font-weight: 800; color: var(--accent); }
   .metric-box .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .filter-chip { padding: 5px 10px; min-height: 32px; border-radius: 999px; font-size: 12px; }
+  .filter-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+
+  .mobile-dock { display: none; }
+  .drawer-backdrop { display: none; }
+  .pal-close-btn { display: none; }
+
+  @media (max-width: 900px) {
+    header { position: static; padding: 10px 12px; gap: 8px; }
+    .title-wrap { flex-basis: 100%; }
+    .title-wrap h1 { font-size: 15px; white-space: normal; }
+    .header-actions { width: 100%; justify-content: space-between; }
+    .hide-mobile-label { display: none; }
+    .layout { grid-template-columns: 1fr; margin: 8px auto 76px; padding: 0 8px 16px; gap: 10px; }
+    .card { padding: 14px; border-radius: 12px; }
+    .section-bar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; margin-bottom: 10px; }
+    .section-bar::-webkit-scrollbar { display: none; }
+    .sec-tab { white-space: nowrap; flex: 0 0 auto; }
+    .desktop-nav-row { display: none; }
+    .mobile-dock {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    }
+    .mobile-dock button { min-height: 42px; padding: 8px 10px; font-size: 12.5px; }
+    .mobile-pal-trigger { flex: 1 1 auto; min-width: 0; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+    #palette-sidebar {
+      display: none; position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 50;
+      border-radius: 18px 18px 0 0; max-height: 78vh; overflow-y: auto; padding: 16px;
+      border-bottom: none; box-shadow: 0 -10px 30px rgba(0,0,0,0.45);
+    }
+    #palette-sidebar.open { display: block; }
+    .drawer-backdrop.open {
+      display: block; position: fixed; inset: 0; z-index: 45; background: rgba(0,0,0,0.55);
+    }
+    .pal-close-btn { display: inline-flex; }
+    .palette-grid { grid-template-columns: repeat(6, 1fr); max-height: 44vh; }
+  }
+
   #print-sheet { display: none; }
   @media print {
     body, body.light { background: #ffffff !important; color: #000000 !important; }
-    header, .layout { display: none !important; }
+    header, .layout, .mobile-dock, .drawer-backdrop { display: none !important; }
     #print-sheet { display: block !important; padding: 12px; font-size: 12px; color: #000; }
     .print-q { margin-bottom: 14px; page-break-inside: avoid; }
     .print-key { page-break-before: always; }
@@ -540,11 +652,15 @@ object MockTestExporter {
     <small id="exam-subtitle"></small>
   </div>
   <div class="header-actions">
+    <button id="global-timer-pill" type="button" class="timer-pill" title="Click to show or hide timer"></button>
     <span id="section-timer-pill" class="timer-pill" style="display:none;"></span>
-    <span id="global-timer-pill" class="timer-pill"></span>
-    <button id="theme-btn" type="button">Light / Dark</button>
-    <button id="print-btn" type="button">Print Paper</button>
-    <button id="submit-btn" type="button" class="primary">Submit Exam</button>
+    <button id="font-btn" type="button" title="Cycle question text size">Aa</button>
+    <button id="theme-btn" type="button" class="icon-btn" title="Switch Light / Dark theme" aria-label="Switch theme"></button>
+    <button id="print-btn" type="button" title="Print paper">
+      <svg class="svg-ic" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      <span class="hide-mobile-label">Print</span>
+    </button>
+    <button id="submit-btn" type="button" class="primary">Submit</button>
   </div>
 </header>
 
@@ -556,12 +672,31 @@ object MockTestExporter {
   <aside class="card" id="palette-sidebar"></aside>
 </main>
 
+<div id="drawer-backdrop" class="drawer-backdrop"></div>
+<nav id="mobile-dock" class="mobile-dock" aria-label="Question navigation"></nav>
+
 <section id="print-sheet"></section>
 
 <script id="exam-data" type="application/json">$safeJson</script>
 <script>
 (function() {
   const data = JSON.parse(document.getElementById('exam-data').textContent);
+  const examStorageKey = 'opened_html_exam_' + (function(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  })(data.title + '|' + data.questions.length);
+
+  const ICONS = {
+    clock: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>',
+    eyeOff: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.8 21.8 0 0 1 5.06-5.94"/><path d="M1 1l22 22"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/></svg>',
+    flag: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
+    lock: '<svg class="svg-ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    sun: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+    moon: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>',
+    grid: '<svg class="svg-ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
+  };
+
   const state = {
     current: 0,
     submitted: false,
@@ -571,16 +706,63 @@ object MockTestExporter {
     timeRemaining: data.timeLimitMinutes * 60,
     sectionIndex: 0,
     sectionRemaining: data.sections.length ? (data.sections[0].timeLimitMinutes * 60) : 0,
-    filter: 'ALL'
+    filter: 'ALL',
+    hideTimer: false,
+    fontScaleIndex: 1,
+    paletteOpen: false
   };
+  const fontScales = [0.92, 1.0, 1.14];
+
+  // Safely restore prior browser progress if available
+  try {
+    const savedTheme = localStorage.getItem('opened_html_theme');
+    if (savedTheme === 'light' || (!savedTheme && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)) {
+      document.body.classList.add('light');
+    }
+    const rawSaved = localStorage.getItem(examStorageKey);
+    if (rawSaved) {
+      const p = JSON.parse(rawSaved);
+      if (p && typeof p === 'object') {
+        if (typeof p.current === 'number' && p.current >= 0 && p.current < data.questions.length) state.current = p.current;
+        if (p.answers && typeof p.answers === 'object') state.answers = p.answers;
+        if (Array.isArray(p.flagged)) state.flagged = new Set(p.flagged);
+        if (Array.isArray(p.visited)) state.visited = new Set(p.visited);
+        if (typeof p.timeRemaining === 'number' && p.timeRemaining > 0) state.timeRemaining = p.timeRemaining;
+        if (typeof p.sectionIndex === 'number' && p.sectionIndex >= 0) state.sectionIndex = p.sectionIndex;
+        if (typeof p.sectionRemaining === 'number' && p.sectionRemaining > 0) state.sectionRemaining = p.sectionRemaining;
+        if (typeof p.submitted === 'boolean') state.submitted = p.submitted;
+        if (typeof p.fontScaleIndex === 'number' && fontScales[p.fontScaleIndex]) state.fontScaleIndex = p.fontScaleIndex;
+      }
+    }
+  } catch (_) {}
+
+  function saveState() {
+    try {
+      localStorage.setItem(examStorageKey, JSON.stringify({
+        current: state.current,
+        submitted: state.submitted,
+        answers: state.answers,
+        flagged: Array.from(state.flagged),
+        visited: Array.from(state.visited),
+        timeRemaining: state.timeRemaining,
+        sectionIndex: state.sectionIndex,
+        sectionRemaining: state.sectionRemaining,
+        fontScaleIndex: state.fontScaleIndex
+      }));
+    } catch (_) {}
+  }
 
   const titleEl = document.getElementById('exam-title');
   const subEl = document.getElementById('exam-subtitle');
   const qCard = document.getElementById('question-card');
   const palEl = document.getElementById('palette-sidebar');
+  const backdropEl = document.getElementById('drawer-backdrop');
+  const mobileDockEl = document.getElementById('mobile-dock');
   const resCard = document.getElementById('results-card');
   const timerPill = document.getElementById('global-timer-pill');
   const secTimerPill = document.getElementById('section-timer-pill');
+  const themeBtn = document.getElementById('theme-btn');
+  const fontBtn = document.getElementById('font-btn');
   const submitBtn = document.getElementById('submit-btn');
 
   titleEl.textContent = data.title;
@@ -594,6 +776,70 @@ object MockTestExporter {
 
   function esc(str) {
     return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function renderInline(escapedText) {
+    const codes = [];
+    let t = escapedText.replace(/`([^`\n]+)`/g, function(_, c) {
+      const idx = codes.length;
+      codes.push('<code class="inline-code">' + c + '</code>');
+      return '\u0000C' + idx + '\u0000';
+    });
+    t = t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    t = t.replace(/\n/g, '<br>');
+    return t.replace(/\u0000C(\d+)\u0000/g, function(_, idx) { return codes[Number(idx)]; });
+  }
+
+  function renderRichText(raw) {
+    const text = String(raw || '').replace(/\r\n/g, '\n');
+    const segments = text.split(/```/);
+    let out = '';
+    for (let i = 0; i < segments.length; i++) {
+      if (i % 2 === 1) {
+        const body = segments[i].replace(/^[a-zA-Z0-9_-]+\n/, '');
+        out += '<pre class="code-block"><code>' + esc(body.replace(/^\n+|\n+$/g, '')) + '</code></pre>';
+      } else {
+        const trimmed = segments[i].trim();
+        if (!trimmed) continue;
+        const paras = trimmed.split(/\n{2,}/);
+        for (const p of paras) {
+          out += '<p>' + renderInline(esc(p)) + '</p>';
+        }
+      }
+    }
+    return out || renderInline(esc(text));
+  }
+
+  function syncThemeControls() {
+    const isLight = document.body.classList.contains('light');
+    themeBtn.innerHTML = isLight ? ICONS.moon : ICONS.sun;
+    themeBtn.title = isLight ? 'Switch to Dark theme' : 'Switch to Light theme';
+    document.documentElement.style.setProperty('--fs', String(fontScales[state.fontScaleIndex] || 1));
+    fontBtn.textContent = state.fontScaleIndex === 0 ? 'Aa−' : (state.fontScaleIndex === 2 ? 'Aa+' : 'Aa');
+  }
+
+  function updateTimersUi() {
+    const critical = state.timeRemaining <= 120;
+    const visible = critical || !state.hideTimer;
+    timerPill.innerHTML = (visible ? ICONS.clock + '<span>' + fmt(state.timeRemaining) + '</span>' : ICONS.eyeOff + '<span>Hidden</span>');
+    timerPill.className = 'timer-pill' + (critical ? ' low' : (state.hideTimer ? ' muted' : ''));
+    if (data.strictSectionTimers && ranges.length && !state.submitted) {
+      secTimerPill.style.display = 'inline-flex';
+      secTimerPill.innerHTML = ICONS.clock + '<span>' + esc(ranges[state.sectionIndex].name) + ': ' + fmt(state.sectionRemaining) + '</span>';
+    } else {
+      secTimerPill.style.display = 'none';
+    }
+    const mobileTimer = document.getElementById('mobile-timer-text');
+    if (mobileTimer) {
+      mobileTimer.textContent = visible ? fmt(state.timeRemaining) : 'Q' + (state.current + 1) + '/' + data.questions.length;
+    }
+  }
+
+  function setPaletteOpen(open) {
+    state.paletteOpen = open;
+    palEl.classList.toggle('open', open);
+    backdropEl.classList.toggle('open', open);
   }
 
   function sectionRanges() {
@@ -634,6 +880,15 @@ object MockTestExporter {
     return true;
   }
 
+  function matchesFilter(idx) {
+    if (!state.submitted || state.filter === 'ALL') return true;
+    const answered = (state.answers[idx] || []).length > 0;
+    if (state.filter === 'WRONG') return !answered || !isCorrect(idx);
+    if (state.filter === 'CORRECT') return answered && isCorrect(idx);
+    if (state.filter === 'FLAGGED') return state.flagged.has(idx);
+    return true;
+  }
+
   function evaluate() {
     let raw = 0, max = 0, correct = 0, wrong = 0, answered = 0;
     const secMap = {};
@@ -657,44 +912,71 @@ object MockTestExporter {
     return { raw, max, pct, correct, wrong, answered, secMap };
   }
 
+  function resetExamAttempt() {
+    if (!confirm('Reset answers and restart this practice exam?')) return;
+    state.current = 0;
+    state.submitted = false;
+    state.answers = {};
+    state.flagged = new Set();
+    state.visited = new Set([0]);
+    state.timeRemaining = data.timeLimitMinutes * 60;
+    state.sectionIndex = 0;
+    state.sectionRemaining = data.sections.length ? (data.sections[0].timeLimitMinutes * 60) : 0;
+    state.filter = 'ALL';
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Submit';
+    resCard.style.display = 'none';
+    render();
+  }
+
   function render() {
     state.visited.add(state.current);
-    timerPill.textContent = '⏱ ' + fmt(state.timeRemaining);
-    timerPill.className = 'timer-pill' + (state.timeRemaining <= 120 ? ' low' : '');
-    if (data.strictSectionTimers && ranges.length && !state.submitted) {
-      secTimerPill.style.display = 'inline-block';
-      secTimerPill.textContent = ranges[state.sectionIndex].name + ': ' + fmt(state.sectionRemaining);
-    } else {
-      secTimerPill.style.display = 'none';
+    syncThemeControls();
+    updateTimersUi();
+
+    if (state.submitted) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Submitted';
     }
 
     const q = data.questions[state.current];
+    if (!q) return;
     const sel = new Set(state.answers[state.current] || []);
     const cor = new Set(q.correctIndices || []);
+    const answeredCount = Object.keys(state.answers).filter(k => (state.answers[k] || []).length > 0).length;
 
     let html = '';
     if (ranges.length) {
-      html += '<div class="section-bar">';
+      html += '<div class="section-bar" id="sec-bar">';
       ranges.forEach((r, sIdx) => {
         const active = (state.current >= r.start && state.current <= r.end);
         const locked = !state.submitted && data.strictSectionTimers && sIdx !== state.sectionIndex;
-        html += '<button type="button" class="sec-tab ' + (active ? 'active' : '') + '" ' + (locked ? 'disabled' : 'data-jump="' + r.start + '"') + '>' + esc(r.name) + (locked ? ' 🔒' : '') + '</button>';
+        html += '<button type="button" class="sec-tab ' + (active ? 'active' : '') + '" ' + (locked ? 'disabled' : 'data-jump="' + r.start + '"') + '>' + esc(r.name) + (locked ? ' ' + ICONS.lock : '') + '</button>';
       });
       html += '</div>';
     }
 
-    html += '<div class="q-meta"><div style="display:flex;gap:6px;flex-wrap:wrap;">';
-    html += '<span class="badge">Q' + (state.current + 1) + ' / ' + data.questions.length + '</span>';
-    if (q.section) html += '<span class="badge">' + esc(q.section) + '</span>';
-    if (q.topic) html += '<span class="badge">' + esc(q.topic) + '</span>';
-    if (q.isMultiSelect) html += '<span class="badge" style="color:var(--amber);">Multi-Select</span>';
-    html += '<span class="badge">+' + q.positiveMarks + ' / -' + q.negativeMarks + '</span></div>';
+    const cleanSection = (q.section || '').trim();
+    const cleanTopic = (q.topic || '').trim();
+    const isFlagged = state.flagged.has(state.current);
+
+    html += '<div class="q-meta"><div class="q-badges">';
+    html += '<span class="badge accent">Q' + (state.current + 1) + ' / ' + data.questions.length + '</span>';
+    if (cleanSection) html += '<span class="badge">' + esc(cleanSection) + '</span>';
+    if (cleanTopic && cleanTopic.toLowerCase() !== cleanSection.toLowerCase()) {
+      html += '<span class="badge">' + esc(cleanTopic) + '</span>';
+    }
+    if (q.isMultiSelect) html += '<span class="badge amber">Multi-Select</span>';
+    if (q.positiveMarks !== 1 || q.negativeMarks > 0) {
+      html += '<span class="badge">+' + q.positiveMarks + ' / -' + q.negativeMarks + '</span>';
+    }
+    html += '</div>';
     if (!state.submitted) {
-      html += '<button type="button" class="warn" id="flag-btn">' + (state.flagged.has(state.current) ? '★ Flagged' : '☆ Mark for Review') + '</button>';
+      html += '<button type="button" class="warn ' + (isFlagged ? 'flagged' : '') + '" id="flag-btn">' + ICONS.flag + '<span>' + (isFlagged ? 'Flagged' : 'Flag') + '</span></button>';
     }
     html += '</div>';
 
-    html += '<div class="q-stem">' + esc(q.questionText) + '</div>';
+    html += '<div class="q-stem">' + renderRichText(q.questionText) + '</div>';
     html += '<div class="opt-list">';
     q.options.forEach((opt, oi) => {
       const letter = String.fromCharCode(65 + oi);
@@ -706,28 +988,52 @@ object MockTestExporter {
         else if (isSel && !isCor) cls += ' wrong-review';
       } else if (isSel) cls += ' selected';
       html += '<button type="button" class="' + cls + '" ' + (state.submitted ? 'disabled' : 'data-opt="' + oi + '"') + '>';
-      html += '<span class="opt-letter">' + letter + '</span><span>' + esc(opt) + '</span></button>';
+      html += '<span class="opt-letter">' + letter + '</span><span class="opt-body">' + renderInline(esc(opt)) + '</span></button>';
     });
     html += '</div>';
 
     if (state.submitted && q.explanation) {
-      html += '<div class="explanation"><strong>Explanation:</strong><br>' + esc(q.explanation) + '</div>';
+      html += '<div class="explanation"><strong>Explanation</strong><div style="margin-top:6px;">' + renderRichText(q.explanation) + '</div></div>';
     }
 
-    html += '<div class="nav-row"><div style="display:flex;gap:8px;">';
-    html += '<button type="button" id="prev-btn" ' + ((state.current === 0 || !canAccessQuestion(state.current - 1)) ? 'disabled' : '') + '>← Previous</button>';
-    if (!state.submitted) html += '<button type="button" id="clear-btn">Clear Response</button>';
-    html += '</div><div style="display:flex;gap:8px;">';
-    const hasNext = state.current < data.questions.length - 1;
-    if (hasNext && canAccessQuestion(state.current + 1)) {
+    const canPrev = state.current > 0 && canAccessQuestion(state.current - 1);
+    const hasNextSameSec = state.current < data.questions.length - 1 && canAccessQuestion(state.current + 1);
+    const canAdvSec = !state.submitted && data.strictSectionTimers && state.sectionIndex < ranges.length - 1;
+
+    html += '<div class="nav-row desktop-nav-row"><div class="nav-group">';
+    html += '<button type="button" id="prev-btn" ' + (!canPrev ? 'disabled' : '') + '>← Previous</button>';
+    if (!state.submitted) html += '<button type="button" class="ghost" id="clear-btn" ' + (sel.size === 0 ? 'disabled' : '') + '>Clear</button>';
+    html += '</div><div class="nav-group">';
+    if (hasNextSameSec) {
       html += '<button type="button" class="primary" id="next-btn">Next Question →</button>';
-    } else if (!state.submitted && data.strictSectionTimers && state.sectionIndex < ranges.length - 1) {
+    } else if (canAdvSec) {
       html += '<button type="button" class="primary" id="next-sec-btn">Next Section →</button>';
+    } else if (!state.submitted) {
+      html += '<button type="button" class="primary" id="footer-submit-btn">Finish &amp; Submit</button>';
     }
     html += '</div></div>';
     qCard.innerHTML = html;
 
-    // Bind question card events
+    // Auto-scroll active section tab into horizontal view on mobile
+    try {
+      const activeSec = qCard.querySelector('.sec-tab.active');
+      if (activeSec && activeSec.scrollIntoView) activeSec.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    } catch (_) {}
+
+    // Mobile fixed bottom thumb bar
+    let mHtml = '<button type="button" id="m-prev-btn" ' + (!canPrev ? 'disabled' : '') + '>← Prev</button>';
+    mHtml += '<button type="button" class="mobile-pal-trigger" id="m-pal-btn">' + ICONS.grid + '<span>Q' + (state.current + 1) + '/' + data.questions.length + ' • </span><span id="mobile-timer-text">' + fmt(state.timeRemaining) + '</span></button>';
+    if (!state.submitted) mHtml += '<button type="button" class="ghost" id="m-clear-btn" ' + (sel.size === 0 ? 'disabled' : '') + '>Clear</button>';
+    if (hasNextSameSec) {
+      mHtml += '<button type="button" class="primary" id="m-next-btn">Next →</button>';
+    } else if (canAdvSec) {
+      mHtml += '<button type="button" class="primary" id="m-next-sec-btn">Next Sec →</button>';
+    } else if (!state.submitted) {
+      mHtml += '<button type="button" class="primary" id="m-submit-btn">Submit</button>';
+    }
+    mobileDockEl.innerHTML = mHtml;
+
+    // Bind question card & mobile dock events
     qCard.querySelectorAll('[data-jump]').forEach(el => el.onclick = () => { state.current = Number(el.dataset.jump); render(); });
     qCard.querySelectorAll('[data-opt]').forEach(el => el.onclick = () => {
       const oi = Number(el.dataset.opt);
@@ -747,39 +1053,86 @@ object MockTestExporter {
       else state.flagged.add(state.current);
       render();
     };
-    const prevBtn = document.getElementById('prev-btn');
-    if (prevBtn) prevBtn.onclick = () => { if (state.current > 0 && canAccessQuestion(state.current - 1)) { state.current--; render(); } };
-    const nextBtn = document.getElementById('next-btn');
-    if (nextBtn) nextBtn.onclick = () => { if (canAccessQuestion(state.current + 1)) { state.current++; render(); } };
-    const clearBtn = document.getElementById('clear-btn');
-    if (clearBtn) clearBtn.onclick = () => { delete state.answers[state.current]; render(); };
-    const nextSecBtn = document.getElementById('next-sec-btn');
-    if (nextSecBtn) nextSecBtn.onclick = () => advanceSection();
+    const bindNav = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    bindNav('prev-btn', () => { if (canPrev) { state.current--; render(); } });
+    bindNav('m-prev-btn', () => { if (canPrev) { state.current--; render(); } });
+    bindNav('next-btn', () => { if (hasNextSameSec) { state.current++; render(); } });
+    bindNav('m-next-btn', () => { if (hasNextSameSec) { state.current++; render(); } });
+    bindNav('clear-btn', () => { delete state.answers[state.current]; render(); });
+    bindNav('m-clear-btn', () => { delete state.answers[state.current]; render(); });
+    bindNav('next-sec-btn', () => advanceSection());
+    bindNav('m-next-sec-btn', () => advanceSection());
+    bindNav('footer-submit-btn', () => { if (confirm('Submit mock exam now?')) finishExam(); });
+    bindNav('m-submit-btn', () => { if (confirm('Submit mock exam now?')) finishExam(); });
+    bindNav('m-pal-btn', () => setPaletteOpen(!state.paletteOpen));
 
     // Render Palette
-    let pHtml = '<strong>Question Palette</strong>';
+    let pHtml = '<div class="pal-head"><strong>Question Palette</strong><button type="button" class="ghost pal-close-btn" id="pal-close-btn">Done</button></div>';
+    pHtml += '<div class="pal-summary"><span>' + answeredCount + '/' + data.questions.length + ' answered</span><span>•</span><span>' + state.flagged.size + ' flagged</span></div>';
     pHtml += '<div class="palette-grid">';
     data.questions.forEach((_, idx) => {
+      if (!matchesFilter(idx)) return;
       const locked = !canAccessQuestion(idx);
       const curCls = idx === state.current ? ' pal-current' : '';
       pHtml += '<button type="button" class="pal-btn ' + getPaletteClass(idx) + curCls + '" ' + (locked ? 'disabled' : 'data-pal="' + idx + '"') + '>' + (idx + 1) + '</button>';
     });
     pHtml += '</div>';
-    pHtml += '<div class="legend"><span>🟩 Answered</span><span>🟥 Not Answered</span><span>🟪 Marked Review</span><span>🟦 Ans &amp; Marked</span><span>⬜ Not Visited</span></div>';
+    pHtml += '<div class="legend">' +
+      '<span class="legend-item"><span class="dot dot-ans"></span>Answered</span>' +
+      '<span class="legend-item"><span class="dot dot-noans"></span>Not Answered</span>' +
+      '<span class="legend-item"><span class="dot dot-mark"></span>Flagged</span>' +
+      '<span class="legend-item"><span class="dot dot-ansmark"></span>Ans &amp; Flagged</span>' +
+      '<span class="legend-item"><span class="dot dot-unvis"></span>Not Visited</span></div>';
+    if (!state.submitted) {
+      pHtml += '<div style="margin-top:14px;"><button type="button" class="primary" style="width:100%;" id="pal-submit-btn">Finish &amp; Submit Exam</button></div>';
+    } else {
+      pHtml += '<div style="margin-top:14px;"><button type="button" style="width:100%;" id="pal-retake-btn">Retake Practice Exam</button></div>';
+    }
+    palEl.innerHTML = pHtml;
+    palEl.querySelectorAll('[data-pal]').forEach(el => el.onclick = () => {
+      state.current = Number(el.dataset.pal);
+      setPaletteOpen(false);
+      render();
+    });
+    bindNav('pal-close-btn', () => setPaletteOpen(false));
+    bindNav('pal-submit-btn', () => { setPaletteOpen(false); if (confirm('Submit mock exam now?')) finishExam(); });
+    bindNav('pal-retake-btn', () => { setPaletteOpen(false); resetExamAttempt(); });
+
     if (state.submitted) {
       const ev = evaluate();
       resCard.style.display = 'block';
-      let rHtml = '<h2 style="margin:0 0 6px;">Exam Score: ' + ev.pct + '%</h2>';
+      const filterDefs = [
+        ['ALL', 'All (' + data.questions.length + ')'],
+        ['WRONG', 'Incorrect / Unanswered (' + (data.questions.length - ev.correct) + ')'],
+        ['CORRECT', 'Correct (' + ev.correct + ')'],
+        ['FLAGGED', 'Flagged (' + state.flagged.size + ')']
+      ];
+      let rHtml = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">';
+      rHtml += '<h2 style="margin:0;font-size:18px;">Score: ' + ev.pct + '%</h2>';
+      rHtml += '<button type="button" id="res-retake-btn">Retake Exam</button></div>';
       rHtml += '<div class="metrics">' +
         '<div class="metric-box"><div class="val">' + ev.raw.toFixed(2) + ' / ' + ev.max.toFixed(2) + '</div><div class="lbl">Net Marks</div></div>' +
         '<div class="metric-box"><div class="val">' + ev.correct + '</div><div class="lbl">Correct</div></div>' +
         '<div class="metric-box"><div class="val">' + ev.wrong + '</div><div class="lbl">Wrong</div></div>' +
         '<div class="metric-box"><div class="val">' + (data.questions.length - ev.answered) + '</div><div class="lbl">Skipped</div></div>' +
         '</div>';
+      rHtml += '<div class="filter-bar">';
+      filterDefs.forEach(def => {
+        rHtml += '<button type="button" class="filter-chip ' + (state.filter === def[0] ? 'active' : '') + '" data-filter="' + def[0] + '">' + def[1] + '</button>';
+      });
+      rHtml += '</div>';
       resCard.innerHTML = rHtml;
+      resCard.querySelectorAll('[data-filter]').forEach(el => el.onclick = () => {
+        state.filter = el.dataset.filter;
+        const firstMatch = data.questions.findIndex((_, idx) => matchesFilter(idx));
+        if (firstMatch >= 0) state.current = firstMatch;
+        render();
+      });
+      bindNav('res-retake-btn', resetExamAttempt);
     }
-    palEl.innerHTML = pHtml;
-    palEl.querySelectorAll('[data-pal]').forEach(el => el.onclick = () => { state.current = Number(el.dataset.pal); render(); });
+
+    updateTimersUi();
+    saveState();
   }
 
   function advanceSection() {
@@ -796,30 +1149,68 @@ object MockTestExporter {
   function finishExam() {
     if (state.submitted) return;
     state.submitted = true;
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Submitted';
     render();
   }
 
   function buildPrintSheet() {
     let p = '<h1>' + esc(data.title) + '</h1><p>' + esc(subEl.textContent) + '</p><hr>';
     data.questions.forEach((q, idx) => {
-      p += '<div class="print-q"><strong>Q' + (idx + 1) + '. ' + esc(q.questionText) + '</strong><ul>';
-      q.options.forEach((o, oi) => p += '<li>' + String.fromCharCode(65 + oi) + '. ' + esc(o) + '</li>');
+      p += '<div class="print-q"><strong>Q' + (idx + 1) + '.</strong> ' + renderRichText(q.questionText) + '<ul>';
+      q.options.forEach((o, oi) => p += '<li>' + String.fromCharCode(65 + oi) + '. ' + renderInline(esc(o)) + '</li>');
       p += '</ul></div>';
     });
     p += '<div class="print-key"><h2>Answer Key &amp; Explanations</h2>';
     data.questions.forEach((q, idx) => {
       const key = (q.correctIndices || []).map(i => String.fromCharCode(65 + i)).join(', ');
-      p += '<p><strong>Q' + (idx + 1) + ' (' + esc(q.topic) + '): ' + key + '</strong><br>' + esc(q.explanation) + '</p>';
+      p += '<div style="margin-bottom:10px;"><strong>Q' + (idx + 1) + (q.topic ? ' (' + esc(q.topic) + ')' : '') + ': ' + key + '</strong><div>' + renderRichText(q.explanation) + '</div></div>';
     });
     p += '</div>';
     document.getElementById('print-sheet').innerHTML = p;
   }
 
-  document.getElementById('theme-btn').onclick = () => document.body.classList.toggle('light');
+  themeBtn.onclick = () => {
+    document.body.classList.toggle('light');
+    try { localStorage.setItem('opened_html_theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (_) {}
+    syncThemeControls();
+  };
+  fontBtn.onclick = () => {
+    state.fontScaleIndex = (state.fontScaleIndex + 1) % fontScales.length;
+    syncThemeControls();
+    saveState();
+  };
+  timerPill.onclick = () => {
+    if (state.timeRemaining <= 120) return;
+    state.hideTimer = !state.hideTimer;
+    updateTimersUi();
+  };
+  backdropEl.onclick = () => setPaletteOpen(false);
   document.getElementById('print-btn').onclick = () => { buildPrintSheet(); window.print(); };
   submitBtn.onclick = () => { if (confirm('Submit mock exam now?')) finishExam(); };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && state.paletteOpen) { setPaletteOpen(false); return; }
+    if (e.key === 'ArrowRight' || e.key === 'n' || e.key === 'N') {
+      if (state.current < data.questions.length - 1 && canAccessQuestion(state.current + 1)) { state.current++; render(); }
+    } else if (e.key === 'ArrowLeft' || e.key === 'p' || e.key === 'P') {
+      if (state.current > 0 && canAccessQuestion(state.current - 1)) { state.current--; render(); }
+    } else if (!state.submitted && (e.key === 'f' || e.key === 'F')) {
+      if (state.flagged.has(state.current)) state.flagged.delete(state.current); else state.flagged.add(state.current);
+      render();
+    } else if (!state.submitted && ['1','2','3','4'].includes(e.key)) {
+      const oi = Number(e.key) - 1;
+      const q = data.questions[state.current];
+      if (q && oi < q.options.length) {
+        const cur = state.answers[state.current] ? [...state.answers[state.current]] : [];
+        if (q.isMultiSelect) {
+          const pos = cur.indexOf(oi);
+          if (pos >= 0) cur.splice(pos, 1); else cur.push(oi);
+          state.answers[state.current] = cur.sort((a,b) => a - b);
+        } else state.answers[state.current] = [oi];
+        render();
+      }
+    }
+  });
 
   setInterval(() => {
     if (state.submitted) return;
@@ -830,10 +1221,8 @@ object MockTestExporter {
     }
     if (state.timeRemaining === 0) finishExam();
     else {
-      timerPill.textContent = '⏱ ' + fmt(state.timeRemaining);
-      if (data.strictSectionTimers && ranges.length) {
-        secTimerPill.textContent = ranges[state.sectionIndex].name + ': ' + fmt(state.sectionRemaining);
-      }
+      updateTimersUi();
+      if (state.timeRemaining % 5 === 0) saveState();
     }
   }, 1000);
 
