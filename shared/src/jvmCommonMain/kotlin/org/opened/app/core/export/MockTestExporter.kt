@@ -246,7 +246,7 @@ object MockTestExporter {
             if (test.targetExamName.isNotBlank()) append("${test.targetExamName} • ")
             append("${test.examCategory.name} • ${sortedQuestions.size} Questions • ${test.timeLimitMinutes} mins")
             if (pattern != null) {
-                append(" • Marking: +${formatNum(pattern.defaultPositiveMarks)} / -${formatNum(pattern.defaultNegativeMarks)}")
+                append(" • Marking: +${formatNum(pattern.defaultPositiveMarks)} / -${formatNum(pattern.defaultNegativeMarks)} (Skip: 0)")
             }
         }
         appendBlock(examMeta, PdfFont.ITALIC, 9.5f, 14f)
@@ -400,7 +400,11 @@ object MockTestExporter {
     }
 
     private fun formatNum(value: Float): String {
-        return if (value % 1f == 0f) value.toInt().toString() else String.format(Locale.US, "%.2f", value)
+        if (!value.isFinite()) return "0"
+        val rounded = java.math.BigDecimal.valueOf(value.toDouble())
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+        if (rounded.abs() < java.math.BigDecimal("0.005")) return "0"
+        return rounded.stripTrailingZeros().toPlainString()
     }
 
     /**
@@ -787,8 +791,14 @@ object MockTestExporter {
   const fontMenuEl = document.getElementById('font-menu');
   const submitBtn = document.getElementById('submit-btn');
 
+  function fmtMark(v) {
+    const n = Math.round(Number(v || 0) * 100) / 100;
+    if (Math.abs(n) < 0.005) return '0';
+    return Math.abs(n - Math.trunc(n)) < 0.005 ? String(Math.trunc(n)) : n.toFixed(2).replace(/0$/, '').replace(/\.$/, '');
+  }
+
   titleEl.textContent = data.title;
-  subEl.textContent = [data.targetExamName || data.category, data.questions.length + ' Qs', '+' + data.defaultPositiveMarks + ' / -' + data.defaultNegativeMarks].filter(Boolean).join(' • ');
+  subEl.textContent = [data.targetExamName || data.category, data.questions.length + ' Qs', '+' + fmtMark(data.defaultPositiveMarks) + ' / -' + fmtMark(data.defaultNegativeMarks)].filter(Boolean).join(' • ');
 
   function fmt(sec) {
     const s = Math.max(0, sec | 0);
@@ -1034,7 +1044,7 @@ object MockTestExporter {
     }
     if (q.isMultiSelect) html += '<span class="badge amber">Multi-Select</span>';
     if (q.positiveMarks !== 1 || q.negativeMarks > 0) {
-      html += '<span class="badge">+' + q.positiveMarks + ' / -' + q.negativeMarks + '</span>';
+      html += '<span class="badge">+' + fmtMark(q.positiveMarks) + ' / -' + fmtMark(q.negativeMarks) + '</span>';
     }
     html += '</div>';
     if (!state.submitted) {
@@ -1177,7 +1187,7 @@ object MockTestExporter {
       rHtml += '<h2 style="margin:0;font-size:18px;">Score: ' + ev.pct + '%</h2>';
       rHtml += '<button type="button" id="res-retake-btn">Retake Exam</button></div>';
       rHtml += '<div class="metrics">' +
-        '<div class="metric-box"><div class="val">' + ev.raw.toFixed(2) + ' / ' + ev.max.toFixed(2) + '</div><div class="lbl">Net Marks</div></div>' +
+        '<div class="metric-box"><div class="val">' + fmtMark(ev.raw) + ' / ' + fmtMark(ev.max) + '</div><div class="lbl">Net Marks</div></div>' +
         '<div class="metric-box"><div class="val">' + ev.correct + '</div><div class="lbl">Correct</div></div>' +
         '<div class="metric-box"><div class="val">' + ev.wrong + '</div><div class="lbl">Wrong</div></div>' +
         '<div class="metric-box"><div class="val">' + (data.questions.length - ev.answered) + '</div><div class="lbl">Skipped</div></div>' +

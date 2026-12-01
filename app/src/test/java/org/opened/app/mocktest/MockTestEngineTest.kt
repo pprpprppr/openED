@@ -18,7 +18,22 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.opened.app.ui.mocktest.MockTestPatternDraft
+import org.opened.app.ui.mocktest.NegativePenaltyMode
+import org.opened.app.ui.mocktest.SectionMarkingOverride
+import org.opened.app.ui.mocktest.computeBreakEvenGuessPercent
+import org.opened.app.ui.mocktest.detectPenaltyMode
+import org.opened.app.ui.mocktest.draftFromExamPatternPreset
+import org.opened.app.ui.mocktest.filterDecimalMarkInput
+import org.opened.app.ui.mocktest.formatBreakEvenGuessRule
+import org.opened.app.ui.mocktest.formatExamMarksShort
+import org.opened.app.ui.mocktest.formatPatternDraftSummary
+import org.opened.app.ui.mocktest.parseNonNegativeMarkInput
+import org.opened.app.ui.mocktest.parsePositiveMarkInput
+import org.opened.app.ui.mocktest.resolveEffectiveExamPattern
+import org.opened.app.ui.mocktest.resolveNegativeMarks
 import org.junit.Test
 import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.AiProvider
@@ -1924,6 +1939,152 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertEquals(2, savedQs.count { it.sectionName == "Chemistry" })
         assertEquals(2, savedQs.count { it.sectionName == "Mathematics" })
         assertTrue(savedQs.all { it.positiveMarks == 4.0f && it.negativeMarks == 1.0f })
+    }
+
+    @Test
+    fun testCustomPositiveAndFractionNegativeMarkingDraftResolution() {
+        val defaultDraft = MockTestPatternDraft()
+        assertNull(
+            resolveEffectiveExamPattern(
+                draft = defaultDraft,
+                category = ExamCategory.GENERAL,
+                targetExamName = "",
+                questionCount = 20,
+                timeLimitMinutes = 30
+            )
+        )
+        assertEquals(
+            "+1 / -0 • Max 20 marks",
+            formatPatternDraftSummary(defaultDraft, ExamCategory.GENERAL, "", 20, 30)
+        )
+
+        // Custom positive marks without negative penalty (+4 / -0) must still create pattern
+        val posOnlyDraft = MockTestPatternDraft(
+            positiveMarks = 4.0f,
+            penaltyMode = NegativePenaltyMode.NONE,
+            hasCustomPositiveOverride = true
+        )
+        val posOnlyPattern = resolveEffectiveExamPattern(
+            draft = posOnlyDraft,
+            category = ExamCategory.UNIVERSITY,
+            targetExamName = "Custom Midterm",
+            questionCount = 25,
+            timeLimitMinutes = 60
+        )!!
+        assertEquals(4.0f, posOnlyPattern.defaultPositiveMarks, 0.01f)
+        assertEquals(0.0f, posOnlyPattern.defaultNegativeMarks, 0.01f)
+        assertEquals(100f, posOnlyPattern.maxMarks, 0.01f)
+        assertEquals("+4 / -0 • Max 100 marks", formatPatternDraftSummary(posOnlyDraft, ExamCategory.UNIVERSITY, "Custom Midterm", 25, 60))
+        assertNull(computeBreakEvenGuessPercent(4.0f, 0.0f))
+
+        // Fraction ratio computation (+2 with 1/3 penalty -> -0.67, break-even 25%)
+        assertEquals(0.67f, resolveNegativeMarks(2.0f, NegativePenaltyMode.THIRD), 0.01f)
+        assertEquals(1.0f, resolveNegativeMarks(4.0f, NegativePenaltyMode.QUARTER), 0.01f)
+        assertEquals(20, computeBreakEvenGuessPercent(4.0f, 1.0f))
+        assertEquals(25, computeBreakEvenGuessPercent(2.0f, 0.67f))
+        assertEquals("Unattempted: 0 • Guess break-even: >20% chance", formatBreakEvenGuessRule(4.0f, 1.0f))
+
+        // Preset penalty detection (UPSC 2 / 0.66 -> THIRD while preserving exact 0.66 until overridden)
+        val upsc = org.opened.app.core.database.model.ExamPatternCatalog.findPreset("UPSC Prelims Paper 1")!!
+        val upscDraft = draftFromExamPatternPreset(upsc)
+        assertEquals(NegativePenaltyMode.THIRD, upscDraft.penaltyMode)
+        val upscResolved = resolveEffectiveExamPattern(upscDraft, ExamCategory.COMPETITIVE, "UPSC Prelims Paper 1", 20, 40)!!
+        assertEquals(0.66f, upscResolved.defaultNegativeMarks, 0.01f)
+
+        // GATE CSE mixed section marks (+1.5 and +2) scale proportionally when changing penalty ratio,
+        // and allow single-section override cleanly
+        val gate = org.opened.app.core.database.model.ExamPatternCatalog.findPreset("GATE CSE")!!
+        val gateDraft = draftFromExamPatternPreset(gate)
+        val gateHalfDraft = gateDraft.copy(
+            penaltyMode = NegativePenaltyMode.HALF,
+            hasCustomPenaltyOverride = true
+        )
+        val gateHalfResolved = resolveEffectiveExamPattern(gateHalfDraft, ExamCategory.ENTRANCE, "GATE CSE", 20, 60)!!
+        assertEquals(0.75f, gateHalfResolved.sections.first { it.positiveMarks == 1.5f }.negativeMarks, 0.005f)
+        assertEquals(1.0f, gateHalfResolved.sections.first { it.positiveMarks == 2.0f }.negativeMarks, 0.005f)
+
+        val secOverrideDraft = gateDraft.copy(
+            sectionOverrides = mapOf("General Aptitude" to SectionMarkingOverride(positiveMarks = 5.0f, negativeMarks = 1.25f))
+        )
+        val secOverrideResolved = resolveEffectiveExamPattern(secOverrideDraft, ExamCategory.ENTRANCE, "GATE CSE", 20, 60)!!
+        val ga = secOverrideResolved.sections.first { it.name == "General Aptitude" }
+        assertEquals(5.0f, ga.positiveMarks, 0.01f)
+        assertEquals(1.25f, ga.negativeMarks, 0.01f)
+
+        // Input filtering & formatting helpers
+        assertEquals("1.25", filterDecimalMarkInput("1.2.5abc"))
+        assertEquals(1.5f, parsePositiveMarkInput("1.50")!!, 0.01f)
+        assertNull(parsePositiveMarkInput("0"))
+        assertEquals(0.0f, parseNonNegativeMarkInput("0")!!, 0.01f)
+        assertEquals("1.5", formatExamMarksShort(1.50f))
+        assertEquals("0.25", formatExamMarksShort(0.25f))
+        assertEquals("4", formatExamMarksShort(4.00f))
+        assertEquals(NegativePenaltyMode.CUSTOM, detectPenaltyMode(4.0f, 1.5f))
+    }
+
+    @Test
+    fun testGenerateFullMockTestWithCustomDecimalMarkingStampsQuestions() = runBlocking {
+        val repo = InMemoryMockTestRepository()
+        repo.saveStudyPath(
+            StudyPathEntity(
+                id = "p-custom-marks",
+                title = "Signals & Systems",
+                topic = "Fourier & Laplace Transforms",
+                userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
+                learningGoalsJson = "[]"
+            )
+        )
+        val customDraft = MockTestPatternDraft(
+            positiveMarks = 2.5f,
+            penaltyMode = NegativePenaltyMode.QUARTER,
+            hasCustomPositiveOverride = true
+        )
+        val pattern = resolveEffectiveExamPattern(
+            draft = customDraft,
+            category = ExamCategory.ENTRANCE,
+            targetExamName = "Custom Signals Quiz",
+            questionCount = 4,
+            timeLimitMinutes = 15
+        )!!
+        assertEquals(2.5f, pattern.defaultPositiveMarks, 0.01f)
+        assertEquals(0.63f, pattern.defaultNegativeMarks, 0.01f)
+
+        val seenPrompts = mutableListOf<String>()
+        val adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { prompt ->
+            seenPrompts.add(prompt)
+            val jsonItems = (1..4).joinToString(",") { i ->
+                """
+                {
+                  "section": "Core",
+                  "topic": "Transforms $i",
+                  "question": "Unique transform evaluation problem number $i?",
+                  "type": "SINGLE_CHOICE",
+                  "options": ["Opt A", "Opt B", "Opt C", "Opt D"],
+                  "correctIndex": 0,
+                  "correctAnswers": ["Opt A"],
+                  "explanation": "Derived from definition."
+                }
+                """.trimIndent()
+            }
+            AiCompletionResponse(text = """{"questions": [$jsonItems]}""", finishReason = "STOP")
+        }
+
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+        val created = engine.generateFullMockTest(
+            pathId = "p-custom-marks",
+            title = "Custom Marks Signals",
+            examCategory = ExamCategory.ENTRANCE,
+            targetExamName = "Custom Signals Quiz",
+            totalQuestions = 4,
+            timeLimitMinutes = 15,
+            examPattern = pattern
+        ).getOrThrow()
+
+        assertEquals(10.0f, created.maxMarks, 0.01f)
+        assertTrue(seenPrompts.any { it.contains("+2.50 / -0.63") || it.contains("+2.5 / -0.63") })
+        val savedQs = repo.getQuestionsForTest(created.id)
+        assertEquals(4, savedQs.size)
+        assertTrue(savedQs.all { it.positiveMarks == 2.5f && kotlin.math.abs(it.negativeMarks - 0.63f) < 0.01f })
     }
 
     private fun createEngineWithAdapter(

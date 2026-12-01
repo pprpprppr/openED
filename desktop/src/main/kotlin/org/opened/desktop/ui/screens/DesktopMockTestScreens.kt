@@ -209,7 +209,7 @@ fun DesktopMockTestListScreen(
         if (completedTests.isNotEmpty()) completedTests.map { it.score }.average().toInt() else 0
     }
 
-    val collapsedTopics = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedTopics = remember { mutableStateMapOf<String, Boolean>() }
     val groupedMockTests = remember(uiState.mockTests, uiState.groupingPaths) {
         val map = linkedMapOf<String, MutableList<MockTestEntity>>()
         val pathIdMap = mutableMapOf<String, String>()
@@ -354,7 +354,7 @@ fun DesktopMockTestListScreen(
                             val groupAvg = if (groupCompleted > 0) {
                                 group.tests.filter { it.status == MockTestStatus.COMPLETED }.map { it.score }.average().toInt()
                             } else 0
-                            val isExpanded = collapsedTopics[group.topicName] != true
+                            val isExpanded = expandedTopics[group.topicName] == true
 
                             item(key = "grp_${group.topicName}") {
                                 DesktopTopicHeader(
@@ -362,7 +362,7 @@ fun DesktopMockTestListScreen(
                                     completedTests = groupCompleted,
                                     avgScore = groupAvg,
                                     isExpanded = isExpanded,
-                                    onToggle = { collapsedTopics[group.topicName] = isExpanded },
+                                    onToggle = { expandedTopics[group.topicName] = !isExpanded },
                                     onNewTest = { viewModel.openCreateDialog(preselectedCourseId = group.pathId) }
                                 )
                             }
@@ -567,9 +567,12 @@ private fun DesktopMockTestCard(
                 val decodedPattern = remember(test.examPatternJson) {
                     ExamPatternCatalog.decodePattern(test.examPatternJson)
                 }
-                if (decodedPattern != null && decodedPattern.hasNegativeMarking()) {
+                if (decodedPattern != null && (decodedPattern.hasNegativeMarking() || kotlin.math.abs(decodedPattern.defaultPositiveMarks - 1.0f) >= 0.005f)) {
+                    val negPart = if (decodedPattern.defaultNegativeMarks > 0f) {
+                        "-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}"
+                    } else "-0"
                     AppBadge(
-                        text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}",
+                        text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/$negPart",
                         color = colors.secondary
                     )
                 }

@@ -151,7 +151,7 @@ fun MockTestListScreen(
         if (completedTests.isNotEmpty()) completedTests.map { it.score }.average().toInt() else 0
     }
 
-    val collapsedTopics = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedTopics = remember { mutableStateMapOf<String, Boolean>() }
     val groupedMockTests = remember(uiState.mockTests, uiState.groupingPaths) {
         val groups = mutableListOf<TopicTestGroup>()
         val map = linkedMapOf<String, MutableList<MockTestEntity>>()
@@ -298,7 +298,7 @@ fun MockTestListScreen(
                         val groupAvg = if (groupCompleted > 0) {
                             group.tests.filter { it.status == MockTestStatus.COMPLETED }.map { it.score }.average().toInt()
                         } else 0
-                        val isExpanded = collapsedTopics[group.topicName] != true
+                        val isExpanded = expandedTopics[group.topicName] == true
 
                         item(key = "header_${group.topicName}") {
                             TopicSectionHeaderCard(
@@ -307,7 +307,7 @@ fun MockTestListScreen(
                                 completedTests = groupCompleted,
                                 avgScore = groupAvg,
                                 isExpanded = isExpanded,
-                                onToggleExpand = { collapsedTopics[group.topicName] = isExpanded },
+                                onToggleExpand = { expandedTopics[group.topicName] = !isExpanded },
                                 onNewTestClick = { viewModel.openCreateDialog(preselectedCourseId = group.pathId) }
                             )
                         }
@@ -553,9 +553,12 @@ private fun MockTestCard(
                 val decodedPattern = remember(test.examPatternJson) {
                     ExamPatternCatalog.decodePattern(test.examPatternJson)
                 }
-                if (decodedPattern != null && decodedPattern.hasNegativeMarking()) {
+                if (decodedPattern != null && (decodedPattern.hasNegativeMarking() || kotlin.math.abs(decodedPattern.defaultPositiveMarks - 1.0f) >= 0.005f)) {
+                    val negPart = if (decodedPattern.defaultNegativeMarks > 0f) {
+                        "-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}"
+                    } else "-0"
                     AppBadge(
-                        text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}",
+                        text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/$negPart",
                         color = colors.secondary
                     )
                 }
@@ -881,7 +884,9 @@ fun CreateMockTestDialog(
                     onSelect = { category ->
                         selectedCategory = category
                         targetExamName = ""
-                        patternDraft = MockTestPatternDraft()
+                        if (patternDraft.selectedPresetId != null) {
+                            patternDraft = MockTestPatternDraft()
+                        }
                         timeLimitMinutes = (questionCount * category.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
                     },
                     scrollable = true
@@ -929,8 +934,23 @@ fun CreateMockTestDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.textPrimary
                             )
+                            val patternSummary = remember(
+                                patternDraft,
+                                selectedCategory,
+                                targetExamName,
+                                questionCount,
+                                timeLimitMinutes
+                            ) {
+                                formatPatternDraftSummary(
+                                    draft = patternDraft,
+                                    category = selectedCategory,
+                                    targetExamName = targetExamName.trim(),
+                                    questionCount = questionCount,
+                                    timeLimitMinutes = timeLimitMinutes
+                                )
+                            }
                             Text(
-                                text = if (patternDraft.negativeMarkingEnabled) "Negative marking enabled" else "Standard (+1 / 0)",
+                                text = patternSummary,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textMuted
                             )

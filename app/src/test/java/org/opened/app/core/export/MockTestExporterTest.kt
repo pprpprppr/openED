@@ -162,4 +162,36 @@ class MockTestExporterTest {
         assertFalse("Expired staged export should be deleted", oldFile.exists())
         assertTrue("Recent staged export should be kept", freshFile.exists())
     }
+
+    @Test
+    fun generatePdfAndHtmlPreserveCustomDecimalMarks() {
+        val pattern = org.opened.app.core.database.model.ExamPatternConfig(
+            patternId = "custom_entrance",
+            examName = "Custom Decimal Test",
+            examCategory = ExamCategory.ENTRANCE,
+            defaultPositiveMarks = 2.5f,
+            defaultNegativeMarks = 0.5f,
+            recommendedTotalQuestions = 2,
+            recommendedDurationMinutes = 10
+        )
+        val test = sampleTest().copy(
+            title = "Decimal Marking Test",
+            totalQuestions = 2,
+            maxMarks = 5f,
+            patternId = pattern.patternId,
+            examPatternJson = pattern.encode()
+        )
+        val questions = sampleQuestions(2).map {
+            it.copy(positiveMarks = 2.5f, negativeMarks = 0.5f)
+        }
+
+        val pdfText = MockTestExporter.generatePdfBytes(test, questions).toString(Charsets.ISO_8859_1)
+        assertTrue("Expected trimmed decimal marking in PDF", pdfText.contains("+2.5 / -0.5"))
+        assertTrue("Expected unattempted skip rule in PDF", pdfText.contains("Skip: 0"))
+
+        val html = MockTestExporter.generateInteractiveHtml(test, questions)
+        assertTrue(html.contains("function fmtMark"))
+        assertTrue(html.contains("\"defaultPositiveMarks\":2.5"))
+        assertTrue(html.contains("\"defaultNegativeMarks\":0.5"))
+    }
 }
