@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
@@ -570,14 +572,18 @@ private fun MockTestCard(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false }
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("Export PDF") },
-                        onClick = { showMenu = false; onExportPdf() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Export HTML") },
-                        onClick = { showMenu = false; onExportHtml() }
-                    )
+                    if (savedCount > 0) {
+                        DropdownMenuItem(
+                            text = { Text("Export PDF Paper") },
+                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = colors.primary) },
+                            onClick = { showMenu = false; onExportPdf() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export Interactive HTML") },
+                            leadingIcon = { Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = colors.secondary) },
+                            onClick = { showMenu = false; onExportHtml() }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Regenerate Questions") },
                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.primary) },
@@ -631,6 +637,31 @@ private fun MockTestCard(
         }
 
         Spacer(modifier = Modifier.height(spacing.sm))
+
+        if (savedCount > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                AppButton(
+                    text = "PDF Paper",
+                    onClick = onExportPdf,
+                    variant = AppButtonVariant.OUTLINED,
+                    leadingIcon = Icons.Default.PictureAsPdf,
+                    compactHeight = true,
+                    modifier = Modifier.weight(1f)
+                )
+                AppButton(
+                    text = "HTML Exam",
+                    onClick = onExportHtml,
+                    variant = AppButtonVariant.OUTLINED,
+                    leadingIcon = Icons.Default.OpenInBrowser,
+                    compactHeight = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(spacing.xs))
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),

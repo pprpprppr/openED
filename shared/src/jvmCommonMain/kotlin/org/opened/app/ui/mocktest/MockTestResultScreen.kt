@@ -123,14 +123,16 @@ fun MockTestResultScreen(
                     val hasQuestions = !uiState.testWithQuestions?.questions.isNullOrEmpty()
                     AppIconButton(
                         icon = Icons.Default.PictureAsPdf,
-                        contentDescription = "Export PDF",
+                        contentDescription = "Export PDF Paper",
                         enabled = hasQuestions,
+                        tint = if (hasQuestions) colors.primary else colors.textMuted,
                         onClick = { viewModel.prepareExport(MockTestExportFormat.PDF, launchFileExport) }
                     )
                     AppIconButton(
                         icon = Icons.Default.OpenInBrowser,
-                        contentDescription = "Export HTML",
+                        contentDescription = "Export Interactive HTML",
                         enabled = hasQuestions,
+                        tint = if (hasQuestions) colors.secondary else colors.textMuted,
                         onClick = { viewModel.prepareExport(MockTestExportFormat.HTML, launchFileExport) }
                     )
                 }
@@ -221,6 +223,51 @@ fun MockTestResultScreen(
                         val patternObj = ExamPatternCatalog.decodePattern(test.examPatternJson)
                         val scoreEval = uiState.testWithQuestions?.let { twq ->
                             ExamPatternCatalog.evaluateScore(twq.test, twq.questions, patternObj)
+                        }
+                        if (uiState.questions.isNotEmpty()) {
+                            item(key = "result_export_actions") {
+                                AppCard(
+                                    subtle = true,
+                                    contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Export & Share Exam",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "Save, share, or open offline PDF paper & interactive HTML exam.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(spacing.xs))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                                    ) {
+                                        AppButton(
+                                            text = "PDF Paper",
+                                            onClick = { viewModel.prepareExport(MockTestExportFormat.PDF, launchFileExport) },
+                                            variant = AppButtonVariant.TONAL,
+                                            leadingIcon = Icons.Default.PictureAsPdf,
+                                            compactHeight = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AppButton(
+                                            text = "HTML Exam",
+                                            onClick = { viewModel.prepareExport(MockTestExportFormat.HTML, launchFileExport) },
+                                            variant = AppButtonVariant.TONAL,
+                                            leadingIcon = Icons.Default.OpenInBrowser,
+                                            compactHeight = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (scoreEval != null && (patternObj != null || scoreEval.sectionSummaries.size > 1 || test.maxMarks > test.totalQuestions)) {
                             item(key = "section_eval") {

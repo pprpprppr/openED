@@ -1,15 +1,27 @@
 package org.opened.app.core.export
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.QuestionType
+import org.opened.app.ui.mocktest.MockTestExportFormat
+import org.opened.app.ui.mocktest.buildMockTestExportRequest
+import org.opened.app.ui.mocktest.formatExportSizeLabel
+import org.opened.app.ui.mocktest.pruneStaleExportFiles
+import org.opened.app.ui.mocktest.sanitizePlatformExportFileName
+import java.io.File
 
 class MockTestExporterTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private fun sampleTest(): MockTestEntity {
         return MockTestEntity(
@@ -94,5 +106,51 @@ class MockTestExporterTest {
         assertTrue(html.contains("positiveMarks"))
         assertTrue(html.contains("negativeMarks"))
         assertTrue(html.contains("Mechanics"))
+    }
+
+    @Test
+    fun buildMockTestExportRequestBuildsValidPdfAndHtmlRequests() {
+        val test = sampleTest()
+        val questions = sampleQuestions(2)
+
+        val pdfReq = buildMockTestExportRequest(test, questions, MockTestExportFormat.PDF)
+        assertEquals("application/pdf", pdfReq.mimeType)
+        assertEquals("pdf", pdfReq.extension)
+        assertTrue(pdfReq.suggestedFileName.endsWith("_mock_test.pdf"))
+        assertTrue(pdfReq.bytes.toString(Charsets.ISO_8859_1).startsWith("%PDF-1.4"))
+
+        val htmlReq = buildMockTestExportRequest(test, questions, MockTestExportFormat.HTML)
+        assertEquals("text/html", htmlReq.mimeType)
+        assertEquals("html", htmlReq.extension)
+        assertTrue(htmlReq.suggestedFileName.endsWith("_interactive_exam.html"))
+        assertTrue(htmlReq.bytes.toString(Charsets.UTF_8).startsWith("<!DOCTYPE html>"))
+    }
+
+    @Test
+    fun sanitizePlatformExportFileNameAndSizeFormattingHandleEdgeCases() {
+        assertEquals("test_mock_.pdf", sanitizePlatformExportFileName("../../evil/test:mock?.pdf"))
+        assertEquals("openED_export", sanitizePlatformExportFileName("   ...   "))
+        assertEquals("512 B", formatExportSizeLabel(512L))
+        assertEquals("2 KB", formatExportSizeLabel(2048L))
+        assertEquals("1.5 MB", formatExportSizeLabel((1.5 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun pruneStaleExportFilesDeletesExpiredButKeepsRecentFiles() {
+        val dir = tempFolder.newFolder("exports")
+        val now = 1_700_000_000_000L
+        val oldFile = File(dir, "old.pdf").apply {
+            writeText("old")
+            setLastModified(now - 25L * 60L * 60L * 1000L)
+        }
+        val freshFile = File(dir, "fresh.html").apply {
+            writeText("fresh")
+            setLastModified(now - 10L * 60L * 1000L)
+        }
+
+        pruneStaleExportFiles(dir, nowMillis = now)
+
+        assertFalse("Expired staged export should be deleted", oldFile.exists())
+        assertTrue("Recent staged export should be kept", freshFile.exists())
     }
 }
