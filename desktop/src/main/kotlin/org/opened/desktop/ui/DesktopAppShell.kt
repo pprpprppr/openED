@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.navigation.navArgument
 import org.opened.app.ui.designsystem.AppBadge
 import org.opened.app.ui.designsystem.AppButton
 import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppIconButton
 import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.navigation.Screen
 import org.opened.app.ui.theme.AppTheme
@@ -365,6 +368,38 @@ fun DesktopAppShell(
                             navController.navigate(Screen.MockTestList.createRoute(pathId))
                         }
                     )
+                }
+            }
+
+            if (layoutController.isWindowFullscreen && !isExamRoute) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, colors.border),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(spacing.sm)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = spacing.xs, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs)
+                    ) {
+                        AppIconButton(
+                            icon = Icons.Default.Minimize,
+                            contentDescription = "Minimize Window",
+                            tint = colors.textMuted,
+                            onClick = layoutController.onMinimizeWindow
+                        )
+                        AppButton(
+                            text = "Exit Full Screen",
+                            onClick = { layoutController.onSetWindowFullscreen(false) },
+                            leadingIcon = Icons.Default.FullscreenExit,
+                            variant = AppButtonVariant.OUTLINED,
+                            compactHeight = true
+                        )
+                    }
                 }
             }
         }

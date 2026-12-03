@@ -46,7 +46,9 @@ import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
+import androidx.compose.ui.window.WindowPlacement
 import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
+import org.opened.desktop.ui.DesktopWindowFullscreenCoordinator
 import org.opened.desktop.ui.theme.toAppThemePreset
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -188,6 +190,58 @@ class DesktopCoreTest {
         assertEquals(AppThemePreset.LINEN_LIGHT, DesktopThemeMode.LINEN_LIGHT.toAppThemePreset())
         assertEquals(AppThemePreset.SEPIA_LIGHT, DesktopThemeMode.SEPIA_LIGHT.toAppThemePreset())
         assertEquals(AppThemePreset.CLASSIC, DesktopThemeMode.EXISTING.toAppThemePreset())
+    }
+
+    @Test
+    fun `fullscreen coordinator preserves prior placement, exits on exam leave, and exits fullscreen before minimize`() {
+        val coordinator = DesktopWindowFullscreenCoordinator()
+
+        // Manual fullscreen while maximized must return to Maximized on exit or route leave
+        var placement = coordinator.toggleFullscreen(WindowPlacement.Maximized)
+        assertEquals(WindowPlacement.Fullscreen, placement)
+        assertEquals(WindowPlacement.Maximized, coordinator.setFullscreen(enabled = false, currentPlacement = placement))
+
+        // Manual fullscreen during exam exits automatically when leaving the exam route
+        placement = coordinator.onExamRouteStateChanged(
+            isTakingExam = true,
+            examDefaultFullscreen = false,
+            currentPlacement = WindowPlacement.Floating
+        )
+        assertEquals(WindowPlacement.Floating, placement)
+        placement = coordinator.toggleFullscreen(placement)
+        assertEquals(WindowPlacement.Fullscreen, placement)
+        placement = coordinator.onExamRouteStateChanged(
+            isTakingExam = false,
+            examDefaultFullscreen = false,
+            currentPlacement = placement
+        )
+        assertEquals(WindowPlacement.Floating, placement)
+
+        // Minimizing while in fullscreen releases fullscreen first so OS taskbar minimize works
+        val maximizedCoord = DesktopWindowFullscreenCoordinator()
+        placement = maximizedCoord.onExamRouteStateChanged(
+            isTakingExam = true,
+            examDefaultFullscreen = true,
+            currentPlacement = WindowPlacement.Maximized
+        )
+        assertEquals(WindowPlacement.Fullscreen, placement)
+
+        val (targetBeforeMin, exitedFirst) = maximizedCoord.prepareForMinimize(placement)
+        assertTrue(exitedFirst)
+        assertEquals(WindowPlacement.Maximized, targetBeforeMin)
+
+        // Stay in restored placement while still on exam route (no auto-re-trap into fullscreen)
+        placement = maximizedCoord.onExamRouteStateChanged(
+            isTakingExam = true,
+            examDefaultFullscreen = true,
+            currentPlacement = targetBeforeMin
+        )
+        assertEquals(WindowPlacement.Maximized, placement)
+
+        // When non-fullscreen already, minimize does not modify placement
+        val (samePlacement, exitedFromWindowed) = maximizedCoord.prepareForMinimize(placement)
+        assertFalse(exitedFromWindowed)
+        assertEquals(WindowPlacement.Maximized, samePlacement)
     }
 
     @Test

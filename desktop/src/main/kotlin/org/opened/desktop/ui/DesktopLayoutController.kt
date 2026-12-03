@@ -2,6 +2,7 @@ package org.opened.desktop.ui
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.window.WindowPlacement
 import org.opened.app.ui.designsystem.SelectionChipOption
 import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
@@ -14,6 +15,83 @@ val DESKTOP_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = listOf(
     SelectionChipOption(1.30f, "130%"),
     SelectionChipOption(1.50f, "150%")
 )
+
+/**
+ * Coordinates fullscreen entry, exit, route cleanup, and safe minimization so AWT
+ * exclusive fullscreen never traps the window or blocks OS taskbar minimization.
+ */
+class DesktopWindowFullscreenCoordinator(
+    initialPreFullscreenPlacement: WindowPlacement = WindowPlacement.Floating
+) {
+    var preFullscreenPlacement: WindowPlacement =
+        initialPreFullscreenPlacement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
+        private set
+
+    var autoExamFullscreenEntered: Boolean = false
+        private set
+
+    var wasExamRouteActive: Boolean = false
+        private set
+
+    fun setFullscreen(
+        enabled: Boolean,
+        currentPlacement: WindowPlacement
+    ): WindowPlacement {
+        if (enabled) {
+            if (currentPlacement != WindowPlacement.Fullscreen) {
+                preFullscreenPlacement = currentPlacement
+            }
+            return WindowPlacement.Fullscreen
+        }
+        return if (currentPlacement == WindowPlacement.Fullscreen) {
+            preFullscreenPlacement
+        } else {
+            currentPlacement
+        }
+    }
+
+    fun toggleFullscreen(currentPlacement: WindowPlacement): WindowPlacement =
+        setFullscreen(
+            enabled = currentPlacement != WindowPlacement.Fullscreen,
+            currentPlacement = currentPlacement
+        )
+
+    fun onExamRouteStateChanged(
+        isTakingExam: Boolean,
+        examDefaultFullscreen: Boolean,
+        currentPlacement: WindowPlacement
+    ): WindowPlacement {
+        if (isTakingExam) {
+            wasExamRouteActive = true
+            if (examDefaultFullscreen && !autoExamFullscreenEntered) {
+                autoExamFullscreenEntered = true
+                return setFullscreen(enabled = true, currentPlacement = currentPlacement)
+            }
+            return currentPlacement
+        }
+
+        val nextPlacement = if (wasExamRouteActive) {
+            setFullscreen(enabled = false, currentPlacement = currentPlacement)
+        } else {
+            currentPlacement
+        }
+        wasExamRouteActive = false
+        autoExamFullscreenEntered = false
+        return nextPlacement
+    }
+
+    /**
+     * Exits fullscreen before iconifying so OS window managers accept minimize cleanly.
+     * Returns `(targetPlacementBeforeMinimize, exitedFullscreenFirst)`.
+     */
+    fun prepareForMinimize(currentPlacement: WindowPlacement): Pair<WindowPlacement, Boolean> {
+        return if (currentPlacement == WindowPlacement.Fullscreen) {
+            setFullscreen(enabled = false, currentPlacement = currentPlacement) to true
+        } else {
+            currentPlacement to false
+        }
+    }
+}
 
 @Immutable
 data class DesktopLayoutController(
@@ -31,7 +109,8 @@ data class DesktopLayoutController(
     val onSetExamFontScale: (Float) -> Unit = {},
     val onSetExamDefaultFullscreen: (Boolean) -> Unit = {},
     val onSetWindowFullscreen: (Boolean) -> Unit = {},
-    val onToggleWindowFullscreen: () -> Unit = {}
+    val onToggleWindowFullscreen: () -> Unit = {},
+    val onMinimizeWindow: () -> Unit = {}
 )
 
 val LocalDesktopLayoutController = staticCompositionLocalOf { DesktopLayoutController() }

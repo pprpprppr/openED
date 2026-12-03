@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -732,6 +733,20 @@ fun DesktopTakeMockTestScreen(
     val activeQuestion = uiState.currentQuestion
     val hasModalOpen = uiState.showSubmitConfirmDialog || showExitDialog || questionPendingReport != null
 
+    LaunchedEffect(
+        activeQuestion != null && !uiState.isIncompleteGeneration,
+        showViewMenu,
+        showShortcutsDialog,
+        hasModalOpen,
+        layoutController.isWindowFullscreen
+    ) {
+        if (activeQuestion != null && !uiState.isIncompleteGeneration &&
+            !showViewMenu && !showShortcutsDialog && !hasModalOpen
+        ) {
+            runCatching { examFocusRequester.requestFocus() }
+        }
+    }
+
     Scaffold(
         containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -893,7 +908,10 @@ fun DesktopTakeMockTestScreen(
                                     onToggleDefaultFullscreen = {
                                         layoutController.onSetExamDefaultFullscreen(!layoutController.examDefaultFullscreen)
                                     },
-                                    onToggleFullscreen = layoutController.onToggleWindowFullscreen,
+                                    onToggleFullscreen = {
+                                        showViewMenu = false
+                                        layoutController.onToggleWindowFullscreen()
+                                    },
                                     onToggleTimer = {
                                         if (!isCriticalTime) hideTimer = !hideTimer
                                     }
@@ -917,12 +935,6 @@ fun DesktopTakeMockTestScreen(
                             compactHeight = true
                         )
                         AppIconButton(
-                            icon = if (layoutController.isWindowFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                            contentDescription = if (layoutController.isWindowFullscreen) "Exit Full Screen (F11)" else "Real Exam Full Screen (F11)",
-                            tint = if (layoutController.isWindowFullscreen) colors.primary else colors.textMuted,
-                            onClick = layoutController.onToggleWindowFullscreen
-                        )
-                        AppIconButton(
                             icon = Icons.AutoMirrored.Filled.HelpOutline,
                             contentDescription = "Exam Keyboard Shortcuts",
                             tint = colors.textMuted,
@@ -932,6 +944,29 @@ fun DesktopTakeMockTestScreen(
                             text = "Submit",
                             onClick = { viewModel.showSubmitConfirmation() },
                             compactHeight = true
+                        )
+                    }
+                    if (layoutController.isWindowFullscreen) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        AppIconButton(
+                            icon = Icons.Default.Minimize,
+                            contentDescription = "Minimize Window",
+                            tint = colors.textMuted,
+                            onClick = layoutController.onMinimizeWindow
+                        )
+                        AppButton(
+                            text = "Exit Full Screen",
+                            onClick = { layoutController.onSetWindowFullscreen(false) },
+                            leadingIcon = Icons.Default.FullscreenExit,
+                            variant = AppButtonVariant.OUTLINED,
+                            compactHeight = true
+                        )
+                    } else {
+                        AppIconButton(
+                            icon = Icons.Default.Fullscreen,
+                            contentDescription = "Real Exam Full Screen (F11)",
+                            tint = colors.textMuted,
+                            onClick = layoutController.onToggleWindowFullscreen
                         )
                     }
                 }
@@ -1452,7 +1487,8 @@ private fun ExamShortcutsHelpDialog(
             "Select Option A–D" to "1, 2, 3, 4",
             "Flag / Unflag Question" to "F",
             "Full Screen Mode" to "F11",
-            "Exit Full Screen / Exam" to "Esc (with safe confirmation)"
+            "Exit Full Screen" to "F11  or  Esc",
+            "Pause & Exit Exam" to "Esc (when windowed)"
         )
     }
     AlertDialog(

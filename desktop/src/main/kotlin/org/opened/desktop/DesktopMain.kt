@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import com.formdev.flatlaf.FlatDarkLaf
 import com.formdev.flatlaf.FlatLightLaf
 import java.awt.Window as AwtWindow
@@ -42,6 +43,7 @@ import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.desktop.ui.DesktopAppShell
 import org.opened.desktop.ui.DesktopLayoutController
+import org.opened.desktop.ui.DesktopWindowFullscreenCoordinator
 import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
 import java.awt.Color
@@ -78,7 +80,34 @@ fun main() {
         val scope = rememberCoroutineScope()
 
         var isReaderZenMode by remember { mutableStateOf(false) }
-        var autoExamFullscreenEntered by remember { mutableStateOf(false) }
+        val fullscreenCoordinator = remember { DesktopWindowFullscreenCoordinator() }
+        var pendingMinimizeAfterFullscreenExit by remember { mutableStateOf(false) }
+        var escapeKeyDownInWindow by remember { mutableStateOf(false) }
+
+        fun applyFullscreenEnabled(enabled: Boolean) {
+            pendingMinimizeAfterFullscreenExit = false
+            windowState.placement = fullscreenCoordinator.setFullscreen(
+                enabled = enabled,
+                currentPlacement = windowState.placement
+            )
+        }
+
+        fun requestMinimizeWindow() {
+            val (nextPlacement, exitedFullscreen) = fullscreenCoordinator.prepareForMinimize(windowState.placement)
+            if (exitedFullscreen) {
+                pendingMinimizeAfterFullscreenExit = true
+                windowState.placement = nextPlacement
+            } else {
+                pendingMinimizeAfterFullscreenExit = false
+                scope.launch {
+                    if (windowState.isMinimized) {
+                        windowState.isMinimized = false
+                        withFrameNanos { }
+                    }
+                    windowState.isMinimized = true
+                }
+            }
+        }
 
         LaunchedEffect(isWorkspaceRoute) {
             if (!isWorkspaceRoute && isReaderZenMode) {
@@ -87,14 +116,25 @@ fun main() {
         }
 
         LaunchedEffect(isTakingExam, userPrefs.examDefaultFullscreen) {
-            if (isTakingExam && userPrefs.examDefaultFullscreen && !autoExamFullscreenEntered) {
-                windowState.placement = WindowPlacement.Fullscreen
-                autoExamFullscreenEntered = true
-            } else if (!isTakingExam && autoExamFullscreenEntered) {
-                if (windowState.placement == WindowPlacement.Fullscreen) {
-                    windowState.placement = WindowPlacement.Floating
+            val nextPlacement = fullscreenCoordinator.onExamRouteStateChanged(
+                isTakingExam = isTakingExam,
+                examDefaultFullscreen = userPrefs.examDefaultFullscreen,
+                currentPlacement = windowState.placement
+            )
+            if (nextPlacement != windowState.placement) {
+                windowState.placement = nextPlacement
+            }
+        }
+
+        LaunchedEffect(windowState.placement, pendingMinimizeAfterFullscreenExit) {
+            if (pendingMinimizeAfterFullscreenExit && windowState.placement != WindowPlacement.Fullscreen) {
+                pendingMinimizeAfterFullscreenExit = false
+                withFrameNanos { }
+                if (windowState.isMinimized) {
+                    windowState.isMinimized = false
+                    withFrameNanos { }
                 }
-                autoExamFullscreenEntered = false
+                windowState.isMinimized = true
             }
         }
 
@@ -105,22 +145,30 @@ fun main() {
             state = windowState,
             title = "openED — PC Knowledge Studio",
             icon = appIcon,
+            onPreviewKeyEvent = { event ->
+                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                    escapeKeyDownInWindow = true
+                }
+                if (event.type == KeyEventType.KeyUp && event.key == Key.F11) {
+                    pendingMinimizeAfterFullscreenExit = false
+                    windowState.placement = fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                    true
+                } else {
+                    false
+                }
+            },
             onKeyEvent = { event ->
                 when {
-                    event.type == KeyEventType.KeyUp && event.key == Key.F11 -> {
-                        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
-                            WindowPlacement.Floating
-                        } else {
-                            WindowPlacement.Fullscreen
-                        }
-                        true
-                    }
                     event.type == KeyEventType.KeyUp && event.key == Key.Escape -> {
-                        if (isTakingExam) {
+                        val pressedInMainWindow = escapeKeyDownInWindow
+                        escapeKeyDownInWindow = false
+                        if (!pressedInMainWindow) {
                             false
                         } else if (windowState.placement == WindowPlacement.Fullscreen) {
-                            windowState.placement = WindowPlacement.Floating
+                            applyFullscreenEnabled(false)
                             true
+                        } else if (isTakingExam) {
+                            false
                         } else if (isWorkspaceRoute && isReaderZenMode) {
                             isReaderZenMode = false
                             true
@@ -201,18 +249,14 @@ fun main() {
                         scope.launch { container.preferencesStore.setExamDefaultFullscreen(enabled) }
                     },
                     onSetWindowFullscreen = { fullscreen ->
-                        windowState.placement = if (fullscreen) {
-                            WindowPlacement.Fullscreen
-                        } else {
-                            WindowPlacement.Floating
-                        }
+                        applyFullscreenEnabled(fullscreen)
                     },
                     onToggleWindowFullscreen = {
-                        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
-                            WindowPlacement.Floating
-                        } else {
-                            WindowPlacement.Fullscreen
-                        }
+                        pendingMinimizeAfterFullscreenExit = false
+                        windowState.placement = fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                    },
+                    onMinimizeWindow = {
+                        requestMinimizeWindow()
                     }
                 )
             }
