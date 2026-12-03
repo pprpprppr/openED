@@ -36,8 +36,12 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -68,6 +72,39 @@ import javax.swing.UIManager
 
 val LocalDesktopWindow = staticCompositionLocalOf<AwtWindow?> { null }
 
+/**
+ * Holds hoisted ViewModel, Lifecycle, and SaveableState owners above the decorated/borderless
+ * Window host split so swapping OS window hosts never destroys NavBackStackEntry lifecycles,
+ * ViewModels, exam timers, scratchpads, or saved UI state.
+ */
+internal class DesktopRootHostState : ViewModelStoreOwner, LifecycleOwner {
+    private val store = ViewModelStore()
+    private val lifecycleRegistry = LifecycleRegistry(this).apply {
+        currentState = Lifecycle.State.RESUMED
+    }
+
+    override val viewModelStore: ViewModelStore
+        get() = store
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
+
+    var activeSaveableRegistry by mutableStateOf(
+        SaveableStateRegistry(restoredValues = null) { true }
+    )
+        private set
+
+    fun snapshotSaveableState() {
+        val savedState = activeSaveableRegistry.performSave()
+        activeSaveableRegistry = SaveableStateRegistry(restoredValues = savedState) { true }
+    }
+
+    fun dispose() {
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        store.clear()
+    }
+}
+
 fun main() {
     runCatching {
         FlatDarkLaf.setup()
@@ -91,21 +128,13 @@ fun main() {
         val isTakingExam = currentRoute?.startsWith("take_mock_test") == true
         val scope = rememberCoroutineScope()
 
-        // Keep ViewModelStore, SaveableStateRegistry, and active transition flag hoisted above the
-        // Window host split so swapping between decorated and borderless full-screen windows never
-        // resets navigation state, exam timers, scratchpads, or active AI generation jobs.
-        val rootViewModelStore = remember { ViewModelStore() }
-        val rootViewModelStoreOwner = remember(rootViewModelStore) {
-            object : ViewModelStoreOwner {
-                override val viewModelStore: ViewModelStore = rootViewModelStore
-            }
-        }
-        DisposableEffect(rootViewModelStore) {
-            onDispose { rootViewModelStore.clear() }
-        }
-
-        var activeSaveableRegistry by remember {
-            mutableStateOf(SaveableStateRegistry(restoredValues = null) { true })
+        // Keep ViewModelStore, LifecycleOwner, SaveableStateRegistry, and active transition flag
+        // hoisted above the Window host split so swapping between decorated and borderless
+        // full-screen windows never destroys NavBackStackEntry lifecycles, resets navigation state,
+        // exam timers, scratchpads, or cancels active AI generation jobs.
+        val rootHostState = remember { DesktopRootHostState() }
+        DisposableEffect(rootHostState) {
+            onDispose { rootHostState.dispose() }
         }
         var activeAwtWindow by remember { mutableStateOf<AwtWindow?>(null) }
         var borderlessInitialPosition by remember { mutableStateOf<WindowPosition>(WindowPosition.PlatformDefault) }
@@ -143,8 +172,7 @@ fun main() {
                     }
                 }
                 windowHostSwapRef.set(true)
-                val savedState = activeSaveableRegistry.performSave()
-                activeSaveableRegistry = SaveableStateRegistry(restoredValues = savedState) { true }
+                rootHostState.snapshotSaveableState()
                 escapeKeyDownInWindow = false
                 useBorderlessWindow = nextUseBorderless
             }
@@ -361,8 +389,9 @@ fun main() {
                 borderlessOverride = userPrefs.borderlessEnabled
             ) {
                 CompositionLocalProvider(
-                    LocalSaveableStateRegistry provides activeSaveableRegistry,
-                    LocalViewModelStoreOwner provides rootViewModelStoreOwner,
+                    LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                    LocalLifecycleOwner provides rootHostState,
+                    LocalViewModelStoreOwner provides rootHostState,
                     LocalDesktopWindow provides window,
                     LocalDesktopLayoutController provides layoutController,
                     LocalOpenEdViewModelFactory provides container.viewModelFactory,

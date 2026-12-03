@@ -1,5 +1,47 @@
 package org.opened.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.scene.ComposeSceneContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.WindowPlacement
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.formdev.flatlaf.util.SystemFileChooser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -26,6 +68,7 @@ import org.opened.app.core.ai.provider.AiCapabilityRegistry
 import org.opened.app.core.ai.provider.TokenUsageTracker
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ExamCategory
+import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
@@ -35,31 +78,41 @@ import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.entity.SyncTombstoneEntity
 import org.opened.app.core.database.model.ChapterStatus
 import org.opened.app.core.datastore.UserPreferences
-import org.opened.app.core.platform.ApiKeyStore
-import org.opened.app.core.platform.UserPreferencesStore
-import com.formdev.flatlaf.util.SystemFileChooser
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.core.drive.SyncConflictResolution
+import org.opened.app.core.platform.ApiKeyStore
+import org.opened.app.core.platform.UserPreferencesStore
+import org.opened.app.ui.mocktest.MockTestListViewModel
+import org.opened.app.ui.mocktest.MockTestResultViewModel
 import org.opened.app.ui.mocktest.TakeMockTestViewModel
+import org.opened.app.ui.navigation.Screen
+import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
 import org.opened.app.ui.theme.AppThemePreset
 import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
-import androidx.compose.ui.window.WindowPlacement
 import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
 import org.opened.desktop.ui.DesktopFullscreenMode
 import org.opened.desktop.ui.DesktopLayoutController
 import org.opened.desktop.ui.DesktopWindowFullscreenCoordinator
+import org.opened.desktop.ui.LocalDesktopLayoutController
+import org.opened.desktop.ui.screens.DesktopMockTestListScreen
+import org.opened.desktop.ui.screens.DesktopMockTestResultScreen
+import org.opened.desktop.ui.screens.DesktopTakeMockTestScreen
+import org.opened.desktop.ui.theme.DesktopOpenEDTheme
 import org.opened.desktop.ui.theme.toAppThemePreset
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.sql.DriverManager
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import javax.swing.SwingUtilities
+import kotlin.reflect.KClass
 
 class DesktopCoreTest {
 
@@ -986,6 +1039,547 @@ class DesktopCoreTest {
         assertNotNull(err)
         assertEquals(BackupBundle.UNSUPPORTED_FORMAT_MESSAGE, err?.message)
         assertNotNull("Existing data must not be wiped when rejecting old backup", repo.getStudyPathWithModules("keep-me"))
+    }
+
+    @Test
+    fun `window host swap without hoisted lifecycle destroys NavBackStackEntry and DesktopRootHostState prevents crash`() {
+        fun buildNavContent(
+            navRef: AtomicReference<NavHostController?>,
+            includeSavedCounter: Boolean = false
+        ): @androidx.compose.runtime.Composable () -> Unit = {
+            val controller = rememberNavController().also { navRef.set(it) }
+            NavHost(navController = controller, startDestination = "home") {
+                composable("home") { Text("Home Screen") }
+                composable("take_mock_test/{testId}") { entry ->
+                    val count by rememberSaveable { mutableStateOf(42) }
+                    Text(
+                        if (includeSavedCounter) {
+                            "Exam ${entry.arguments?.getString("testId")} saved=$count"
+                        } else {
+                            "Exam ${entry.arguments?.getString("testId")}"
+                        }
+                    )
+                }
+            }
+        }
+
+        // Phase A: Reproducing v1.15.7 crash when each Window provides its own LifecycleOwner
+        val leakingNavRef = AtomicReference<NavHostController?>(null)
+        val unhoistedStore = ViewModelStore()
+        val unhoistedStoreOwner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = unhoistedStore
+        }
+        var unhoistedSaveable = SaveableStateRegistry(restoredValues = null) { true }
+
+        val win1LifecycleOwner = runOnSwingEdt {
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+                override val lifecycle: Lifecycle = registry
+            }
+        }
+        val scene1 = runOnSwingEdt {
+            HeadlessComposeHost(1024, 720) {
+                CompositionLocalProvider(
+                    LocalSaveableStateRegistry provides unhoistedSaveable,
+                    LocalLifecycleOwner provides win1LifecycleOwner,
+                    LocalViewModelStoreOwner provides unhoistedStoreOwner
+                ) {
+                    buildNavContent(leakingNavRef)()
+                }
+            }.also { it.render(0L) }
+        }
+        runOnSwingEdt {
+            leakingNavRef.get()!!.navigate("take_mock_test/t1")
+            scene1.render(16_000_000L)
+            scene1.render(32_000_000L)
+            scene1.close()
+            win1LifecycleOwner.registry.currentState = Lifecycle.State.DESTROYED
+            unhoistedSaveable = SaveableStateRegistry(restoredValues = unhoistedSaveable.performSave()) { true }
+        }
+
+        val win2LifecycleOwner = runOnSwingEdt {
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+                override val lifecycle: Lifecycle = registry
+            }
+        }
+        val crash = runCatching {
+            val scene2 = runOnSwingEdt {
+                HeadlessComposeHost(1024, 720) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides unhoistedSaveable,
+                        LocalLifecycleOwner provides win2LifecycleOwner,
+                        LocalViewModelStoreOwner provides unhoistedStoreOwner
+                    ) {
+                        NavHost(navController = leakingNavRef.get()!!, startDestination = "home") {
+                            composable("home") { Text("Home Screen") }
+                            composable("take_mock_test/{testId}") { Text("Exam") }
+                        }
+                    }
+                }.also { it.render(0L) }
+            }
+            runOnSwingEdt { scene2.close() }
+        }.exceptionOrNull()
+
+        runOnSwingEdt { unhoistedStore.clear() }
+        assertNotNull("Swapping windows with per-window LocalLifecycleOwner must reproduce NavBackStackEntry destruction crash", crash)
+        assertTrue(
+            "Expected NavBackStackEntry ViewModels destroyed error, got: ${crash?.message}",
+            crash!!.message.orEmpty().contains("NavBackStackEntry is destroyed")
+        )
+
+        // Phase B: With DesktopRootHostState hoisting LocalLifecycleOwner, LocalViewModelStoreOwner, and SaveableStateRegistry
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        val fixedNavRef = AtomicReference<NavHostController?>(null)
+        val firstWinLifecycle = runOnSwingEdt {
+            LifecycleRegistry(object : LifecycleOwner {
+                override val lifecycle: Lifecycle get() = error("unused")
+            }).apply { currentState = Lifecycle.State.RESUMED }
+        }
+        val fixedScene1 = runOnSwingEdt {
+            HeadlessComposeHost(1024, 720) {
+                CompositionLocalProvider(
+                    LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                    LocalLifecycleOwner provides rootHostState,
+                    LocalViewModelStoreOwner provides rootHostState
+                ) {
+                    buildNavContent(fixedNavRef, includeSavedCounter = true)()
+                }
+            }.also { it.render(0L) }
+        }
+        runOnSwingEdt {
+            fixedNavRef.get()!!.navigate("take_mock_test/t1")
+            fixedScene1.render(16_000_000L)
+            fixedScene1.render(32_000_000L)
+            rootHostState.snapshotSaveableState()
+            fixedScene1.close()
+            // Underlying native Window/ComposeContainer transitions to DESTROYED during host swap
+            firstWinLifecycle.currentState = Lifecycle.State.DESTROYED
+        }
+
+        val fixedScene2 = runOnSwingEdt {
+            HeadlessComposeHost(1024, 720) {
+                CompositionLocalProvider(
+                    LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                    LocalLifecycleOwner provides rootHostState,
+                    LocalViewModelStoreOwner provides rootHostState
+                ) {
+                    val controller = fixedNavRef.get()!!
+                    NavHost(navController = controller, startDestination = "home") {
+                        composable("home") { Text("Home Screen") }
+                        composable("take_mock_test/{testId}") { entry ->
+                            val count by rememberSaveable { mutableStateOf(42) }
+                            Text("Exam ${entry.arguments?.getString("testId")} saved=$count")
+                        }
+                    }
+                }
+            }.also {
+                it.render(48_000_000L)
+                it.render(64_000_000L)
+            }
+        }
+        try {
+            val texts = runOnSwingEdt { collectSemanticsTexts(fixedScene2) }
+            assertTrue("Expected restored exam destination after window host swap, got $texts", texts.any { it.contains("Exam t1 saved=42") })
+            assertEquals(
+                Lifecycle.State.RESUMED,
+                runOnSwingEdt { fixedNavRef.get()!!.currentBackStackEntry?.lifecycle?.currentState }
+            )
+        } finally {
+            runOnSwingEdt {
+                fixedScene2.close()
+                rootHostState.dispose()
+            }
+        }
+    }
+
+    @Test
+    fun `mock test list Start Exam Resume Exam and View Solutions survive borderless window swaps without crashing`() = runBlocking {
+        val dbFile = File(tempFolder.root, "mock_test_ui_flow.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val engine = createTestAiEngine(repo)
+
+        val path = StudyPathEntity(
+            id = "path-ui",
+            title = "Cloud DevOps",
+            topic = "Cloud DevOps",
+            userLevel = "INTERMEDIATE",
+            learningGoalsJson = "[]"
+        )
+        val module = ModuleEntity("mod-ui", "path-ui", "Reliability", 0, "SLIs & SLOs")
+        val chapter = ChapterEntity("chap-ui", "mod-ui", "path-ui", "SLI Formulas", 0)
+        repo.saveStudyPathWithModules(path, listOf(module to listOf(chapter)))
+
+        suspend fun seedTest(id: String, title: String, status: MockTestStatus, score: Int = 0, answered: Int = 0) {
+            val test = MockTestEntity(
+                id = id,
+                pathId = "path-ui",
+                title = title,
+                examCategory = ExamCategory.CERTIFICATION,
+                targetExamName = "DevOps Cert",
+                totalQuestions = 2,
+                timeLimitMinutes = 15,
+                status = status,
+                score = score,
+                totalCorrect = if (status == MockTestStatus.COMPLETED) 1 else 0,
+                totalAnswered = answered,
+                timeSpentSeconds = if (status == MockTestStatus.NOT_STARTED) 0 else 45,
+                completedAt = if (status == MockTestStatus.COMPLETED) System.currentTimeMillis() else 0L
+            )
+            val q1 = MockTestQuestionEntity(
+                id = "$id-q1",
+                testId = id,
+                questionIndex = 0,
+                topic = "SLIs",
+                questionText = "Which formula computes availability SLI?",
+                optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("Non-5xx / Total valid", "200 / Total", "100 / Total", "Errors / 200")),
+                correctOptionIndex = 0,
+                userSelectedOption = if (status == MockTestStatus.NOT_STARTED) -1 else 0,
+                userSelectedAnswers = if (status == MockTestStatus.NOT_STARTED) emptyList() else listOf("Non-5xx / Total valid"),
+                explanation = "Standard availability excludes 5xx server failures.",
+                questionType = QuestionType.SINGLE_CHOICE,
+                correctAnswers = listOf("Non-5xx / Total valid")
+            )
+            val q2 = MockTestQuestionEntity(
+                id = "$id-q2",
+                testId = id,
+                questionIndex = 1,
+                topic = "SLOs",
+                questionText = "What backs error budgets?",
+                optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("100% minus SLO", "0%", "Latency p50", "None")),
+                correctOptionIndex = 0,
+                userSelectedOption = if (status == MockTestStatus.COMPLETED) 1 else -1,
+                userSelectedAnswers = if (status == MockTestStatus.COMPLETED) listOf("0%") else emptyList(),
+                explanation = "Error budget equals 100% minus the SLO target.",
+                questionType = QuestionType.SINGLE_CHOICE,
+                correctAnswers = listOf("100% minus SLO")
+            )
+            repo.saveMockTestWithQuestions(test, listOf(q1, q2))
+        }
+
+        seedTest("mt-done", "Completed Exam", MockTestStatus.COMPLETED, score = 50, answered = 2)
+        seedTest("mt-resume", "In Progress Exam", MockTestStatus.IN_PROGRESS, answered = 1)
+        seedTest("mt-start", "Fresh Exam", MockTestStatus.NOT_STARTED, answered = 0)
+        repo.recordMockTestAttempt(
+            MockTestAttemptEntity(
+                id = "att-0",
+                testId = "mt-done",
+                pathId = "path-ui",
+                title = "Baseline Exam",
+                examCategory = ExamCategory.CERTIFICATION.name,
+                scorePercentage = 40,
+                rawMarks = 0.8f,
+                maxMarks = 2f,
+                totalQuestions = 2,
+                totalCorrect = 1,
+                totalAnswered = 2,
+                timeSpentSeconds = 60,
+                topicBreakdownJson = MockTestAttemptEntity.encodeTopicBreakdown(
+                    listOf(
+                        org.opened.app.core.database.entity.TopicAttemptStats("SLIs", 1, 1, 30, 0),
+                        org.opened.app.core.database.entity.TopicAttemptStats("SLOs", 0, 1, 30, 0)
+                    )
+                ),
+                completedAt = System.currentTimeMillis() - 3_600_000L
+            )
+        )
+        repo.recordMockTestAttempt(
+            MockTestAttemptEntity(
+                id = "att-1",
+                testId = "mt-done",
+                pathId = "path-ui",
+                title = "Completed Exam",
+                examCategory = ExamCategory.CERTIFICATION.name,
+                scorePercentage = 50,
+                rawMarks = 1f,
+                maxMarks = 2f,
+                totalQuestions = 2,
+                totalCorrect = 1,
+                totalAnswered = 2,
+                timeSpentSeconds = 45,
+                topicBreakdownJson = MockTestAttemptEntity.encodeTopicBreakdown(
+                    listOf(
+                        org.opened.app.core.database.entity.TopicAttemptStats("SLIs", 1, 1, 20, 0),
+                        org.opened.app.core.database.entity.TopicAttemptStats("SLOs", 0, 1, 25, 0)
+                    )
+                ),
+                completedAt = System.currentTimeMillis()
+            )
+        )
+
+        val testVmFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+                return when (modelClass) {
+                    MockTestListViewModel::class -> MockTestListViewModel(repo, engine) as T
+                    TakeMockTestViewModel::class -> TakeMockTestViewModel(repo, engine) as T
+                    MockTestResultViewModel::class -> MockTestResultViewModel(repo, engine) as T
+                    else -> throw IllegalArgumentException("Unexpected ViewModel class: ${modelClass.qualifiedName}")
+                }
+            }
+        }
+
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        val fullscreenCoordinator = DesktopWindowFullscreenCoordinator(mode = DesktopFullscreenMode.BORDERLESS_WINDOW)
+        var navController: NavHostController? = null
+        var transitioning = false
+        var activeScene: HeadlessComposeHost? = null
+        var frameClockNanos = 0L
+
+        fun renderHostScene(isBorderlessHost: Boolean): HeadlessComposeHost {
+            val layoutController = DesktopLayoutController(
+                examDefaultFullscreen = true,
+                isWindowFullscreen = isBorderlessHost,
+                isWindowHostTransitioning = { transitioning },
+                onSetWindowFullscreen = {}
+            )
+            return HeadlessComposeHost(1280, 820) {
+                DesktopOpenEDTheme(
+                    themeMode = if (isBorderlessHost) DesktopThemeMode.ZEN_DARK else DesktopThemeMode.MODERN_DARK,
+                    borderlessOverride = isBorderlessHost
+                ) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                        LocalLifecycleOwner provides rootHostState,
+                        LocalViewModelStoreOwner provides rootHostState,
+                        LocalDesktopLayoutController provides layoutController,
+                        LocalOpenEdViewModelFactory provides testVmFactory
+                    ) {
+                        val controller = navController ?: rememberNavController().also { navController = it }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            NavHost(navController = controller, startDestination = "mock_tests/") {
+                                composable("mock_tests/") {
+                                    DesktopMockTestListScreen(
+                                        pathId = "",
+                                        onNavigateBack = null,
+                                        onTakeTest = { testId ->
+                                            controller.navigate(Screen.TakeMockTest.createRoute(testId))
+                                        },
+                                        onViewResult = { testId ->
+                                            controller.navigate(Screen.MockTestResult.createRoute(testId))
+                                        }
+                                    )
+                                }
+                                composable(
+                                    route = Screen.TakeMockTest.route,
+                                    arguments = listOf(navArgument("testId") { type = NavType.StringType })
+                                ) { entry ->
+                                    val testId = entry.arguments?.getString("testId").orEmpty()
+                                    DesktopTakeMockTestScreen(
+                                        testId = testId,
+                                        onNavigateBack = { controller.popBackStack() },
+                                        onTestSubmitted = { completedId ->
+                                            controller.navigate(Screen.MockTestResult.createRoute(completedId)) {
+                                                popUpTo(Screen.TakeMockTest.route) { inclusive = true }
+                                            }
+                                        }
+                                    )
+                                }
+                                composable(
+                                    route = Screen.MockTestResult.route,
+                                    arguments = listOf(navArgument("testId") { type = NavType.StringType })
+                                ) { entry ->
+                                    val testId = entry.arguments?.getString("testId").orEmpty()
+                                    DesktopMockTestResultScreen(
+                                        testId = testId,
+                                        onNavigateBack = { controller.popBackStack() },
+                                        onRetakeTest = { retakeId ->
+                                            controller.navigate(Screen.TakeMockTest.createRoute(retakeId)) {
+                                                popUpTo(Screen.MockTestResult.route) { inclusive = true }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        fun pumpUntil(maxFrames: Int = 50, predicate: (List<String>) -> Boolean) {
+            repeat(maxFrames) {
+                var matched = false
+                runOnSwingEdt {
+                    frameClockNanos += 16_000_000L
+                    activeScene!!.render(frameClockNanos)
+                    matched = predicate(collectSemanticsTexts(activeScene!!))
+                }
+                if (matched) return
+                Thread.sleep(20)
+            }
+            val finalTexts = runOnSwingEdt { collectSemanticsTexts(activeScene!!) }
+            throw AssertionError("Timed out waiting for UI state. Visible semantics texts: $finalTexts")
+        }
+
+        fun swapWindowHost(enteringExam: Boolean) {
+            fullscreenCoordinator.onExamRouteStateChanged(
+                isTakingExam = enteringExam,
+                examDefaultFullscreen = true,
+                currentPlacement = WindowPlacement.Floating
+            )
+            val borderless = fullscreenCoordinator.usesBorderlessWindow
+            runOnSwingEdt {
+                transitioning = true
+                rootHostState.snapshotSaveableState()
+                activeScene?.close()
+                activeScene = renderHostScene(isBorderlessHost = borderless)
+                frameClockNanos += 16_000_000L
+                activeScene!!.render(frameClockNanos)
+                transitioning = false
+            }
+        }
+
+        try {
+            runOnSwingEdt {
+                activeScene = renderHostScene(isBorderlessHost = false)
+            }
+            pumpUntil { texts -> texts.any { it.contains("Cloud DevOps") } }
+            runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "Cloud DevOps" } }
+            pumpUntil { texts ->
+                texts.contains("View Solutions") && texts.contains("Start Exam") && texts.contains("Resume Exam")
+            }
+
+            // 1. Click "View Solutions" on completed exam (regular window, no swap)
+            runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "View Solutions" } }
+            pumpUntil { texts -> texts.contains("Exam Results") && texts.contains("FINAL SCORE") && texts.contains("50%") }
+
+            // Return to Exam Prep list and expand group again
+            runOnSwingEdt { navController!!.popBackStack() }
+            pumpUntil { texts -> texts.any { it.contains("Cloud DevOps") } }
+            if (!runOnSwingEdt { collectSemanticsTexts(activeScene!!).contains("Start Exam") }) {
+                runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "Cloud DevOps" } }
+                pumpUntil { texts -> texts.contains("Start Exam") && texts.contains("Resume Exam") }
+            }
+
+            // 2. Click "Start Exam" -> triggers decorated -> borderless window swap
+            runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "Start Exam" } }
+            pumpUntil { navController?.currentBackStackEntry?.destination?.route?.startsWith("take_mock_test") == true }
+            swapWindowHost(enteringExam = true)
+            pumpUntil { texts -> texts.contains("Finish & Submit") && texts.any { it.startsWith("Q1 / 2") } }
+            assertEquals(Lifecycle.State.RESUMED, runOnSwingEdt { navController!!.currentBackStackEntry?.lifecycle?.currentState })
+
+            // Exit back -> triggers borderless -> decorated window swap
+            runOnSwingEdt { navController!!.popBackStack() }
+            swapWindowHost(enteringExam = false)
+            pumpUntil { texts -> texts.any { it.contains("Cloud DevOps") } }
+            if (!runOnSwingEdt { collectSemanticsTexts(activeScene!!).contains("Resume Exam") }) {
+                runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "Cloud DevOps" } }
+                pumpUntil { texts -> texts.contains("Resume Exam") }
+            }
+
+            // 3. Click "Resume Exam" -> triggers decorated -> borderless window swap, then submit -> results swap back
+            runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "Resume Exam" } }
+            pumpUntil { navController?.currentBackStackEntry?.destination?.route?.startsWith("take_mock_test") == true }
+            swapWindowHost(enteringExam = true)
+            pumpUntil { texts -> texts.contains("Finish & Submit") && texts.any { it.startsWith("Q1 / 2") } }
+
+            runOnSwingEdt { clickSemanticsNode(activeScene!!) { it == "Finish & Submit" } }
+            pumpUntil { texts -> texts.contains("Submit Mock Exam?") }
+            runOnSwingEdt { clickLastSemanticsNode(activeScene!!) { it == "Submit" } }
+            pumpUntil { navController?.currentBackStackEntry?.destination?.route?.startsWith("mock_test_result") == true }
+            swapWindowHost(enteringExam = false)
+            pumpUntil { texts -> texts.contains("Exam Results") && texts.contains("FINAL SCORE") }
+        } finally {
+            runOnSwingEdt {
+                activeScene?.close()
+                rootHostState.dispose()
+            }
+        }
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    private class HeadlessComposeHost(
+        width: Int = 1280,
+        height: Int = 820,
+        content: @androidx.compose.runtime.Composable () -> Unit
+    ) {
+        private val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+        private val composeCanvas = surface.canvas.asComposeCanvas()
+        val semanticsOwners = mutableListOf<SemanticsOwner>()
+
+        private val hostPlatformContext = object : PlatformContext by PlatformContext.Empty {
+            override val semanticsOwnerListener = object : PlatformContext.SemanticsOwnerListener {
+                override fun onSemanticsOwnerAppended(semanticsOwner: SemanticsOwner) {
+                    semanticsOwners.add(semanticsOwner)
+                }
+
+                override fun onSemanticsOwnerRemoved(semanticsOwner: SemanticsOwner) {
+                    semanticsOwners.remove(semanticsOwner)
+                }
+
+                override fun onSemanticsChange(semanticsOwner: SemanticsOwner) {}
+                override fun onLayoutChange(semanticsOwner: SemanticsOwner, semanticsNodeId: Int) {}
+            }
+        }
+
+        private val scene = CanvasLayersComposeScene(
+            density = Density(1f),
+            size = IntSize(width, height),
+            coroutineContext = Dispatchers.Main,
+            composeSceneContext = object : ComposeSceneContext {
+                override val platformContext: PlatformContext = hostPlatformContext
+            }
+        ).apply {
+            setContent(content)
+        }
+
+        fun render(nanoTime: Long) {
+            scene.render(composeCanvas, nanoTime)
+        }
+
+        fun close() {
+            scene.close()
+            surface.close()
+        }
+    }
+
+    private fun <T> runOnSwingEdt(block: () -> T): T {
+        if (SwingUtilities.isEventDispatchThread()) return block()
+        var result: T? = null
+        var error: Throwable? = null
+        SwingUtilities.invokeAndWait {
+            try {
+                result = block()
+            } catch (t: Throwable) {
+                error = t
+            }
+        }
+        error?.let { throw it }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    private fun collectSemanticsTexts(scene: HeadlessComposeHost): List<String> {
+        return scene.semanticsOwners.flatMap { owner ->
+            owner.getAllSemanticsNodes(mergingEnabled = false).flatMap { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            }
+        }
+    }
+
+    private fun clickSemanticsNode(scene: HeadlessComposeHost, predicate: (String) -> Boolean) {
+        val target = findClickableSemanticsNodes(scene, predicate).firstOrNull()
+            ?: error("Could not find clickable node matching predicate; visible=${collectSemanticsTexts(scene)}")
+        target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
+    }
+
+    private fun clickLastSemanticsNode(scene: HeadlessComposeHost, predicate: (String) -> Boolean) {
+        val target = findClickableSemanticsNodes(scene, predicate).lastOrNull()
+            ?: error("Could not find clickable node matching predicate; visible=${collectSemanticsTexts(scene)}")
+        target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke()
+    }
+
+    private fun findClickableSemanticsNodes(
+        scene: HeadlessComposeHost,
+        predicate: (String) -> Boolean
+    ): List<SemanticsNode> {
+        return scene.semanticsOwners.flatMap { owner ->
+            owner.getAllSemanticsNodes(mergingEnabled = true).filter { node ->
+                node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { predicate(it.text) }
+            }
+        }
     }
 
     private fun createTestAiEngine(repo: DesktopOpenEDRepository): AiLearningEngine {
