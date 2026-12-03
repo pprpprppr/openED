@@ -17,15 +17,45 @@ val DESKTOP_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = listOf(
 )
 
 /**
- * Coordinates fullscreen entry, exit, route cleanup, and safe minimization.
- * On Linux X11/Wayland (e.g. Cinnamon/Muffin, GNOME/Mutter), OpenJDK's
- * `X11GraphicsDevice.setFullScreenWindow` (`WindowPlacement.Fullscreen`) can trap
- * windows in fullscreen without restoring bounds or decorations, so Linux uses
- * safe OS-managed `WindowPlacement.Maximized` focus mode instead.
+ * Platform strategy for presenting true full screen on desktop without OpenJDK
+ * exclusive-fullscreen lockups while keeping native OS window chrome normally.
+ */
+enum class DesktopFullscreenMode {
+    /**
+     * Linux (X11/Wayland) and Windows swap temporarily to an undecorated, maximized
+     * Window host so no OS titlebar appears and exiting destroys the undecorated frame
+     * cleanly without triggering OpenJDK `X11GraphicsDevice.setFullScreenWindow`.
+     */
+    BORDERLESS_WINDOW,
+
+    /**
+     * macOS enters native Spaces fullscreen (`WindowPlacement.Fullscreen`).
+     */
+    NATIVE_EXCLUSIVE;
+
+    companion object {
+        fun defaultForOs(osName: String = System.getProperty("os.name").orEmpty()): DesktopFullscreenMode {
+            return if (
+                osName.contains("mac", ignoreCase = true) ||
+                osName.contains("darwin", ignoreCase = true)
+            ) {
+                NATIVE_EXCLUSIVE
+            } else {
+                BORDERLESS_WINDOW
+            }
+        }
+    }
+}
+
+/**
+ * Coordinates fullscreen entry, exit, route cleanup, and safe minimization across desktop OSes.
+ * Preserves pre-fullscreen regular-window placement (`Floating` vs `Maximized`), drives
+ * borderless window swapping on Linux and Windows via [usesBorderlessWindow], and retains
+ * native Spaces fullscreen on macOS.
  */
 class DesktopWindowFullscreenCoordinator(
     initialPreFullscreenPlacement: WindowPlacement = WindowPlacement.Floating,
-    private val useExclusiveFullscreenPlacement: Boolean = !isLinuxDesktopOs()
+    val mode: DesktopFullscreenMode = DesktopFullscreenMode.defaultForOs()
 ) {
     var preFullscreenPlacement: WindowPlacement =
         initialPreFullscreenPlacement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
@@ -33,6 +63,9 @@ class DesktopWindowFullscreenCoordinator(
 
     var isFullscreen: Boolean = false
         private set
+
+    val usesBorderlessWindow: Boolean
+        get() = isFullscreen && mode == DesktopFullscreenMode.BORDERLESS_WINDOW
 
     var autoExamFullscreenEntered: Boolean = false
         private set
@@ -49,27 +82,16 @@ class DesktopWindowFullscreenCoordinator(
                 preFullscreenPlacement = currentPlacement
             }
             isFullscreen = true
-            return if (useExclusiveFullscreenPlacement) {
+            return if (mode == DesktopFullscreenMode.NATIVE_EXCLUSIVE) {
                 WindowPlacement.Fullscreen
             } else {
-                WindowPlacement.Maximized
+                preFullscreenPlacement
             }
         }
 
         val wasActive = isFullscreen || currentPlacement == WindowPlacement.Fullscreen
         isFullscreen = false
-        if (!wasActive) {
-            return currentPlacement
-        }
-        return if (
-            currentPlacement == WindowPlacement.Fullscreen ||
-            useExclusiveFullscreenPlacement ||
-            currentPlacement == WindowPlacement.Maximized
-        ) {
-            preFullscreenPlacement
-        } else {
-            currentPlacement
-        }
+        return if (wasActive) preFullscreenPlacement else currentPlacement
     }
 
     fun toggleFullscreen(currentPlacement: WindowPlacement): WindowPlacement {
@@ -105,21 +127,16 @@ class DesktopWindowFullscreenCoordinator(
     }
 
     /**
-     * Exits exclusive fullscreen before iconifying so OS window managers accept minimize cleanly.
-     * In non-exclusive focus mode (Linux), no exclusive lock exists so OS minimize works in place.
-     * Returns `(targetPlacementBeforeMinimize, exitedExclusiveFullscreenFirst)`.
+     * Exits active fullscreen/borderless presentation before iconifying so the window
+     * always minimizes on the standard decorated OS window host cleanly.
+     * Returns `(targetPlacementBeforeMinimize, exitedFullscreenFirst)`.
      */
     fun prepareForMinimize(currentPlacement: WindowPlacement): Pair<WindowPlacement, Boolean> {
-        return if (useExclusiveFullscreenPlacement && currentPlacement == WindowPlacement.Fullscreen) {
+        return if (isFullscreen || currentPlacement == WindowPlacement.Fullscreen) {
             setFullscreen(enabled = false, currentPlacement = currentPlacement) to true
         } else {
             currentPlacement to false
         }
-    }
-
-    companion object {
-        fun isLinuxDesktopOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean =
-            osName.contains("linux", ignoreCase = true)
     }
 }
 
@@ -132,6 +149,7 @@ data class DesktopLayoutController(
     val examFontScale: Float = 1.0f,
     val examDefaultFullscreen: Boolean = false,
     val isWindowFullscreen: Boolean = false,
+    val isWindowHostTransitioning: () -> Boolean = { false },
     val onSetReaderWidthPreset: (ReaderWidthPreset) -> Unit = {},
     val onSetReaderFontScale: (Float) -> Unit = {},
     val onSetReaderZenMode: (Boolean) -> Unit = {},

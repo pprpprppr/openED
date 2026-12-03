@@ -3,13 +3,17 @@ package org.opened.desktop
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -20,14 +24,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.first
@@ -51,6 +62,7 @@ import java.awt.Dimension
 import java.awt.GradientPaint
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.imageio.ImageIO
 import javax.swing.UIManager
 
@@ -68,7 +80,7 @@ fun main() {
     val container = DesktopAppContainer()
 
     application {
-        val windowState = rememberWindowState(width = 1320.dp, height = 860.dp)
+        val regularWindowState = rememberWindowState(width = 1320.dp, height = 860.dp)
         val appIcon = remember { BitmapPainter(createOpenEdAppIcon().toComposeImageBitmap()) }
         val userPrefs by container.preferencesStore.userPreferencesFlow.collectAsState(initial = UserPreferences())
         val themeMode by container.preferencesStore.desktopThemeModeFlow.collectAsState(initial = DesktopThemeMode.MODERN_DARK)
@@ -79,16 +91,66 @@ fun main() {
         val isTakingExam = currentRoute?.startsWith("take_mock_test") == true
         val scope = rememberCoroutineScope()
 
+        // Keep ViewModelStore, SaveableStateRegistry, and active transition flag hoisted above the
+        // Window host split so swapping between decorated and borderless full-screen windows never
+        // resets navigation state, exam timers, scratchpads, or active AI generation jobs.
+        val rootViewModelStore = remember { ViewModelStore() }
+        val rootViewModelStoreOwner = remember(rootViewModelStore) {
+            object : ViewModelStoreOwner {
+                override val viewModelStore: ViewModelStore = rootViewModelStore
+            }
+        }
+        DisposableEffect(rootViewModelStore) {
+            onDispose { rootViewModelStore.clear() }
+        }
+
+        var activeSaveableRegistry by remember {
+            mutableStateOf(SaveableStateRegistry(restoredValues = null) { true })
+        }
+        var activeAwtWindow by remember { mutableStateOf<AwtWindow?>(null) }
+        var borderlessInitialPosition by remember { mutableStateOf<WindowPosition>(WindowPosition.PlatformDefault) }
+        var borderlessInitialSize by remember { mutableStateOf(DpSize(1280.dp, 800.dp)) }
+
         var isReaderZenMode by remember { mutableStateOf(false) }
         val fullscreenCoordinator = remember { DesktopWindowFullscreenCoordinator() }
         var isWindowFullscreen by remember { mutableStateOf(false) }
+        var useBorderlessWindow by remember { mutableStateOf(false) }
         var pendingMinimizeAfterFullscreenExit by remember { mutableStateOf(false) }
         var escapeKeyDownInWindow by remember { mutableStateOf(false) }
+        val windowHostSwapRef = remember { AtomicBoolean(false) }
+        val checkWindowHostTransitioning = remember { { windowHostSwapRef.get() } }
 
         fun applyPlacementAndSyncFullscreen(nextPlacement: WindowPlacement) {
-            isWindowFullscreen = fullscreenCoordinator.isFullscreen
-            if (nextPlacement != windowState.placement) {
-                windowState.placement = nextPlacement
+            val nextFullscreen = fullscreenCoordinator.isFullscreen
+            val nextUseBorderless = fullscreenCoordinator.usesBorderlessWindow
+            if (nextUseBorderless != useBorderlessWindow) {
+                if (nextUseBorderless) {
+                    val bounds = runCatching { activeAwtWindow?.graphicsConfiguration?.bounds }.getOrNull()
+                    if (bounds != null) {
+                        val insetX = (bounds.width / 8).coerceIn(24, 96)
+                        val insetY = (bounds.height / 8).coerceIn(24, 96)
+                        borderlessInitialPosition = WindowPosition(
+                            x = (bounds.x + insetX).dp,
+                            y = (bounds.y + insetY).dp
+                        )
+                        borderlessInitialSize = DpSize(
+                            width = (bounds.width * 0.8f).toInt().coerceIn(800, 1440).dp,
+                            height = (bounds.height * 0.8f).toInt().coerceIn(560, 960).dp
+                        )
+                    } else {
+                        borderlessInitialPosition = WindowPosition.PlatformDefault
+                        borderlessInitialSize = DpSize(1280.dp, 800.dp)
+                    }
+                }
+                windowHostSwapRef.set(true)
+                val savedState = activeSaveableRegistry.performSave()
+                activeSaveableRegistry = SaveableStateRegistry(restoredValues = savedState) { true }
+                escapeKeyDownInWindow = false
+                useBorderlessWindow = nextUseBorderless
+            }
+            isWindowFullscreen = nextFullscreen
+            if (!nextUseBorderless && nextPlacement != regularWindowState.placement) {
+                regularWindowState.placement = nextPlacement
             }
         }
 
@@ -97,25 +159,101 @@ fun main() {
             applyPlacementAndSyncFullscreen(
                 fullscreenCoordinator.setFullscreen(
                     enabled = enabled,
-                    currentPlacement = windowState.placement
+                    currentPlacement = regularWindowState.placement
                 )
             )
         }
 
         fun requestMinimizeWindow() {
-            val (nextPlacement, exitedFullscreen) = fullscreenCoordinator.prepareForMinimize(windowState.placement)
+            val (nextPlacement, exitedFullscreen) = fullscreenCoordinator.prepareForMinimize(regularWindowState.placement)
             if (exitedFullscreen) {
                 pendingMinimizeAfterFullscreenExit = true
                 applyPlacementAndSyncFullscreen(nextPlacement)
             } else {
                 pendingMinimizeAfterFullscreenExit = false
                 scope.launch {
-                    if (windowState.isMinimized) {
-                        windowState.isMinimized = false
+                    if (regularWindowState.isMinimized) {
+                        regularWindowState.isMinimized = false
                         withFrameNanos { }
                     }
-                    windowState.isMinimized = true
+                    regularWindowState.isMinimized = true
                 }
+            }
+        }
+
+        fun handleWindowPreviewKeyEvent(event: KeyEvent): Boolean {
+            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                escapeKeyDownInWindow = true
+            }
+            return if (event.type == KeyEventType.KeyUp && event.key == Key.F11) {
+                pendingMinimizeAfterFullscreenExit = false
+                applyPlacementAndSyncFullscreen(
+                    fullscreenCoordinator.toggleFullscreen(regularWindowState.placement)
+                )
+                true
+            } else {
+                false
+            }
+        }
+
+        fun handleWindowKeyEvent(event: KeyEvent): Boolean {
+            return when {
+                event.type == KeyEventType.KeyUp && event.key == Key.Escape -> {
+                    val pressedInMainWindow = escapeKeyDownInWindow
+                    escapeKeyDownInWindow = false
+                    if (!pressedInMainWindow) {
+                        false
+                    } else if (fullscreenCoordinator.isFullscreen || regularWindowState.placement == WindowPlacement.Fullscreen) {
+                        applyFullscreenEnabled(false)
+                        true
+                    } else if (isTakingExam) {
+                        false
+                    } else if (isWorkspaceRoute && isReaderZenMode) {
+                        isReaderZenMode = false
+                        true
+                    } else {
+                        navController.popBackStack()
+                        true
+                    }
+                }
+                else -> false
+            }
+        }
+
+        LaunchedEffect(themeMode) {
+            runCatching {
+                if (!themeMode.isDark) {
+                    FlatLightLaf.setup()
+                } else {
+                    FlatDarkLaf.setup()
+                }
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            runCatching {
+                val plans = container.repository.getAllExamPlans()
+                val activeReminderPlans = plans.filter { it.reminderEnabled }
+                if (activeReminderPlans.isNotEmpty()) {
+                    val todayKey = StudyPlanScheduler.formatDateKey(System.currentTimeMillis())
+                    val primary = activeReminderPlans.minByOrNull { it.targetExamDateMillis } ?: return@runCatching
+                    val tasks = container.repository.getTasksForPlanFlow(primary.id).first()
+                    val dueCount = tasks.count { !it.isCompleted && it.scheduledDateKey <= todayKey }
+                    val daysLeft = StudyPlanScheduler.daysRemaining(primary.targetExamDateMillis)
+                    if (dueCount > 0) {
+                        showDesktopTrayReminder(
+                            title = "openED Exam Countdown: ${primary.examName}",
+                            message = "$daysLeft day(s) left • $dueCount study block(s) due today"
+                        )
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(useBorderlessWindow) {
+            if (windowHostSwapRef.get()) {
+                withFrameNanos { }
+                windowHostSwapRef.set(false)
             }
         }
 
@@ -129,96 +267,36 @@ fun main() {
             val nextPlacement = fullscreenCoordinator.onExamRouteStateChanged(
                 isTakingExam = isTakingExam,
                 examDefaultFullscreen = userPrefs.examDefaultFullscreen,
-                currentPlacement = windowState.placement
+                currentPlacement = regularWindowState.placement
             )
             applyPlacementAndSyncFullscreen(nextPlacement)
         }
 
-        LaunchedEffect(windowState.placement, pendingMinimizeAfterFullscreenExit) {
-            if (pendingMinimizeAfterFullscreenExit && windowState.placement != WindowPlacement.Fullscreen) {
+        LaunchedEffect(useBorderlessWindow, regularWindowState.placement, pendingMinimizeAfterFullscreenExit) {
+            if (
+                pendingMinimizeAfterFullscreenExit &&
+                !useBorderlessWindow &&
+                regularWindowState.placement != WindowPlacement.Fullscreen
+            ) {
                 pendingMinimizeAfterFullscreenExit = false
                 withFrameNanos { }
-                if (windowState.isMinimized) {
-                    windowState.isMinimized = false
+                withFrameNanos { }
+                if (regularWindowState.isMinimized) {
+                    regularWindowState.isMinimized = false
                     withFrameNanos { }
                 }
-                windowState.isMinimized = true
+                regularWindowState.isMinimized = true
             }
         }
 
-        Window(
-            onCloseRequest = {
-                exitApplication()
-            },
-            state = windowState,
-            title = "openED — PC Knowledge Studio",
-            icon = appIcon,
-            onPreviewKeyEvent = { event ->
-                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
-                    escapeKeyDownInWindow = true
-                }
-                if (event.type == KeyEventType.KeyUp && event.key == Key.F11) {
-                    pendingMinimizeAfterFullscreenExit = false
-                    applyPlacementAndSyncFullscreen(
-                        fullscreenCoordinator.toggleFullscreen(windowState.placement)
-                    )
-                    true
-                } else {
-                    false
-                }
-            },
-            onKeyEvent = { event ->
-                when {
-                    event.type == KeyEventType.KeyUp && event.key == Key.Escape -> {
-                        val pressedInMainWindow = escapeKeyDownInWindow
-                        escapeKeyDownInWindow = false
-                        if (!pressedInMainWindow) {
-                            false
-                        } else if (fullscreenCoordinator.isFullscreen || windowState.placement == WindowPlacement.Fullscreen) {
-                            applyFullscreenEnabled(false)
-                            true
-                        } else if (isTakingExam) {
-                            false
-                        } else if (isWorkspaceRoute && isReaderZenMode) {
-                            isReaderZenMode = false
-                            true
-                        } else {
-                            navController.popBackStack()
-                            true
-                        }
-                    }
-                    else -> false
-                }
-            }
-        ) {
-            window.minimumSize = Dimension(960, 620)
-
-            LaunchedEffect(themeMode) {
-                runCatching {
-                    if (!themeMode.isDark) {
-                        FlatLightLaf.setup()
-                    } else {
-                        FlatDarkLaf.setup()
-                    }
-                }
-            }
-
-            LaunchedEffect(Unit) {
-                runCatching {
-                    val plans = container.repository.getAllExamPlans()
-                    val activeReminderPlans = plans.filter { it.reminderEnabled }
-                    if (activeReminderPlans.isNotEmpty()) {
-                        val todayKey = StudyPlanScheduler.formatDateKey(System.currentTimeMillis())
-                        val primary = activeReminderPlans.minByOrNull { it.targetExamDateMillis } ?: return@runCatching
-                        val tasks = container.repository.getTasksForPlanFlow(primary.id).first()
-                        val dueCount = tasks.count { !it.isCompleted && it.scheduledDateKey <= todayKey }
-                        val daysLeft = StudyPlanScheduler.daysRemaining(primary.targetExamDateMillis)
-                        if (dueCount > 0) {
-                            showDesktopTrayReminder(
-                                title = "openED Exam Countdown: ${primary.examName}",
-                                message = "$daysLeft day(s) left • $dueCount study block(s) due today"
-                            )
-                        }
+        val renderWindowContent: @Composable FrameWindowScope.() -> Unit = {
+            LaunchedEffect(window) {
+                activeAwtWindow = window
+                window.minimumSize = Dimension(960, 620)
+                if (useBorderlessWindow) {
+                    runCatching {
+                        window.toFront()
+                        window.requestFocus()
                     }
                 }
             }
@@ -231,7 +309,7 @@ fun main() {
                 userPrefs.examFontScale,
                 userPrefs.examDefaultFullscreen,
                 isWindowFullscreen,
-                windowState.placement
+                regularWindowState.placement
             ) {
                 DesktopLayoutController(
                     readerWidthPreset = ReaderWidthPreset.fromId(userPrefs.readerWidthPreset),
@@ -240,7 +318,8 @@ fun main() {
                     examWidthPreset = ExamWidthPreset.fromId(userPrefs.examWidthPreset),
                     examFontScale = userPrefs.examFontScale.coerceIn(0.80f, 1.50f),
                     examDefaultFullscreen = userPrefs.examDefaultFullscreen,
-                    isWindowFullscreen = isWindowFullscreen || windowState.placement == WindowPlacement.Fullscreen,
+                    isWindowFullscreen = isWindowFullscreen || regularWindowState.placement == WindowPlacement.Fullscreen,
+                    isWindowHostTransitioning = checkWindowHostTransitioning,
                     onSetReaderWidthPreset = { preset ->
                         scope.launch { container.preferencesStore.setReaderWidthPreset(preset.id) }
                     },
@@ -265,7 +344,7 @@ fun main() {
                     onToggleWindowFullscreen = {
                         pendingMinimizeAfterFullscreenExit = false
                         applyPlacementAndSyncFullscreen(
-                            fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                            fullscreenCoordinator.toggleFullscreen(regularWindowState.placement)
                         )
                     },
                     onMinimizeWindow = {
@@ -282,6 +361,8 @@ fun main() {
                 borderlessOverride = userPrefs.borderlessEnabled
             ) {
                 CompositionLocalProvider(
+                    LocalSaveableStateRegistry provides activeSaveableRegistry,
+                    LocalViewModelStoreOwner provides rootViewModelStoreOwner,
                     LocalDesktopWindow provides window,
                     LocalDesktopLayoutController provides layoutController,
                     LocalOpenEdViewModelFactory provides container.viewModelFactory,
@@ -333,6 +414,40 @@ fun main() {
                     }
                 }
             }
+        }
+
+        if (useBorderlessWindow) {
+            val borderlessWindowState = rememberWindowState(
+                placement = WindowPlacement.Maximized,
+                position = borderlessInitialPosition,
+                size = borderlessInitialSize
+            )
+            Window(
+                onCloseRequest = {
+                    exitApplication()
+                },
+                state = borderlessWindowState,
+                title = "openED — PC Knowledge Studio",
+                icon = appIcon,
+                undecorated = true,
+                resizable = true,
+                onPreviewKeyEvent = ::handleWindowPreviewKeyEvent,
+                onKeyEvent = ::handleWindowKeyEvent,
+                content = renderWindowContent
+            )
+        } else {
+            Window(
+                onCloseRequest = {
+                    exitApplication()
+                },
+                state = regularWindowState,
+                title = "openED — PC Knowledge Studio",
+                icon = appIcon,
+                undecorated = false,
+                onPreviewKeyEvent = ::handleWindowPreviewKeyEvent,
+                onKeyEvent = ::handleWindowKeyEvent,
+                content = renderWindowContent
+            )
         }
     }
 }

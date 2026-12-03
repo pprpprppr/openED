@@ -48,6 +48,8 @@ import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
 import androidx.compose.ui.window.WindowPlacement
 import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
+import org.opened.desktop.ui.DesktopFullscreenMode
+import org.opened.desktop.ui.DesktopLayoutController
 import org.opened.desktop.ui.DesktopWindowFullscreenCoordinator
 import org.opened.desktop.ui.theme.toAppThemePreset
 import java.io.ByteArrayInputStream
@@ -194,12 +196,13 @@ class DesktopCoreTest {
 
     @Test
     fun `fullscreen coordinator preserves prior placement, exits on exam leave, and exits fullscreen before minimize`() {
-        val coordinator = DesktopWindowFullscreenCoordinator(useExclusiveFullscreenPlacement = true)
+        val coordinator = DesktopWindowFullscreenCoordinator(mode = DesktopFullscreenMode.NATIVE_EXCLUSIVE)
 
         // Manual fullscreen while maximized must return to Maximized on exit or route leave
         var placement = coordinator.toggleFullscreen(WindowPlacement.Maximized)
         assertEquals(WindowPlacement.Fullscreen, placement)
         assertTrue(coordinator.isFullscreen)
+        assertFalse(coordinator.usesBorderlessWindow)
         placement = coordinator.setFullscreen(enabled = false, currentPlacement = placement)
         assertEquals(WindowPlacement.Maximized, placement)
         assertFalse(coordinator.isFullscreen)
@@ -223,7 +226,7 @@ class DesktopCoreTest {
         assertFalse(coordinator.isFullscreen)
 
         // Minimizing while in fullscreen releases fullscreen first so OS taskbar minimize works
-        val maximizedCoord = DesktopWindowFullscreenCoordinator(useExclusiveFullscreenPlacement = true)
+        val maximizedCoord = DesktopWindowFullscreenCoordinator(mode = DesktopFullscreenMode.NATIVE_EXCLUSIVE)
         placement = maximizedCoord.onExamRouteStateChanged(
             isTakingExam = true,
             examDefaultFullscreen = true,
@@ -252,43 +255,57 @@ class DesktopCoreTest {
     }
 
     @Test
-    fun `linux desktop fullscreen avoids X11 exclusive fullscreen and cleanly exits and minimizes`() {
-        assertTrue(DesktopWindowFullscreenCoordinator.isLinuxDesktopOs("Linux"))
-        assertFalse(DesktopWindowFullscreenCoordinator.isLinuxDesktopOs("Windows 11"))
+    fun `borderless fullscreen mode on Linux and Windows swaps window host without exclusive placement lock`() {
+        assertEquals(DesktopFullscreenMode.BORDERLESS_WINDOW, DesktopFullscreenMode.defaultForOs("Linux"))
+        assertEquals(DesktopFullscreenMode.BORDERLESS_WINDOW, DesktopFullscreenMode.defaultForOs("Windows 11"))
+        assertEquals(DesktopFullscreenMode.BORDERLESS_WINDOW, DesktopFullscreenMode.defaultForOs("Windows 10"))
+        assertEquals(DesktopFullscreenMode.NATIVE_EXCLUSIVE, DesktopFullscreenMode.defaultForOs("Mac OS X"))
+        assertEquals(DesktopFullscreenMode.NATIVE_EXCLUSIVE, DesktopFullscreenMode.defaultForOs("Darwin"))
+        assertFalse(DesktopLayoutController().isWindowHostTransitioning())
 
-        val linuxCoord = DesktopWindowFullscreenCoordinator(useExclusiveFullscreenPlacement = false)
+        val borderlessCoord = DesktopWindowFullscreenCoordinator(mode = DesktopFullscreenMode.BORDERLESS_WINDOW)
 
-        // Entering fullscreen on Linux uses Maximized rather than X11 exclusive Fullscreen
-        var placement = linuxCoord.toggleFullscreen(WindowPlacement.Floating)
-        assertEquals(WindowPlacement.Maximized, placement)
-        assertTrue(linuxCoord.isFullscreen)
-
-        // Minimizing while active does not fight X11 exclusive mode and works cleanly in place
-        val (minPlacement, exitedExclusive) = linuxCoord.prepareForMinimize(placement)
-        assertFalse(exitedExclusive)
-        assertEquals(WindowPlacement.Maximized, minPlacement)
-
-        // Exiting fullscreen restores Floating cleanly
-        placement = linuxCoord.toggleFullscreen(placement)
+        // Entering fullscreen on Linux/Windows activates undecorated borderless host while leaving regular placement intact
+        var placement = borderlessCoord.toggleFullscreen(WindowPlacement.Floating)
         assertEquals(WindowPlacement.Floating, placement)
-        assertFalse(linuxCoord.isFullscreen)
+        assertTrue(borderlessCoord.isFullscreen)
+        assertTrue(borderlessCoord.usesBorderlessWindow)
 
-        // Auto fullscreen on exam start and leaving exam works seamlessly on Linux
-        placement = linuxCoord.onExamRouteStateChanged(
+        // Minimizing exits borderless host back to the standard decorated OS window before iconifying
+        val (minPlacement, exitedFirst) = borderlessCoord.prepareForMinimize(placement)
+        assertTrue(exitedFirst)
+        assertEquals(WindowPlacement.Floating, minPlacement)
+        assertFalse(borderlessCoord.isFullscreen)
+        assertFalse(borderlessCoord.usesBorderlessWindow)
+
+        // Entering fullscreen from Maximized regular window preserves Maximized placement on exit
+        placement = borderlessCoord.toggleFullscreen(WindowPlacement.Maximized)
+        assertTrue(borderlessCoord.isFullscreen)
+        assertTrue(borderlessCoord.usesBorderlessWindow)
+        assertEquals(WindowPlacement.Maximized, borderlessCoord.preFullscreenPlacement)
+        placement = borderlessCoord.toggleFullscreen(placement)
+        assertEquals(WindowPlacement.Maximized, placement)
+        assertFalse(borderlessCoord.isFullscreen)
+        assertFalse(borderlessCoord.usesBorderlessWindow)
+
+        // Auto fullscreen on exam start and leaving exam transitions borderless host cleanly
+        placement = borderlessCoord.onExamRouteStateChanged(
             isTakingExam = true,
             examDefaultFullscreen = true,
             currentPlacement = WindowPlacement.Floating
         )
-        assertEquals(WindowPlacement.Maximized, placement)
-        assertTrue(linuxCoord.isFullscreen)
+        assertEquals(WindowPlacement.Floating, placement)
+        assertTrue(borderlessCoord.isFullscreen)
+        assertTrue(borderlessCoord.usesBorderlessWindow)
 
-        placement = linuxCoord.onExamRouteStateChanged(
+        placement = borderlessCoord.onExamRouteStateChanged(
             isTakingExam = false,
             examDefaultFullscreen = true,
             currentPlacement = placement
         )
         assertEquals(WindowPlacement.Floating, placement)
-        assertFalse(linuxCoord.isFullscreen)
+        assertFalse(borderlessCoord.isFullscreen)
+        assertFalse(borderlessCoord.usesBorderlessWindow)
     }
 
     @Test

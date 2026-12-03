@@ -123,7 +123,6 @@ import org.opened.app.ui.designsystem.AppBadge
 import org.opened.app.ui.designsystem.AppButton
 import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppCard
-import org.opened.app.ui.designsystem.AppChip
 import org.opened.app.ui.designsystem.AppIconButton
 import org.opened.app.ui.designsystem.AppTextField
 import org.opened.app.ui.designsystem.AppTopBar
@@ -179,6 +178,7 @@ fun DesktopMockTestListScreen(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -193,7 +193,11 @@ fun DesktopMockTestListScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { viewModel.cancelGeneration() }
+        onDispose {
+            if (!layoutController.isWindowHostTransitioning()) {
+                viewModel.cancelGeneration()
+            }
+        }
     }
 
     LaunchedEffect(uiState.errorMessage) {
@@ -263,17 +267,7 @@ fun DesktopMockTestListScreen(
                 } else null,
                 onNavigateBack = onNavigateBack,
                 actions = {
-                    val layoutController = LocalDesktopLayoutController.current
-                    AppChip(
-                        label = "Real Exam Full-Screen",
-                        selected = layoutController.examDefaultFullscreen,
-                        leadingIcon = if (layoutController.examDefaultFullscreen) Icons.Default.Fullscreen else Icons.Default.FullscreenExit,
-                        onClick = {
-                            layoutController.onSetExamDefaultFullscreen(!layoutController.examDefaultFullscreen)
-                        }
-                    )
                     if (uiState.allMockTests.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(spacing.xs))
                         AppButton(
                             text = "New Exam",
                             onClick = { viewModel.openCreateDialog() },
@@ -710,7 +704,11 @@ fun DesktopTakeMockTestScreen(
     }
 
     DisposableEffect(testId) {
-        onDispose { viewModel.cancelGeneration() }
+        onDispose {
+            if (!layoutController.isWindowHostTransitioning()) {
+                viewModel.cancelGeneration()
+            }
+        }
     }
 
     val handleBack = {
