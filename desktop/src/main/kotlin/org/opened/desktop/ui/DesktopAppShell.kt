@@ -93,7 +93,7 @@ fun DesktopAppShell(
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Home.route
     val isWorkspaceRoute = currentRoute.startsWith("workspace/")
     val isExamRoute = currentRoute.startsWith("take_mock_test")
-    val showAppRail = !isExamRoute && !(isWorkspaceRoute && layoutController.isReaderZenMode)
+    val showAppRail = !isExamRoute && !layoutController.isWindowFullscreen && !(isWorkspaceRoute && layoutController.isReaderZenMode)
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {

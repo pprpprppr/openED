@@ -81,14 +81,24 @@ fun main() {
 
         var isReaderZenMode by remember { mutableStateOf(false) }
         val fullscreenCoordinator = remember { DesktopWindowFullscreenCoordinator() }
+        var isWindowFullscreen by remember { mutableStateOf(false) }
         var pendingMinimizeAfterFullscreenExit by remember { mutableStateOf(false) }
         var escapeKeyDownInWindow by remember { mutableStateOf(false) }
 
+        fun applyPlacementAndSyncFullscreen(nextPlacement: WindowPlacement) {
+            isWindowFullscreen = fullscreenCoordinator.isFullscreen
+            if (nextPlacement != windowState.placement) {
+                windowState.placement = nextPlacement
+            }
+        }
+
         fun applyFullscreenEnabled(enabled: Boolean) {
             pendingMinimizeAfterFullscreenExit = false
-            windowState.placement = fullscreenCoordinator.setFullscreen(
-                enabled = enabled,
-                currentPlacement = windowState.placement
+            applyPlacementAndSyncFullscreen(
+                fullscreenCoordinator.setFullscreen(
+                    enabled = enabled,
+                    currentPlacement = windowState.placement
+                )
             )
         }
 
@@ -96,7 +106,7 @@ fun main() {
             val (nextPlacement, exitedFullscreen) = fullscreenCoordinator.prepareForMinimize(windowState.placement)
             if (exitedFullscreen) {
                 pendingMinimizeAfterFullscreenExit = true
-                windowState.placement = nextPlacement
+                applyPlacementAndSyncFullscreen(nextPlacement)
             } else {
                 pendingMinimizeAfterFullscreenExit = false
                 scope.launch {
@@ -121,9 +131,7 @@ fun main() {
                 examDefaultFullscreen = userPrefs.examDefaultFullscreen,
                 currentPlacement = windowState.placement
             )
-            if (nextPlacement != windowState.placement) {
-                windowState.placement = nextPlacement
-            }
+            applyPlacementAndSyncFullscreen(nextPlacement)
         }
 
         LaunchedEffect(windowState.placement, pendingMinimizeAfterFullscreenExit) {
@@ -151,7 +159,9 @@ fun main() {
                 }
                 if (event.type == KeyEventType.KeyUp && event.key == Key.F11) {
                     pendingMinimizeAfterFullscreenExit = false
-                    windowState.placement = fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                    applyPlacementAndSyncFullscreen(
+                        fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                    )
                     true
                 } else {
                     false
@@ -164,7 +174,7 @@ fun main() {
                         escapeKeyDownInWindow = false
                         if (!pressedInMainWindow) {
                             false
-                        } else if (windowState.placement == WindowPlacement.Fullscreen) {
+                        } else if (fullscreenCoordinator.isFullscreen || windowState.placement == WindowPlacement.Fullscreen) {
                             applyFullscreenEnabled(false)
                             true
                         } else if (isTakingExam) {
@@ -220,6 +230,7 @@ fun main() {
                 userPrefs.examWidthPreset,
                 userPrefs.examFontScale,
                 userPrefs.examDefaultFullscreen,
+                isWindowFullscreen,
                 windowState.placement
             ) {
                 DesktopLayoutController(
@@ -229,7 +240,7 @@ fun main() {
                     examWidthPreset = ExamWidthPreset.fromId(userPrefs.examWidthPreset),
                     examFontScale = userPrefs.examFontScale.coerceIn(0.80f, 1.50f),
                     examDefaultFullscreen = userPrefs.examDefaultFullscreen,
-                    isWindowFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                    isWindowFullscreen = isWindowFullscreen || windowState.placement == WindowPlacement.Fullscreen,
                     onSetReaderWidthPreset = { preset ->
                         scope.launch { container.preferencesStore.setReaderWidthPreset(preset.id) }
                     },
@@ -253,7 +264,9 @@ fun main() {
                     },
                     onToggleWindowFullscreen = {
                         pendingMinimizeAfterFullscreenExit = false
-                        windowState.placement = fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                        applyPlacementAndSyncFullscreen(
+                            fullscreenCoordinator.toggleFullscreen(windowState.placement)
+                        )
                     },
                     onMinimizeWindow = {
                         requestMinimizeWindow()

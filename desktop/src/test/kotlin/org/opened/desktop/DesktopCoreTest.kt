@@ -194,12 +194,15 @@ class DesktopCoreTest {
 
     @Test
     fun `fullscreen coordinator preserves prior placement, exits on exam leave, and exits fullscreen before minimize`() {
-        val coordinator = DesktopWindowFullscreenCoordinator()
+        val coordinator = DesktopWindowFullscreenCoordinator(useExclusiveFullscreenPlacement = true)
 
         // Manual fullscreen while maximized must return to Maximized on exit or route leave
         var placement = coordinator.toggleFullscreen(WindowPlacement.Maximized)
         assertEquals(WindowPlacement.Fullscreen, placement)
-        assertEquals(WindowPlacement.Maximized, coordinator.setFullscreen(enabled = false, currentPlacement = placement))
+        assertTrue(coordinator.isFullscreen)
+        placement = coordinator.setFullscreen(enabled = false, currentPlacement = placement)
+        assertEquals(WindowPlacement.Maximized, placement)
+        assertFalse(coordinator.isFullscreen)
 
         // Manual fullscreen during exam exits automatically when leaving the exam route
         placement = coordinator.onExamRouteStateChanged(
@@ -210,24 +213,28 @@ class DesktopCoreTest {
         assertEquals(WindowPlacement.Floating, placement)
         placement = coordinator.toggleFullscreen(placement)
         assertEquals(WindowPlacement.Fullscreen, placement)
+        assertTrue(coordinator.isFullscreen)
         placement = coordinator.onExamRouteStateChanged(
             isTakingExam = false,
             examDefaultFullscreen = false,
             currentPlacement = placement
         )
         assertEquals(WindowPlacement.Floating, placement)
+        assertFalse(coordinator.isFullscreen)
 
         // Minimizing while in fullscreen releases fullscreen first so OS taskbar minimize works
-        val maximizedCoord = DesktopWindowFullscreenCoordinator()
+        val maximizedCoord = DesktopWindowFullscreenCoordinator(useExclusiveFullscreenPlacement = true)
         placement = maximizedCoord.onExamRouteStateChanged(
             isTakingExam = true,
             examDefaultFullscreen = true,
             currentPlacement = WindowPlacement.Maximized
         )
         assertEquals(WindowPlacement.Fullscreen, placement)
+        assertTrue(maximizedCoord.isFullscreen)
 
         val (targetBeforeMin, exitedFirst) = maximizedCoord.prepareForMinimize(placement)
         assertTrue(exitedFirst)
+        assertFalse(maximizedCoord.isFullscreen)
         assertEquals(WindowPlacement.Maximized, targetBeforeMin)
 
         // Stay in restored placement while still on exam route (no auto-re-trap into fullscreen)
@@ -242,6 +249,46 @@ class DesktopCoreTest {
         val (samePlacement, exitedFromWindowed) = maximizedCoord.prepareForMinimize(placement)
         assertFalse(exitedFromWindowed)
         assertEquals(WindowPlacement.Maximized, samePlacement)
+    }
+
+    @Test
+    fun `linux desktop fullscreen avoids X11 exclusive fullscreen and cleanly exits and minimizes`() {
+        assertTrue(DesktopWindowFullscreenCoordinator.isLinuxDesktopOs("Linux"))
+        assertFalse(DesktopWindowFullscreenCoordinator.isLinuxDesktopOs("Windows 11"))
+
+        val linuxCoord = DesktopWindowFullscreenCoordinator(useExclusiveFullscreenPlacement = false)
+
+        // Entering fullscreen on Linux uses Maximized rather than X11 exclusive Fullscreen
+        var placement = linuxCoord.toggleFullscreen(WindowPlacement.Floating)
+        assertEquals(WindowPlacement.Maximized, placement)
+        assertTrue(linuxCoord.isFullscreen)
+
+        // Minimizing while active does not fight X11 exclusive mode and works cleanly in place
+        val (minPlacement, exitedExclusive) = linuxCoord.prepareForMinimize(placement)
+        assertFalse(exitedExclusive)
+        assertEquals(WindowPlacement.Maximized, minPlacement)
+
+        // Exiting fullscreen restores Floating cleanly
+        placement = linuxCoord.toggleFullscreen(placement)
+        assertEquals(WindowPlacement.Floating, placement)
+        assertFalse(linuxCoord.isFullscreen)
+
+        // Auto fullscreen on exam start and leaving exam works seamlessly on Linux
+        placement = linuxCoord.onExamRouteStateChanged(
+            isTakingExam = true,
+            examDefaultFullscreen = true,
+            currentPlacement = WindowPlacement.Floating
+        )
+        assertEquals(WindowPlacement.Maximized, placement)
+        assertTrue(linuxCoord.isFullscreen)
+
+        placement = linuxCoord.onExamRouteStateChanged(
+            isTakingExam = false,
+            examDefaultFullscreen = true,
+            currentPlacement = placement
+        )
+        assertEquals(WindowPlacement.Floating, placement)
+        assertFalse(linuxCoord.isFullscreen)
     }
 
     @Test

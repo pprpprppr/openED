@@ -17,14 +17,21 @@ val DESKTOP_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = listOf(
 )
 
 /**
- * Coordinates fullscreen entry, exit, route cleanup, and safe minimization so AWT
- * exclusive fullscreen never traps the window or blocks OS taskbar minimization.
+ * Coordinates fullscreen entry, exit, route cleanup, and safe minimization.
+ * On Linux X11/Wayland (e.g. Cinnamon/Muffin, GNOME/Mutter), OpenJDK's
+ * `X11GraphicsDevice.setFullScreenWindow` (`WindowPlacement.Fullscreen`) can trap
+ * windows in fullscreen without restoring bounds or decorations, so Linux uses
+ * safe OS-managed `WindowPlacement.Maximized` focus mode instead.
  */
 class DesktopWindowFullscreenCoordinator(
-    initialPreFullscreenPlacement: WindowPlacement = WindowPlacement.Floating
+    initialPreFullscreenPlacement: WindowPlacement = WindowPlacement.Floating,
+    private val useExclusiveFullscreenPlacement: Boolean = !isLinuxDesktopOs()
 ) {
     var preFullscreenPlacement: WindowPlacement =
         initialPreFullscreenPlacement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
+        private set
+
+    var isFullscreen: Boolean = false
         private set
 
     var autoExamFullscreenEntered: Boolean = false
@@ -38,23 +45,40 @@ class DesktopWindowFullscreenCoordinator(
         currentPlacement: WindowPlacement
     ): WindowPlacement {
         if (enabled) {
-            if (currentPlacement != WindowPlacement.Fullscreen) {
+            if (!isFullscreen && currentPlacement != WindowPlacement.Fullscreen) {
                 preFullscreenPlacement = currentPlacement
             }
-            return WindowPlacement.Fullscreen
+            isFullscreen = true
+            return if (useExclusiveFullscreenPlacement) {
+                WindowPlacement.Fullscreen
+            } else {
+                WindowPlacement.Maximized
+            }
         }
-        return if (currentPlacement == WindowPlacement.Fullscreen) {
+
+        val wasActive = isFullscreen || currentPlacement == WindowPlacement.Fullscreen
+        isFullscreen = false
+        if (!wasActive) {
+            return currentPlacement
+        }
+        return if (
+            currentPlacement == WindowPlacement.Fullscreen ||
+            useExclusiveFullscreenPlacement ||
+            currentPlacement == WindowPlacement.Maximized
+        ) {
             preFullscreenPlacement
         } else {
             currentPlacement
         }
     }
 
-    fun toggleFullscreen(currentPlacement: WindowPlacement): WindowPlacement =
-        setFullscreen(
-            enabled = currentPlacement != WindowPlacement.Fullscreen,
+    fun toggleFullscreen(currentPlacement: WindowPlacement): WindowPlacement {
+        val currentlyFullscreen = isFullscreen || currentPlacement == WindowPlacement.Fullscreen
+        return setFullscreen(
+            enabled = !currentlyFullscreen,
             currentPlacement = currentPlacement
         )
+    }
 
     fun onExamRouteStateChanged(
         isTakingExam: Boolean,
@@ -81,15 +105,21 @@ class DesktopWindowFullscreenCoordinator(
     }
 
     /**
-     * Exits fullscreen before iconifying so OS window managers accept minimize cleanly.
-     * Returns `(targetPlacementBeforeMinimize, exitedFullscreenFirst)`.
+     * Exits exclusive fullscreen before iconifying so OS window managers accept minimize cleanly.
+     * In non-exclusive focus mode (Linux), no exclusive lock exists so OS minimize works in place.
+     * Returns `(targetPlacementBeforeMinimize, exitedExclusiveFullscreenFirst)`.
      */
     fun prepareForMinimize(currentPlacement: WindowPlacement): Pair<WindowPlacement, Boolean> {
-        return if (currentPlacement == WindowPlacement.Fullscreen) {
+        return if (useExclusiveFullscreenPlacement && currentPlacement == WindowPlacement.Fullscreen) {
             setFullscreen(enabled = false, currentPlacement = currentPlacement) to true
         } else {
             currentPlacement to false
         }
+    }
+
+    companion object {
+        fun isLinuxDesktopOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean =
+            osName.contains("linux", ignoreCase = true)
     }
 }
 
