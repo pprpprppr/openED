@@ -3,11 +3,16 @@ package org.opened.desktop.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,15 +21,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -35,14 +43,18 @@ import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -87,6 +99,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.database.entity.CodePrepCategory
@@ -108,11 +122,10 @@ import org.opened.app.ui.designsystem.AppTextField
 import org.opened.app.ui.designsystem.AppTopBar
 import org.opened.app.ui.designsystem.EmptyState
 import org.opened.app.ui.designsystem.SectionHeader
-import org.opened.app.ui.designsystem.SelectionChipOption
-import org.opened.app.ui.designsystem.SelectionChips
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.theme.CodeBackgroundDark
+import org.opened.desktop.codeprep.AvailableToolchainInfo
 import org.opened.desktop.codeprep.CodePrepCatalog
 import org.opened.desktop.codeprep.CodePrepHubViewModel
 import org.opened.desktop.codeprep.CodePrepPlaygroundUiState
@@ -120,7 +133,9 @@ import org.opened.desktop.codeprep.CodePrepPlaygroundViewModel
 import org.opened.desktop.codeprep.CodePrepResultFilter
 import org.opened.desktop.codeprep.CodePrepResultViewModel
 import org.opened.desktop.codeprep.CodePrepSyntaxHighlighter
+import org.opened.desktop.codeprep.CodePrepTopicPreset
 import org.opened.desktop.codeprep.DesktopCodePrepEngine
+import org.opened.desktop.ui.components.DesktopPageHeader
 import org.opened.desktop.ui.components.formatRemainingClock
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -150,14 +165,19 @@ fun DesktopCodePrepHubScreen(
         }
     }
 
-    val categoryOptions = remember(uiState.allSets) {
-        val total = uiState.allSets.size
-        val allLabel = if (total > 0) "All ($total)" else "All"
-        listOf(SelectionChipOption<CodePrepCategory?>(null, allLabel)) +
-            CodePrepCategory.entries.map { cat ->
-                val count = uiState.allSets.count { it.category == cat }
-                SelectionChipOption<CodePrepCategory?>(cat, if (count > 0) "${cat.shortLabel} ($count)" else cat.shortLabel)
-            }
+    val categoryCounts = remember(uiState.allSets) {
+        CodePrepCategory.entries.associateWith { cat ->
+            uiState.allSets.count { it.category == cat }
+        }
+    }
+    val visibleCategories = remember(uiState.allSets, uiState.selectedCategory) {
+        CodePrepCategory.entries.filter { cat ->
+            (categoryCounts[cat] ?: 0) > 0 || cat == uiState.selectedCategory
+        }
+    }
+    val quickStartPresets = remember {
+        listOf("lang_python", "lang_kotlin", "yaml_github_actions", "k8s_workloads", "tf_basics", "sql_queries")
+            .mapNotNull { id -> CodePrepCatalog.presets.firstOrNull { it.id == id } }
     }
 
     Scaffold(
@@ -170,125 +190,121 @@ fun DesktopCodePrepHubScreen(
                 .padding(innerPadding)
                 .background(colors.background)
         ) {
-            AppTopBar(
+            DesktopPageHeader(
                 title = "Code Prep",
                 subtitle = if (uiState.allSets.isNotEmpty()) {
-                    "${uiState.allSets.size} challenge set(s) • ${uiState.completedCount} completed" +
-                        if (uiState.completedCount > 0) " • Avg ${uiState.avgScore}%" else ""
+                    "${uiState.allSets.size} sets · ${uiState.completedCount} completed" +
+                        if (uiState.completedCount > 0) " · Avg ${uiState.avgScore}%" else ""
                 } else {
-                    "PC Interactive Playground — Languages, YAML, Kubernetes, Terraform & SQL"
+                    "Languages, YAML, Kubernetes, Terraform & SQL"
                 },
                 actions = {
-                    AppButton(
-                        text = "New Code Prep",
-                        onClick = { viewModel.openCreateDialog() },
-                        leadingIcon = Icons.Default.Add,
-                        compactHeight = true
-                    )
+                    if (uiState.allSets.isNotEmpty()) {
+                        AppButton(
+                            text = "New Code Prep",
+                            onClick = { viewModel.openCreateDialog(preselectedCategory = uiState.selectedCategory) },
+                            leadingIcon = Icons.Default.Add,
+                            compactHeight = true
+                        )
+                    }
                 }
             )
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(horizontal = spacing.xl),
-                contentPadding = PaddingValues(top = spacing.md, bottom = spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(spacing.md)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = spacing.lg),
+                contentAlignment = Alignment.TopCenter
             ) {
-                item(key = "cp_runtime_strip") {
-                    AppCard(
-                        subtle = true,
-                        contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Terminal, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = "Built-in YAML/K8s/Terraform/JSON/SQLite validators always active.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textPrimary
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = AppTheme.sizes.maxContentWidth)
+                        .fillMaxSize()
+                ) {
+                    if (uiState.allSets.isNotEmpty()) {
+                        CodePrepHubToolbar(
+                            visibleCategories = visibleCategories,
+                            categoryCounts = categoryCounts,
+                            totalCount = uiState.allSets.size,
+                            selectedCategory = uiState.selectedCategory,
+                            searchQuery = uiState.searchQuery,
+                            showSearch = uiState.allSets.size >= 4 || uiState.searchQuery.isNotBlank(),
+                            toolchains = uiState.availableToolchains,
+                            onSelectCategory = viewModel::selectCategory,
+                            onSearchChange = viewModel::updateSearchQuery,
+                            modifier = Modifier.padding(top = spacing.md, bottom = spacing.sm)
+                        )
+                        if (!colors.isBorderless) {
+                            HorizontalDivider(color = colors.border)
+                        }
+                    }
+
+                    when {
+                        uiState.isLoading && uiState.allSets.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(strokeWidth = 2.5.dp, color = colors.primary)
+                            }
+                        }
+                        uiState.allSets.isEmpty() -> {
+                            CodePrepEmptyStudio(
+                                quickPresets = quickStartPresets,
+                                onNewSession = { viewModel.openCreateDialog() },
+                                onQuickStart = { preset ->
+                                    viewModel.openCreateDialog(
+                                        preselectedCategory = preset.category,
+                                        preselectedPresetId = preset.id
+                                    )
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        uiState.filteredSets.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                EmptyState(
+                                    icon = Icons.Default.Code,
+                                    title = "No matching sets",
+                                    description = "Try clearing your category filter or search query.",
+                                    actionLabel = "Reset Filters",
+                                    onAction = {
+                                        viewModel.selectCategory(null)
+                                        viewModel.updateSearchQuery("")
+                                    }
                                 )
                             }
-                            val toolLabels = if (uiState.availableToolchains.isEmpty()) {
-                                "Local CLI: none detected"
-                            } else {
-                                "Local CLI detected: ${uiState.availableToolchains.joinToString(", ") { it.label }}"
-                            }
-                            AppBadge(text = toolLabels, color = colors.info, containerColor = colors.infoSoft)
                         }
-                    }
-                }
-
-                if (uiState.allSets.isNotEmpty()) {
-                    item(key = "cp_filters") {
-                        AppCard(
-                            subtle = true,
-                            contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            SelectionChips(
-                                options = categoryOptions,
-                                isSelected = { it == uiState.selectedCategory },
-                                onSelect = viewModel::selectCategory,
-                                scrollable = true
-                            )
-                        }
-                    }
-                }
-
-                when {
-                    uiState.isLoading && uiState.allSets.isEmpty() -> {
-                        item(key = "cp_loading") {
-                            Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    }
-                    uiState.filteredSets.isEmpty() -> {
-                        item(key = "cp_empty") {
-                            EmptyState(
-                                icon = Icons.Default.Code,
-                                title = if (uiState.allSets.isEmpty()) "No Code Prep Sets Yet" else "No Matching Code Prep Sets",
-                                description = "Generate hands-on coding, partial-code completion, YAML, Kubernetes, Terraform, and SQL challenges with per-question validation and short explanations.",
-                                actionLabel = "New Code Prep",
-                                actionIcon = Icons.Default.Add,
-                                onAction = { viewModel.openCreateDialog() }
-                            )
-                        }
-                    }
-                    else -> {
-                        val rows = uiState.filteredSets.chunked(2)
-                        items(rows.size, key = { idx -> "cp_row_$idx" }) { rowIdx ->
-                            val pair = rows[rowIdx]
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing.md)
+                        else -> {
+                            val rows = uiState.filteredSets.chunked(2)
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = spacing.md, bottom = spacing.xl),
+                                verticalArrangement = Arrangement.spacedBy(spacing.md)
                             ) {
-                                pair.forEach { set ->
-                                    val savedCount = uiState.questionCounts[set.id] ?: set.totalQuestions
-                                    DesktopCodePrepCard(
-                                        set = set,
-                                        savedCount = savedCount,
-                                        onStartOrResume = { onStartOrResumeSession(set.id) },
-                                        onViewResults = { onViewResults(set.id) },
-                                        onResumeGeneration = {
-                                            viewModel.resumePartialGeneration(set.id) { readyId ->
-                                                onStartOrResumeSession(readyId)
-                                            }
-                                        },
-                                        onDelete = { setPendingDelete = set },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                items(rows.size, key = { idx -> "cp_row_${rows[idx].first().id}" }) { rowIdx ->
+                                    val pair = rows[rowIdx]
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.md)
+                                    ) {
+                                        pair.forEach { set ->
+                                            val savedCount = uiState.questionCounts[set.id] ?: set.totalQuestions
+                                            DesktopCodePrepCard(
+                                                set = set,
+                                                savedCount = savedCount,
+                                                onStartOrResume = { onStartOrResumeSession(set.id) },
+                                                onViewResults = { onViewResults(set.id) },
+                                                onResumeGeneration = {
+                                                    viewModel.resumePartialGeneration(set.id) { readyId ->
+                                                        onStartOrResumeSession(readyId)
+                                                    }
+                                                },
+                                                onDelete = { setPendingDelete = set },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -302,6 +318,8 @@ fun DesktopCodePrepHubScreen(
         CreateCodePrepDialog(
             enrolledCourses = uiState.enrolledCourses,
             preselectedCourseId = uiState.preselectedCourseId,
+            preselectedCategory = uiState.preselectedCategory ?: uiState.selectedCategory,
+            preselectedPresetId = uiState.preselectedPresetId,
             onDismiss = viewModel::dismissCreateDialog,
             onConfirm = { pathId, title, category, topicLabel, language, difficulty, modeMix, count, customPrompt ->
                 viewModel.generateCodePrepSet(
@@ -330,7 +348,7 @@ fun DesktopCodePrepHubScreen(
     setPendingDelete?.let { pending ->
         AlertDialog(
             onDismissRequest = { setPendingDelete = null },
-            title = { Text("Delete Code Prep Set?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+            title = { Text("Delete Code Prep Set?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
             text = { Text("Remove \"${pending.title}\" and all playground drafts and validation results?", style = MaterialTheme.typography.bodySmall, color = colors.textMuted) },
             confirmButton = {
                 AppButton(
@@ -347,6 +365,298 @@ fun DesktopCodePrepHubScreen(
                 AppButton(text = "Cancel", onClick = { setPendingDelete = null }, variant = AppButtonVariant.GHOST, compactHeight = true)
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CodePrepHubToolbar(
+    visibleCategories: List<CodePrepCategory>,
+    categoryCounts: Map<CodePrepCategory, Int>,
+    totalCount: Int,
+    selectedCategory: CodePrepCategory?,
+    searchQuery: String,
+    showSearch: Boolean,
+    toolchains: List<AvailableToolchainInfo>,
+    onSelectCategory: (CodePrepCategory?) -> Unit,
+    onSearchChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.md)
+        ) {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CodePrepSegmentPill(
+                    label = "All ($totalCount)",
+                    selected = selectedCategory == null,
+                    onClick = { onSelectCategory(null) }
+                )
+                visibleCategories.forEach { cat ->
+                    val count = categoryCounts[cat] ?: 0
+                    val chipLabel = if (count > 0) "${cat.shortLabel} ($count)" else cat.shortLabel
+                    CodePrepSegmentPill(
+                        label = chipLabel,
+                        selected = selectedCategory == cat,
+                        onClick = { onSelectCategory(cat) }
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                if (showSearch) {
+                    CodePrepSearchField(
+                        query = searchQuery,
+                        onQueryChange = onSearchChange
+                    )
+                }
+                val runtimeSummary = if (toolchains.isEmpty()) {
+                    "Validators ready"
+                } else {
+                    "CLI: ${toolchains.take(2).joinToString(", ") { it.label }}"
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(colors.success)
+                    )
+                    Text(
+                        text = runtimeSummary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodePrepSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Surface(
+        modifier = modifier.width(210.dp).height(32.dp),
+        shape = MaterialTheme.shapes.small,
+        color = colors.surfaceSubtle,
+        border = if (colors.isBorderless) null else BorderStroke(1.dp, colors.border)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(14.dp)
+            )
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Filter sets...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textMuted,
+                        maxLines = 1
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.labelMedium.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.primary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Clear filter",
+                    tint = colors.textMuted,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable { onQueryChange("") }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CodePrepEmptyStudio(
+    quickPresets: List<CodePrepTopicPreset>,
+    onNewSession: () -> Unit,
+    onQuickStart: (CodePrepTopicPreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    Box(
+        modifier = modifier.padding(spacing.lg),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.md)
+        ) {
+            Surface(
+                modifier = Modifier.size(48.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = colors.surfaceSubtle,
+                border = if (colors.isBorderless) null else BorderStroke(1.dp, colors.border)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Code,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs)
+            ) {
+                Text(
+                    text = "Practice code & configs",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "Generate coding, partial-completion, YAML, Kubernetes, Terraform, and SQL sets with per-question validation and short explanations.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+
+            AppButton(
+                text = "New Code Prep",
+                onClick = onNewSession,
+                leadingIcon = Icons.Default.Add,
+                compactHeight = true
+            )
+
+            if (quickPresets.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(spacing.xs))
+                if (!colors.isBorderless) {
+                    HorizontalDivider(color = colors.border)
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                ) {
+                    Text(
+                        text = "QUICK START",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textMuted
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickPresets.forEach { preset ->
+                            CodePrepSegmentPill(
+                                label = codePrepShortPresetName(preset),
+                                selected = false,
+                                onClick = { onQuickStart(preset) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodePrepSegmentPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    val shape = MaterialTheme.shapes.small
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    val bg = when {
+        selected -> colors.primarySoft
+        isHovered -> colors.surfaceHover
+        else -> colors.surfaceSubtle
+    }
+    val fg = when {
+        selected -> colors.onPrimarySoft
+        isHovered -> colors.textPrimary
+        else -> colors.textMuted
+    }
+    val border = when {
+        selected -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f))
+        colors.isBorderless -> null
+        isHovered -> BorderStroke(1.dp, colors.borderStrong)
+        else -> BorderStroke(1.dp, colors.border)
+    }
+
+    Surface(
+        modifier = modifier
+            .heightIn(min = 30.dp)
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            ),
+        shape = shape,
+        color = bg,
+        contentColor = fg,
+        border = border
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -372,14 +682,24 @@ private fun DesktopCodePrepCard(
         CodePrepSessionStatus.NOT_STARTED -> colors.textMuted
     }
     val statusLabel = when (set.status) {
-        CodePrepSessionStatus.COMPLETED -> "${set.scorePercentage}% (${set.passedCount}/${set.totalQuestions})"
-        CodePrepSessionStatus.IN_PROGRESS -> "${set.passedCount}/$savedCount Passed"
-        CodePrepSessionStatus.PARTIAL -> "Partial ($savedCount/${set.totalQuestions})"
-        CodePrepSessionStatus.GENERATING -> "Generating..."
+        CodePrepSessionStatus.COMPLETED -> "${set.scorePercentage}% · ${set.passedCount}/${set.totalQuestions}"
+        CodePrepSessionStatus.IN_PROGRESS -> "${set.passedCount}/$savedCount passed"
+        CodePrepSessionStatus.PARTIAL -> "Partial $savedCount/${set.totalQuestions}"
+        CodePrepSessionStatus.GENERATING -> "Generating"
         CodePrepSessionStatus.NOT_STARTED -> "Ready"
     }
 
-    AppCard(modifier = modifier) {
+    val cardClick = when (set.status) {
+        CodePrepSessionStatus.PARTIAL, CodePrepSessionStatus.GENERATING -> onResumeGeneration
+        else -> onStartOrResume
+    }
+    val totalDenominator = set.totalQuestions.coerceAtLeast(1).toFloat()
+    val progressRatio = (set.passedCount.toFloat() / totalDenominator).coerceIn(0f, 1f)
+
+    AppCard(
+        onClick = cardClick,
+        modifier = modifier
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -390,12 +710,40 @@ private fun DesktopCodePrepCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                AppBadge(text = set.language.uppercase(), color = colors.primary)
-                AppBadge(text = set.category.shortLabel, color = colors.secondary)
-                AppBadge(text = statusLabel, color = statusColor)
+                Surface(
+                    shape = MaterialTheme.shapes.extraSmall,
+                    color = colors.surfaceSubtle,
+                    border = if (colors.isBorderless) null else BorderStroke(1.dp, colors.border)
+                ) {
+                    Text(
+                        text = formatCodePrepLanguageDisplay(set.language),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = "· ${set.category.shortLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = colors.textMuted, modifier = Modifier.size(16.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AppBadge(text = statusLabel, color = statusColor)
+                AppIconButton(
+                    icon = Icons.Default.DeleteOutline,
+                    contentDescription = "Delete",
+                    tint = colors.textMuted,
+                    onClick = onDelete
+                )
             }
         }
 
@@ -403,37 +751,51 @@ private fun DesktopCodePrepCard(
         Text(
             text = set.title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(modifier = Modifier.height(spacing.xxs))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "${set.totalQuestions} challenges • ${set.difficulty} • ${set.modeMix.label} • ${sdf.format(Date(set.createdAt))}",
+            text = "${set.totalQuestions} Qs · ${formatCodePrepDifficulty(set.difficulty)} · ${formatCodePrepModeMixShort(set.modeMix)} · ${sdf.format(Date(set.createdAt))}",
             style = MaterialTheme.typography.labelSmall,
             color = colors.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
+        if (set.status != CodePrepSessionStatus.NOT_STARTED) {
+            Spacer(modifier = Modifier.height(spacing.sm))
+            LinearProgressIndicator(
+                progress = { progressRatio },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(MaterialTheme.shapes.small),
+                color = statusColor,
+                trackColor = colors.surfaceSubtle
+            )
+        }
+
         Spacer(modifier = Modifier.height(spacing.sm))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs)
         ) {
             when (set.status) {
                 CodePrepSessionStatus.COMPLETED -> {
                     AppButton(
-                        text = "View Review",
+                        text = "Review",
                         onClick = onViewResults,
-                        variant = AppButtonVariant.TONAL,
+                        variant = AppButtonVariant.OUTLINED,
                         compactHeight = true,
                         modifier = Modifier.weight(1f)
                     )
                     AppButton(
-                        text = "Open Playground",
+                        text = "Playground",
                         onClick = onStartOrResume,
+                        variant = AppButtonVariant.TONAL,
                         leadingIcon = Icons.Default.Code,
                         compactHeight = true,
                         modifier = Modifier.weight(1f)
@@ -443,6 +805,7 @@ private fun DesktopCodePrepCard(
                     AppButton(
                         text = "Resume Generation",
                         onClick = onResumeGeneration,
+                        variant = AppButtonVariant.TONAL,
                         leadingIcon = Icons.Default.AutoAwesome,
                         compactHeight = true,
                         modifier = Modifier.weight(1f)
@@ -452,6 +815,7 @@ private fun DesktopCodePrepCard(
                     AppButton(
                         text = if (set.status == CodePrepSessionStatus.IN_PROGRESS) "Resume Prep" else "Start Prep",
                         onClick = onStartOrResume,
+                        variant = AppButtonVariant.TONAL,
                         leadingIcon = Icons.Default.PlayArrow,
                         compactHeight = true,
                         modifier = Modifier.weight(1f)
@@ -462,10 +826,13 @@ private fun DesktopCodePrepCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateCodePrepDialog(
     enrolledCourses: List<StudyPathSummary>,
     preselectedCourseId: String?,
+    preselectedCategory: CodePrepCategory? = null,
+    preselectedPresetId: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (
         pathId: String?,
@@ -481,159 +848,346 @@ private fun CreateCodePrepDialog(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
-    var selectedCategory by remember { mutableStateOf(CodePrepCategory.LANGUAGES) }
+    val initialPreset = remember(preselectedPresetId, preselectedCategory) {
+        preselectedPresetId?.let { id -> CodePrepCatalog.presets.firstOrNull { it.id == id } }
+            ?: preselectedCategory?.let { CodePrepCatalog.presetsForCategory(it).first() }
+            ?: CodePrepCatalog.presetsForCategory(CodePrepCategory.LANGUAGES).first()
+    }
+    var selectedCategory by remember(initialPreset) { mutableStateOf(initialPreset.category) }
     val presetsForCategory = remember(selectedCategory) { CodePrepCatalog.presetsForCategory(selectedCategory) }
-    var selectedPreset by remember { mutableStateOf(presetsForCategory.first()) }
-    var topicLabel by remember { mutableStateOf(selectedPreset.label) }
-    var languageInput by remember { mutableStateOf(selectedPreset.language) }
+    var selectedPreset by remember(initialPreset) { mutableStateOf(initialPreset) }
+    var topicLabel by remember(initialPreset) { mutableStateOf(initialPreset.label) }
+    var languageInput by remember(initialPreset) { mutableStateOf(initialPreset.language) }
     var titleInput by remember { mutableStateOf("") }
     var selectedDifficulty by remember { mutableStateOf("INTERMEDIATE") }
     var selectedModeMix by remember { mutableStateOf(CodePrepModeMix.MIXED) }
     var selectedCount by remember { mutableStateOf(6) }
     var selectedCourseId by remember { mutableStateOf(preselectedCourseId) }
     var customPrompt by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(preselectedCourseId != null) }
+    val hasCustomAdvanced = titleInput.isNotBlank() ||
+        selectedCourseId != null ||
+        customPrompt.isNotBlank() ||
+        !languageInput.equals(selectedPreset.language, ignoreCase = true)
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Code Prep Session", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .width(620.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm)
-            ) {
-                SectionHeader(title = "Track")
-                SelectionChips(
-                    options = CodePrepCategory.entries.map { SelectionChipOption(it, it.shortLabel) },
-                    isSelected = { it == selectedCategory },
-                    onSelect = { cat ->
-                        selectedCategory = cat
-                        val nextPreset = CodePrepCatalog.presetsForCategory(cat).first()
-                        selectedPreset = nextPreset
-                        topicLabel = nextPreset.label
-                        languageInput = nextPreset.language
-                    },
-                    scrollable = true
-                )
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.borderStrong),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 620.dp)
+                .heightIn(max = 760.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.lg, vertical = spacing.md),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "New Code Prep",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Choose stack, challenge style, and set size",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textMuted
+                        )
+                    }
+                    AppIconButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = colors.textMuted,
+                        onClick = onDismiss
+                    )
+                }
 
-                SectionHeader(title = "Topic Preset")
-                SelectionChips(
-                    options = presetsForCategory.map { SelectionChipOption(it, it.label) },
-                    isSelected = { it.id == selectedPreset.id },
-                    onSelect = { preset ->
-                        selectedPreset = preset
-                        topicLabel = preset.label
-                        languageInput = preset.language
-                    },
-                    scrollable = true
-                )
+                if (!colors.isBorderless) {
+                    HorizontalDivider(color = colors.border)
+                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = spacing.lg, vertical = spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        SectionHeader(title = "Track")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CodePrepCategory.entries.forEach { cat ->
+                                CodePrepSegmentPill(
+                                    label = cat.shortLabel,
+                                    selected = cat == selectedCategory,
+                                    onClick = {
+                                        selectedCategory = cat
+                                        val nextPreset = CodePrepCatalog.presetsForCategory(cat).first()
+                                        selectedPreset = nextPreset
+                                        topicLabel = nextPreset.label
+                                        languageInput = nextPreset.language
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        SectionHeader(title = "Preset")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            presetsForCategory.forEach { preset ->
+                                CodePrepSegmentPill(
+                                    label = codePrepShortPresetName(preset),
+                                    selected = preset.id == selectedPreset.id,
+                                    onClick = {
+                                        selectedPreset = preset
+                                        topicLabel = preset.label
+                                        languageInput = preset.language
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     AppTextField(
                         value = topicLabel,
                         onValueChange = { topicLabel = it },
                         label = "Topic / Technology",
-                        placeholder = "e.g., Kubernetes RBAC, Terraform AWS VPC, Python Async",
-                        modifier = Modifier.weight(1.4f)
+                        placeholder = "e.g. Kubernetes RBAC, Terraform AWS VPC, Python Async",
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    AppTextField(
-                        value = languageInput,
-                        onValueChange = { languageInput = it },
-                        label = "Playground Syntax",
-                        placeholder = "python / yaml / kubernetes / terraform / sql",
-                        modifier = Modifier.weight(1f)
-                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        SectionHeader(title = "Challenge Style")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CodePrepModeMix.entries.forEach { mix ->
+                                CodePrepSegmentPill(
+                                    label = formatCodePrepModeMixShort(mix),
+                                    selected = mix == selectedModeMix,
+                                    onClick = { selectedModeMix = mix }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.md)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            SectionHeader(title = "Difficulty")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("BEGINNER", "INTERMEDIATE", "ADVANCED").forEach { diff ->
+                                    CodePrepSegmentPill(
+                                        label = formatCodePrepDifficulty(diff),
+                                        selected = diff == selectedDifficulty,
+                                        onClick = { selectedDifficulty = diff }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            SectionHeader(title = "Questions")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(3, 5, 6, 8, 10, 12).forEach { count ->
+                                    CodePrepSegmentPill(
+                                        label = "$count",
+                                        selected = count == selectedCount,
+                                        onClick = { selectedCount = count }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { showAdvanced = !showAdvanced },
+                        shape = MaterialTheme.shapes.small,
+                        color = colors.surfaceSubtle,
+                        border = if (colors.isBorderless) null else BorderStroke(1.dp, colors.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Customize title, syntax, course & focus",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textPrimary
+                                )
+                                if (hasCustomAdvanced) {
+                                    AppBadge(text = "Custom", color = colors.primary)
+                                }
+                            }
+                            Icon(
+                                imageVector = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showAdvanced) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                                AppTextField(
+                                    value = titleInput,
+                                    onValueChange = { titleInput = it },
+                                    label = "Session Title (Optional)",
+                                    placeholder = "Auto-named from topic",
+                                    modifier = Modifier.weight(1.3f)
+                                )
+                                AppTextField(
+                                    value = languageInput,
+                                    onValueChange = { languageInput = it },
+                                    label = "Syntax Mode",
+                                    placeholder = "python / yaml / k8s / sql",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            if (enrolledCourses.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                    SectionHeader(title = "Link Course (Optional)")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CodePrepSegmentPill(
+                                            label = "Standalone",
+                                            selected = selectedCourseId == null,
+                                            onClick = { selectedCourseId = null }
+                                        )
+                                        enrolledCourses.forEach { course ->
+                                            CodePrepSegmentPill(
+                                                label = course.studyPath.topic.ifBlank { course.studyPath.title },
+                                                selected = course.studyPath.id == selectedCourseId,
+                                                onClick = { selectedCourseId = course.studyPath.id }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            AppTextField(
+                                value = customPrompt,
+                                onValueChange = { customPrompt = it },
+                                label = "Custom Focus (Optional)",
+                                placeholder = "e.g. Multi-stage builds, liveness probes, or IAM least privilege",
+                                singleLine = false,
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
 
-                AppTextField(
-                    value = titleInput,
-                    onValueChange = { titleInput = it },
-                    label = "Session Title (Optional)",
-                    placeholder = "Auto-named from topic if left blank",
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                SectionHeader(title = "Question Style Mix")
-                SelectionChips(
-                    options = CodePrepModeMix.entries.map { SelectionChipOption(it, it.label) },
-                    isSelected = { it == selectedModeMix },
-                    onSelect = { selectedModeMix = it },
-                    scrollable = true
-                )
+                if (!colors.isBorderless) {
+                    HorizontalDivider(color = colors.border)
+                }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.md)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.lg, vertical = spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                        SectionHeader(title = "Difficulty")
-                        SelectionChips(
-                            options = listOf("BEGINNER", "INTERMEDIATE", "ADVANCED").map { SelectionChipOption(it, it.lowercase().replaceFirstChar { c -> c.uppercase() }) },
-                            isSelected = { it == selectedDifficulty },
-                            onSelect = { selectedDifficulty = it },
-                            scrollable = true
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                        SectionHeader(title = "Challenge Count")
-                        SelectionChips(
-                            options = listOf(3, 5, 6, 8, 10, 12).map { SelectionChipOption(it, "$it Qs") },
-                            isSelected = { it == selectedCount },
-                            onSelect = { selectedCount = it },
-                            scrollable = true
-                        )
-                    }
-                }
-
-                if (enrolledCourses.isNotEmpty()) {
-                    SectionHeader(title = "Link Course (Optional)")
-                    SelectionChips(
-                        options = listOf(SelectionChipOption<String?>(null, "Standalone")) +
-                            enrolledCourses.map { SelectionChipOption<String?>(it.studyPath.id, it.studyPath.topic.ifBlank { it.studyPath.title }) },
-                        isSelected = { it == selectedCourseId },
-                        onSelect = { selectedCourseId = it },
-                        scrollable = true
+                    val summaryTopic = topicLabel.ifBlank { codePrepShortPresetName(selectedPreset) }
+                    Text(
+                        text = "$summaryTopic · $selectedCount Qs · ${formatCodePrepDifficulty(selectedDifficulty)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppButton(
+                            text = "Cancel",
+                            onClick = onDismiss,
+                            variant = AppButtonVariant.GHOST,
+                            compactHeight = true
+                        )
+                        AppButton(
+                            text = "Generate",
+                            onClick = {
+                                val guidance = if (customPrompt.isBlank()) {
+                                    selectedPreset.promptGuidance
+                                } else {
+                                    "${selectedPreset.promptGuidance} $customPrompt"
+                                }
+                                onConfirm(
+                                    selectedCourseId,
+                                    titleInput,
+                                    selectedCategory,
+                                    topicLabel.ifBlank { selectedPreset.label },
+                                    languageInput.ifBlank { selectedPreset.language },
+                                    selectedDifficulty,
+                                    selectedModeMix,
+                                    selectedCount,
+                                    guidance
+                                )
+                            },
+                            leadingIcon = Icons.Default.AutoAwesome,
+                            compactHeight = true
+                        )
+                    }
                 }
-
-                AppTextField(
-                    value = customPrompt,
-                    onValueChange = { customPrompt = it },
-                    label = "Custom Focus (Optional)",
-                    placeholder = "e.g., Focus on multi-stage builds, liveness probes, or IAM least privilege",
-                    singleLine = false,
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
-        },
-        confirmButton = {
-            AppButton(
-                text = "Generate ($selectedCount Qs)",
-                onClick = {
-                    val guidance = if (customPrompt.isBlank()) selectedPreset.promptGuidance else "${selectedPreset.promptGuidance} $customPrompt"
-                    onConfirm(
-                        selectedCourseId,
-                        titleInput,
-                        selectedCategory,
-                        topicLabel,
-                        languageInput,
-                        selectedDifficulty,
-                        selectedModeMix,
-                        selectedCount,
-                        guidance
-                    )
-                },
-                leadingIcon = Icons.Default.AutoAwesome,
-                compactHeight = true
-            )
-        },
-        dismissButton = {
-            AppButton(text = "Cancel", onClick = onDismiss, variant = AppButtonVariant.GHOST, compactHeight = true)
         }
-    )
+    }
 }
 
 @Composable
@@ -643,36 +1197,117 @@ private fun CodePrepGenerationDialog(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
-    AlertDialog(
+    Dialog(
         onDismissRequest = {},
-        title = { Text("Generating Code Prep", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.borderStrong),
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .widthIn(max = 440.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                Text(
+                    text = "Preparing Code Prep",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
                 if (progress.total > 0) {
                     Text(
-                        "${progress.done}/${progress.total} challenges prepared",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "${progress.done}/${progress.total} challenges ready",
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.primary
                     )
                     LinearProgressIndicator(
                         progress = { (progress.done.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(MaterialTheme.shapes.small)
                     )
                 } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(MaterialTheme.shapes.small)
+                    )
                 }
                 Text(
-                    progress.status.ifBlank { "Synthesizing code templates, test specs, and explanations..." },
+                    text = progress.status.ifBlank { "Synthesizing code templates, validation specs, and explanations..." },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textMuted
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    AppButton(
+                        text = "Cancel",
+                        onClick = onCancel,
+                        variant = AppButtonVariant.OUTLINED,
+                        compactHeight = true
+                    )
+                }
             }
-        },
-        confirmButton = {
-            AppButton(text = "Cancel", onClick = onCancel, variant = AppButtonVariant.DESTRUCTIVE, compactHeight = true)
         }
-    )
+    }
+}
+
+private fun formatCodePrepDifficulty(raw: String): String {
+    return when (raw.trim().uppercase()) {
+        "BEGINNER" -> "Beginner"
+        "ADVANCED" -> "Advanced"
+        else -> "Intermediate"
+    }
+}
+
+private fun formatCodePrepModeMixShort(mix: CodePrepModeMix): String {
+    return when (mix) {
+        CodePrepModeMix.MIXED -> "Mixed"
+        CodePrepModeMix.COMPLETE_ONLY -> "Complete Code"
+        CodePrepModeMix.FIX_ONLY -> "Fix Bug"
+        CodePrepModeMix.WRITE_ONLY -> "From Scratch"
+    }
+}
+
+private fun codePrepShortPresetName(preset: CodePrepTopicPreset): String {
+    return when (preset.id) {
+        "yaml_github_actions" -> "GitHub Actions"
+        "yaml_ansible_helm" -> "Ansible & Helm"
+        "k8s_workloads" -> "Deployments & Services"
+        "k8s_reliability" -> "Probes & HPA"
+        "k8s_security" -> "Ingress & RBAC"
+        "tf_basics" -> "Variables & State"
+        "tf_aws_infra" -> "Cloud VPC & IAM"
+        "tf_modules" -> "Modules & Loops"
+        "ops_dockerfile" -> "Dockerfile"
+        "ops_nginx_json" -> "Nginx & JSON"
+        "sql_queries" -> "SQL & Joins"
+        else -> preset.label
+    }
+}
+
+private fun formatCodePrepLanguageDisplay(lang: String): String {
+    return when (lang.trim().lowercase()) {
+        "python", "py" -> "Python"
+        "kotlin", "kt" -> "Kotlin"
+        "java" -> "Java"
+        "typescript", "ts" -> "TypeScript"
+        "javascript", "js" -> "JavaScript"
+        "go", "golang" -> "Go"
+        "rust", "rs" -> "Rust"
+        "bash", "sh", "shell" -> "Bash"
+        "yaml", "yml" -> "YAML"
+        "kubernetes", "k8s" -> "Kubernetes"
+        "terraform", "hcl", "tf" -> "Terraform"
+        "dockerfile", "docker" -> "Dockerfile"
+        "sql", "sqlite" -> "SQL"
+        "json" -> "JSON"
+        else -> lang.trim().lowercase().replaceFirstChar { it.uppercase() }.ifEmpty { "Code" }
+    }
 }
 
 @Composable
@@ -1399,6 +2034,7 @@ private fun CodePrepNavigatorSidebar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DesktopCodePrepResultScreen(
     setId: String,
@@ -1423,10 +2059,10 @@ fun DesktopCodePrepResultScreen(
                 .padding(innerPadding)
                 .background(colors.background)
         ) {
-            AppTopBar(
+            DesktopPageHeader(
                 title = "Code Prep Summary",
                 subtitle = set?.title,
-                onNavigateBack = onNavigateBack,
+                onBack = onNavigateBack,
                 actions = {
                     if (set != null) {
                         AppButton(
@@ -1450,7 +2086,7 @@ fun DesktopCodePrepResultScreen(
             when {
                 uiState.isLoading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        CircularProgressIndicator(strokeWidth = 2.5.dp, color = colors.primary)
                     }
                 }
                 set == null -> {
@@ -1467,30 +2103,31 @@ fun DesktopCodePrepResultScreen(
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             modifier = Modifier
-                                .width(320.dp)
+                                .width(296.dp)
                                 .fillMaxHeight()
                                 .background(colors.sidebar)
                                 .padding(spacing.lg),
                             verticalArrangement = Arrangement.spacedBy(spacing.md)
                         ) {
                             val scoreColor = if (set.scorePercentage >= 70) colors.success else colors.warning
-                            AppCard(borderColor = scoreColor.copy(alpha = 0.5f)) {
+                            AppCard {
                                 SectionHeader(title = "Validation Score")
+                                Spacer(modifier = Modifier.height(spacing.xs))
                                 Text(
                                     text = "${set.scorePercentage}%",
                                     style = MaterialTheme.typography.displaySmall,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = scoreColor
                                 )
                                 Spacer(modifier = Modifier.height(spacing.xs))
                                 Text(
-                                    text = "Passed: ${set.passedCount}/${uiState.questions.size}",
+                                    text = "${set.passedCount}/${uiState.questions.size} challenges passed",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.success
+                                    color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "Time: ${formatRemainingClock(set.timeSpentSeconds)} • ${set.language.uppercase()}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "${formatRemainingClock(set.timeSpentSeconds)} · ${formatCodePrepLanguageDisplay(set.language)}",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = colors.textMuted
                                 )
                             }
@@ -1501,12 +2138,18 @@ fun DesktopCodePrepResultScreen(
                         }
 
                         Column(modifier = Modifier.weight(1f).fillMaxHeight().padding(spacing.lg)) {
-                            SelectionChips(
-                                options = CodePrepResultFilter.entries.map { SelectionChipOption(it, it.label) },
-                                isSelected = { it == uiState.selectedFilter },
-                                onSelect = viewModel::selectFilter,
-                                scrollable = true
-                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CodePrepResultFilter.entries.forEach { filter ->
+                                    CodePrepSegmentPill(
+                                        label = filter.label,
+                                        selected = filter == uiState.selectedFilter,
+                                        onClick = { viewModel.selectFilter(filter) }
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(spacing.sm))
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
@@ -1535,25 +2178,34 @@ private fun DesktopCodePrepReviewCard(question: CodePrepQuestionEntity) {
         CodePrepValidationStatus.FAILED -> colors.danger
         CodePrepValidationStatus.UNANSWERED -> colors.textMuted
     }
+    val statusText = when (question.validationStatus) {
+        CodePrepValidationStatus.PASSED -> "Passed"
+        CodePrepValidationStatus.ASSISTED -> "Assisted"
+        CodePrepValidationStatus.FAILED -> "Needs Work"
+        CodePrepValidationStatus.UNANSWERED -> "Unanswered"
+    }
     val feedback = remember(question.lastFeedbackJson) {
         CodePrepPlaygroundUiState.parseFeedbackSafely(question.lastFeedbackJson)
     }
 
-    AppCard(borderColor = badgeColor.copy(alpha = 0.45f)) {
+    AppCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppBadge(text = "Q${question.questionIndex + 1} • ${question.validationStatus.name}", color = badgeColor)
-            AppBadge(text = question.language.uppercase(), color = colors.primary)
-            AppBadge(text = question.challengeMode.shortTag, color = colors.secondary)
+            Text(
+                text = "Q${question.questionIndex + 1} · ${formatCodePrepLanguageDisplay(question.language)} · ${question.challengeMode.shortTag}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted
+            )
+            AppBadge(text = statusText, color = badgeColor)
         }
         Spacer(modifier = Modifier.height(spacing.xs))
         Text(
             text = question.title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary
         )
         Spacer(modifier = Modifier.height(spacing.xs))

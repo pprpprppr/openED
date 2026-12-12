@@ -660,6 +660,133 @@ class CodePrepTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `refined Code Prep hub filters search cleanly and empty state quick-start opens progressive modal`() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val dbFile = File(tempFolder.root, "hub_refined_codeprep.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val prefs = TestPrefsStore()
+        val keyStore = TestApiKeyStore()
+        val fakeAdapter = FakeCodePrepAiAdapter(batchResponse = """{"questions":[]}""", validationResponse = """{"isPassed":true}""")
+        val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
+        val multiAiClient = MultiAiClient(registry, keyStore, prefs)
+        val engine = DesktopCodePrepEngine(multiAiClient, repo, repo, prefs)
+        val hubVm = CodePrepHubViewModel(repo, repo, engine)
+
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        var frameClock = 0L
+        lateinit var host: HeadlessComposeHost
+
+        fun pumpUntil(maxFrames: Int = 50, predicate: (List<String>) -> Boolean) {
+            repeat(maxFrames) {
+                var ok = false
+                runOnSwingEdt {
+                    frameClock += 16_000_000L
+                    host.render(frameClock)
+                    ok = predicate(collectSemanticsTexts(host))
+                }
+                if (ok) return
+                Thread.sleep(20)
+            }
+            val visible = runOnSwingEdt { collectSemanticsTexts(host) }
+            throw AssertionError("Timed out waiting for refined Hub UI state; visible=$visible")
+        }
+
+        val vmFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+                return when (modelClass) {
+                    CodePrepHubViewModel::class -> hubVm as T
+                    else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.qualifiedName}")
+                }
+            }
+        }
+
+        runOnSwingEdt {
+            host = HeadlessComposeHost(1360, 860) {
+                DesktopOpenEDTheme(themeMode = DesktopThemeMode.MODERN_DARK) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                        LocalLifecycleOwner provides rootHostState,
+                        LocalViewModelStoreOwner provides rootHostState,
+                        LocalDesktopLayoutController provides DesktopLayoutController(),
+                        LocalOpenEdViewModelFactory provides vmFactory
+                    ) {
+                        DesktopCodePrepHubScreen(
+                            onStartOrResumeSession = {},
+                            onViewResults = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        try {
+            // Empty state renders minimal quick-start studio without noisy filter strips
+            pumpUntil { texts ->
+                texts.contains("Practice code & configs") &&
+                    texts.contains("GitHub Actions") &&
+                    !texts.contains("Local CLI: none detected")
+            }
+
+            // Clicking a quick-start pill pre-fills the progressive modal with advanced drawer collapsed initially
+            runOnSwingEdt { clickSemanticsNode(host) { it == "GitHub Actions" } }
+            pumpUntil { texts ->
+                texts.contains("New Code Prep") &&
+                    texts.contains("Customize title, syntax, course & focus") &&
+                    !texts.contains("Session Title (Optional)")
+            }
+
+            // Expanding advanced drawer reveals optional fields
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Customize title, syntax, course & focus" } }
+            pumpUntil { texts -> texts.contains("Session Title (Optional)") }
+
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Cancel" } }
+            pumpUntil { texts -> !texts.contains("New Code Prep") || texts.contains("Practice code & configs") }
+
+            // Verify search + category filtering in Hub ViewModel
+            repo.saveCodePrepSetWithQuestions(
+                CodePrepSetEntity(
+                    id = "cp-hub-py",
+                    title = "Python Async Drills",
+                    category = CodePrepCategory.LANGUAGES,
+                    topicLabel = "Python",
+                    language = "python"
+                ),
+                emptyList()
+            )
+            repo.saveCodePrepSetWithQuestions(
+                CodePrepSetEntity(
+                    id = "cp-hub-tf",
+                    title = "Terraform VPC Lab",
+                    category = CodePrepCategory.TERRAFORM_IAC,
+                    topicLabel = "Terraform AWS",
+                    language = "terraform"
+                ),
+                emptyList()
+            )
+
+            val populated = kotlinx.coroutines.withTimeout(10_000L) {
+                hubVm.uiState.first { it.allSets.size == 2 }
+            }
+            assertEquals(2, populated.filteredSets.size)
+
+            hubVm.updateSearchQuery("terraform")
+            assertEquals(listOf("cp-hub-tf"), hubVm.uiState.value.filteredSets.map { it.id })
+
+            hubVm.updateSearchQuery("")
+            hubVm.selectCategory(CodePrepCategory.LANGUAGES)
+            assertEquals(listOf("cp-hub-py"), hubVm.uiState.value.filteredSets.map { it.id })
+        } finally {
+            runOnSwingEdt {
+                host.close()
+                rootHostState.dispose()
+            }
+            Dispatchers.resetMain()
+        }
+    }
+
     @OptIn(InternalComposeUiApi::class)
     private class HeadlessComposeHost(
         width: Int = 1360,

@@ -32,14 +32,27 @@ data class CodePrepHubUiState(
     val enrolledCourses: List<StudyPathSummary> = emptyList(),
     val availableToolchains: List<AvailableToolchainInfo> = emptyList(),
     val selectedCategory: CodePrepCategory? = null,
+    val searchQuery: String = "",
     val isLoading: Boolean = true,
     val showCreateDialog: Boolean = false,
     val preselectedCourseId: String? = null,
+    val preselectedCategory: CodePrepCategory? = null,
+    val preselectedPresetId: String? = null,
     val isGenerating: Boolean = false,
     val errorMessage: String? = null
 ) {
     val filteredSets: List<CodePrepSetEntity>
-        get() = selectedCategory?.let { cat -> allSets.filter { it.category == cat } } ?: allSets
+        get() {
+            val categoryScoped = selectedCategory?.let { cat -> allSets.filter { it.category == cat } } ?: allSets
+            val query = searchQuery.trim().lowercase()
+            if (query.isEmpty()) return categoryScoped
+            return categoryScoped.filter { set ->
+                set.title.lowercase().contains(query) ||
+                    set.topicLabel.lowercase().contains(query) ||
+                    set.language.lowercase().contains(query) ||
+                    set.category.shortLabel.lowercase().contains(query)
+            }
+        }
 
     val completedCount: Int
         get() = allSets.count { it.status == CodePrepSessionStatus.COMPLETED }
@@ -108,18 +121,34 @@ class CodePrepHubViewModel(
         _uiState.update { it.copy(selectedCategory = category) }
     }
 
-    fun openCreateDialog(preselectedCourseId: String? = null) {
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun openCreateDialog(
+        preselectedCourseId: String? = null,
+        preselectedCategory: CodePrepCategory? = null,
+        preselectedPresetId: String? = null
+    ) {
         _uiState.update {
             it.copy(
                 showCreateDialog = true,
                 preselectedCourseId = preselectedCourseId,
+                preselectedCategory = preselectedCategory,
+                preselectedPresetId = preselectedPresetId,
                 errorMessage = null
             )
         }
     }
 
     fun dismissCreateDialog() {
-        _uiState.update { it.copy(showCreateDialog = false) }
+        _uiState.update {
+            it.copy(
+                showCreateDialog = false,
+                preselectedCategory = null,
+                preselectedPresetId = null
+            )
+        }
     }
 
     fun clearError() {
