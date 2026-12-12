@@ -15,6 +15,7 @@ enum class AiUsageFeature(val displayName: String) {
     QUESTION_REGEN("Question Regeneration"),
     PROMPT_ARCHITECT("Exam Prompt Builder"),
     STUDY_PLAN("Study Plan"),
+    CODE_PREP("Code Prep"),
     DOCUMENT_INTEL("Document Analysis"),
     GENERAL("General AI");
 

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.Settings
@@ -66,6 +67,9 @@ import org.opened.app.ui.theme.AppTheme
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
+import org.opened.desktop.ui.screens.DesktopCodePrepHubScreen
+import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
+import org.opened.desktop.ui.screens.DesktopCodePrepResultScreen
 import org.opened.desktop.ui.screens.DesktopExamPlanScreen
 import org.opened.desktop.ui.screens.DesktopHomeScreen
 import org.opened.desktop.ui.screens.DesktopMockTestListScreen
@@ -76,6 +80,9 @@ import org.opened.desktop.ui.screens.DesktopWizardScreen
 import org.opened.desktop.ui.screens.DesktopWorkspaceScreen
 
 private const val ROUTE_GLOBAL_MOCK_TESTS = "mock_tests/"
+internal const val ROUTE_CODE_PREP_HUB = "code_prep"
+internal const val ROUTE_CODE_PREP_SESSION = "code_prep_session/{setId}"
+internal const val ROUTE_CODE_PREP_RESULT = "code_prep_result/{setId}"
 
 @Composable
 fun DesktopAppShell(
@@ -93,7 +100,8 @@ fun DesktopAppShell(
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Home.route
     val isWorkspaceRoute = currentRoute.startsWith("workspace/")
     val isExamRoute = currentRoute.startsWith("take_mock_test")
-    val showAppRail = !isExamRoute && !layoutController.isWindowFullscreen && !(isWorkspaceRoute && layoutController.isReaderZenMode)
+    val isCodePrepPlayground = currentRoute.startsWith("code_prep_session")
+    val showAppRail = !isExamRoute && !isCodePrepPlayground && !layoutController.isWindowFullscreen && !(isWorkspaceRoute && layoutController.isReaderZenMode)
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -192,6 +200,12 @@ fun DesktopAppShell(
                         currentRoute.startsWith("take_mock_test") ||
                         currentRoute.startsWith("mock_test_result"),
                     onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
+                )
+                SidebarNavItem(
+                    icon = Icons.Default.Code,
+                    label = "Code Prep",
+                    selected = currentRoute.startsWith("code_prep"),
+                    onClick = { navigateTopLevel(ROUTE_CODE_PREP_HUB) }
                 )
                 SidebarNavItem(
                     icon = Icons.Default.CalendarMonth,
@@ -366,6 +380,49 @@ fun DesktopAppShell(
                         },
                         onOpenMockTests = { pathId ->
                             navController.navigate(Screen.MockTestList.createRoute(pathId))
+                        }
+                    )
+                }
+
+                composable(ROUTE_CODE_PREP_HUB) {
+                    DesktopCodePrepHubScreen(
+                        onStartOrResumeSession = { setId ->
+                            navController.navigate("code_prep_session/$setId")
+                        },
+                        onViewResults = { setId ->
+                            navController.navigate("code_prep_result/$setId")
+                        }
+                    )
+                }
+
+                composable(
+                    route = ROUTE_CODE_PREP_SESSION,
+                    arguments = listOf(navArgument("setId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val setId = backStackEntry.arguments?.getString("setId").orEmpty()
+                    DesktopCodePrepPlaygroundScreen(
+                        setId = setId,
+                        onNavigateBack = { navController.popBackStack() },
+                        onSessionFinished = { completedId ->
+                            navController.navigate("code_prep_result/$completedId") {
+                                popUpTo(ROUTE_CODE_PREP_SESSION) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
+                composable(
+                    route = ROUTE_CODE_PREP_RESULT,
+                    arguments = listOf(navArgument("setId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val setId = backStackEntry.arguments?.getString("setId").orEmpty()
+                    DesktopCodePrepResultScreen(
+                        setId = setId,
+                        onNavigateBack = { navController.popBackStack() },
+                        onReopenPlayground = { targetId ->
+                            navController.navigate("code_prep_session/$targetId") {
+                                popUpTo(ROUTE_CODE_PREP_RESULT) { inclusive = true }
+                            }
                         }
                     )
                 }

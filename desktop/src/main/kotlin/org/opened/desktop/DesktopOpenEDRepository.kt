@@ -17,6 +17,15 @@ import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
+import org.opened.app.core.database.entity.CodePrepAttemptEntity
+import org.opened.app.core.database.entity.CodePrepCategory
+import org.opened.app.core.database.entity.CodePrepChallengeMode
+import org.opened.app.core.database.entity.CodePrepModeMix
+import org.opened.app.core.database.entity.CodePrepQuestionEntity
+import org.opened.app.core.database.entity.CodePrepSessionStatus
+import org.opened.app.core.database.entity.CodePrepSetEntity
+import org.opened.app.core.database.entity.CodePrepSetWithQuestions
+import org.opened.app.core.database.entity.CodePrepValidationStatus
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamCategory
@@ -46,6 +55,7 @@ import org.opened.app.core.database.model.StudyPathWithModules
 import org.opened.app.core.database.model.findMatchingPath
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.domain.repository.OpenEDRepository
+import org.opened.desktop.codeprep.CodePrepRepository
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
@@ -57,10 +67,10 @@ import java.util.UUID
  */
 class DesktopOpenEDRepository(
     dbPath: String = DesktopPaths.databaseFile.absolutePath
-) : OpenEDRepository {
+) : OpenEDRepository, CodePrepRepository {
 
     companion object {
-        const val DESKTOP_SCHEMA_VERSION = 8
+        const val DESKTOP_SCHEMA_VERSION = 9
     }
 
     private val jdbcUrl = "jdbc:sqlite:$dbPath"
@@ -173,6 +183,11 @@ class DesktopOpenEDRepository(
                 }
                 7 -> {
                     current = 8
+                    setSchemaVersion(conn, current)
+                }
+                8 -> {
+                    ensureCurrentTablesAndColumns(conn)
+                    current = 9
                     setSchemaVersion(conn, current)
                 }
                 else -> {
@@ -291,6 +306,19 @@ class DesktopOpenEDRepository(
             st.executeUpdate("""CREATE TABLE IF NOT EXISTS `study_plan_tasks` (`id` TEXT NOT NULL, `planId` TEXT NOT NULL, `scheduledDateKey` TEXT NOT NULL, `scheduledDateMillis` INTEGER NOT NULL, `taskType` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `targetId` TEXT, `estimatedMinutes` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, `orderIndex` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`planId`) REFERENCES `exam_plans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_plan_tasks_planId` ON `study_plan_tasks` (`planId`)")
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_plan_tasks_planId_scheduledDateKey` ON `study_plan_tasks` (`planId`, `scheduledDateKey`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `code_prep_sets` (`id` TEXT NOT NULL, `pathId` TEXT, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `topicLabel` TEXT NOT NULL, `language` TEXT NOT NULL, `difficulty` TEXT NOT NULL, `modeMix` TEXT NOT NULL, `totalQuestions` INTEGER NOT NULL, `status` TEXT NOT NULL, `passedCount` INTEGER NOT NULL, `scorePercentage` INTEGER NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_sets_pathId` ON `code_prep_sets` (`pathId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_sets_category` ON `code_prep_sets` (`category`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_sets_createdAt` ON `code_prep_sets` (`createdAt`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `code_prep_questions` (`id` TEXT NOT NULL, `setId` TEXT NOT NULL, `questionIndex` INTEGER NOT NULL, `topic` TEXT NOT NULL, `language` TEXT NOT NULL, `challengeMode` TEXT NOT NULL, `title` TEXT NOT NULL, `promptMarkdown` TEXT NOT NULL, `starterCode` TEXT NOT NULL, `referenceSolution` TEXT NOT NULL, `shortExplanation` TEXT NOT NULL, `hintText` TEXT NOT NULL, `validationSpecJson` TEXT NOT NULL, `userCode` TEXT NOT NULL, `validationStatus` TEXT NOT NULL, `lastFeedbackJson` TEXT NOT NULL, `attemptsCount` INTEGER NOT NULL, `solutionRevealed` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`setId`) REFERENCES `code_prep_sets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_questions_setId` ON `code_prep_questions` (`setId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_questions_setId_questionIndex` ON `code_prep_questions` (`setId`, `questionIndex`)")
+
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `code_prep_attempts` (`id` TEXT NOT NULL, `setId` TEXT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `language` TEXT NOT NULL, `totalQuestions` INTEGER NOT NULL, `passedCount` INTEGER NOT NULL, `scorePercentage` INTEGER NOT NULL, `timeSpentSeconds` INTEGER NOT NULL, `completedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`setId`) REFERENCES `code_prep_sets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_attempts_setId` ON `code_prep_attempts` (`setId`)")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_code_prep_attempts_completedAt` ON `code_prep_attempts` (`completedAt`)")
         }
     }
 
@@ -545,6 +573,60 @@ class DesktopOpenEDRepository(
         isCompleted = getInt("isCompleted") != 0,
         completedAt = getLong("completedAt"),
         orderIndex = getInt("orderIndex")
+    )
+
+    private fun ResultSet.toCodePrepSet() = CodePrepSetEntity(
+        id = getString("id"),
+        pathId = getString("pathId"),
+        title = getString("title"),
+        category = CodePrepCategory.fromId(getString("category")),
+        topicLabel = getString("topicLabel"),
+        language = getString("language"),
+        difficulty = getString("difficulty"),
+        modeMix = CodePrepModeMix.fromId(getString("modeMix")),
+        totalQuestions = getInt("totalQuestions"),
+        status = CodePrepSessionStatus.fromId(getString("status")),
+        passedCount = getInt("passedCount"),
+        scorePercentage = getInt("scorePercentage"),
+        timeSpentSeconds = getInt("timeSpentSeconds"),
+        createdAt = getLong("createdAt"),
+        updatedAt = getLong("updatedAt"),
+        completedAt = getLong("completedAt")
+    )
+
+    private fun ResultSet.toCodePrepQuestion() = CodePrepQuestionEntity(
+        id = getString("id"),
+        setId = getString("setId"),
+        questionIndex = getInt("questionIndex"),
+        topic = getString("topic"),
+        language = getString("language"),
+        challengeMode = CodePrepChallengeMode.fromId(getString("challengeMode")),
+        title = getString("title"),
+        promptMarkdown = getString("promptMarkdown"),
+        starterCode = getString("starterCode"),
+        referenceSolution = getString("referenceSolution"),
+        shortExplanation = getString("shortExplanation"),
+        hintText = getString("hintText"),
+        validationSpecJson = getString("validationSpecJson"),
+        userCode = getString("userCode"),
+        validationStatus = CodePrepValidationStatus.fromId(getString("validationStatus")),
+        lastFeedbackJson = getString("lastFeedbackJson"),
+        attemptsCount = getInt("attemptsCount"),
+        solutionRevealed = getInt("solutionRevealed") != 0,
+        updatedAt = getLong("updatedAt")
+    )
+
+    private fun ResultSet.toCodePrepAttempt() = CodePrepAttemptEntity(
+        id = getString("id"),
+        setId = getString("setId"),
+        title = getString("title"),
+        category = getString("category"),
+        language = getString("language"),
+        totalQuestions = getInt("totalQuestions"),
+        passedCount = getInt("passedCount"),
+        scorePercentage = getInt("scorePercentage"),
+        timeSpentSeconds = getInt("timeSpentSeconds"),
+        completedAt = getLong("completedAt")
     )
 
     // ---- Insert / Upsert Helpers ----
@@ -1010,6 +1092,102 @@ class DesktopOpenEDRepository(
                 ps.setString(5, t.taskType); ps.setString(6, t.title); ps.setString(7, t.description)
                 ps.setString(8, t.targetId); ps.setInt(9, t.estimatedMinutes)
                 ps.setInt(10, if (t.isCompleted) 1 else 0); ps.setLong(11, t.completedAt); ps.setInt(12, t.orderIndex)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertCodePrepSets(conn: Connection, sets: List<CodePrepSetEntity>) {
+        if (sets.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO code_prep_sets (id, pathId, title, category, topicLabel, language, difficulty, modeMix, totalQuestions, status, passedCount, scorePercentage, timeSpentSeconds, createdAt, updatedAt, completedAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   pathId = excluded.pathId,
+                   title = excluded.title,
+                   category = excluded.category,
+                   topicLabel = excluded.topicLabel,
+                   language = excluded.language,
+                   difficulty = excluded.difficulty,
+                   modeMix = excluded.modeMix,
+                   totalQuestions = excluded.totalQuestions,
+                   status = excluded.status,
+                   passedCount = excluded.passedCount,
+                   scorePercentage = excluded.scorePercentage,
+                   timeSpentSeconds = excluded.timeSpentSeconds,
+                   createdAt = excluded.createdAt,
+                   updatedAt = excluded.updatedAt,
+                   completedAt = excluded.completedAt"""
+        ).use { ps ->
+            for (s in sets) {
+                ps.setString(1, s.id); ps.setString(2, s.pathId); ps.setString(3, s.title); ps.setString(4, s.category.name)
+                ps.setString(5, s.topicLabel); ps.setString(6, s.language); ps.setString(7, s.difficulty); ps.setString(8, s.modeMix.name)
+                ps.setInt(9, s.totalQuestions); ps.setString(10, s.status.name); ps.setInt(11, s.passedCount); ps.setInt(12, s.scorePercentage)
+                ps.setInt(13, s.timeSpentSeconds); ps.setLong(14, s.createdAt); ps.setLong(15, s.updatedAt); ps.setLong(16, s.completedAt)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertCodePrepQuestions(conn: Connection, questions: List<CodePrepQuestionEntity>) {
+        if (questions.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO code_prep_questions (id, setId, questionIndex, topic, language, challengeMode, title, promptMarkdown, starterCode, referenceSolution, shortExplanation, hintText, validationSpecJson, userCode, validationStatus, lastFeedbackJson, attemptsCount, solutionRevealed, updatedAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   setId = excluded.setId,
+                   questionIndex = excluded.questionIndex,
+                   topic = excluded.topic,
+                   language = excluded.language,
+                   challengeMode = excluded.challengeMode,
+                   title = excluded.title,
+                   promptMarkdown = excluded.promptMarkdown,
+                   starterCode = excluded.starterCode,
+                   referenceSolution = excluded.referenceSolution,
+                   shortExplanation = excluded.shortExplanation,
+                   hintText = excluded.hintText,
+                   validationSpecJson = excluded.validationSpecJson,
+                   userCode = excluded.userCode,
+                   validationStatus = excluded.validationStatus,
+                   lastFeedbackJson = excluded.lastFeedbackJson,
+                   attemptsCount = excluded.attemptsCount,
+                   solutionRevealed = excluded.solutionRevealed,
+                   updatedAt = excluded.updatedAt"""
+        ).use { ps ->
+            for (q in questions) {
+                ps.setString(1, q.id); ps.setString(2, q.setId); ps.setInt(3, q.questionIndex); ps.setString(4, q.topic)
+                ps.setString(5, q.language); ps.setString(6, q.challengeMode.name); ps.setString(7, q.title); ps.setString(8, q.promptMarkdown)
+                ps.setString(9, q.starterCode); ps.setString(10, q.referenceSolution); ps.setString(11, q.shortExplanation); ps.setString(12, q.hintText)
+                ps.setString(13, q.validationSpecJson); ps.setString(14, q.userCode); ps.setString(15, q.validationStatus.name); ps.setString(16, q.lastFeedbackJson)
+                ps.setInt(17, q.attemptsCount); ps.setInt(18, if (q.solutionRevealed) 1 else 0); ps.setLong(19, q.updatedAt)
+                ps.addBatch()
+            }
+            ps.executeBatch()
+        }
+    }
+
+    private fun upsertCodePrepAttempts(conn: Connection, attempts: List<CodePrepAttemptEntity>) {
+        if (attempts.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT INTO code_prep_attempts (id, setId, title, category, language, totalQuestions, passedCount, scorePercentage, timeSpentSeconds, completedAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                   setId = excluded.setId,
+                   title = excluded.title,
+                   category = excluded.category,
+                   language = excluded.language,
+                   totalQuestions = excluded.totalQuestions,
+                   passedCount = excluded.passedCount,
+                   scorePercentage = excluded.scorePercentage,
+                   timeSpentSeconds = excluded.timeSpentSeconds,
+                   completedAt = excluded.completedAt"""
+        ).use { ps ->
+            for (a in attempts) {
+                ps.setString(1, a.id); ps.setString(2, a.setId); ps.setString(3, a.title); ps.setString(4, a.category)
+                ps.setString(5, a.language); ps.setInt(6, a.totalQuestions); ps.setInt(7, a.passedCount); ps.setInt(8, a.scorePercentage)
+                ps.setInt(9, a.timeSpentSeconds); ps.setLong(10, a.completedAt)
                 ps.addBatch()
             }
             ps.executeBatch()
@@ -2189,6 +2367,261 @@ class DesktopOpenEDRepository(
         }
     }
 
+    // ---- Desktop Code Prep Persistence ----
+
+    override fun getAllCodePrepSetsFlow(): Flow<List<CodePrepSetEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM code_prep_sets ORDER BY createdAt DESC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepSet()) } }
+            }
+        }
+    }
+
+    override fun getCodePrepQuestionCountsFlow(): Flow<Map<String, Int>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT setId, COUNT(*) as cnt FROM code_prep_questions GROUP BY setId").use { ps ->
+                ps.executeQuery().use { rs ->
+                    buildMap {
+                        while (rs.next()) {
+                            put(rs.getString("setId"), rs.getInt("cnt"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun queryCodePrepSetWithQuestions(conn: Connection, setId: String): CodePrepSetWithQuestions? {
+        val set = conn.prepareStatement("SELECT * FROM code_prep_sets WHERE id = ? LIMIT 1").use { ps ->
+            ps.setString(1, setId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.toCodePrepSet() else null }
+        } ?: return null
+        val questions = conn.prepareStatement("SELECT * FROM code_prep_questions WHERE setId = ? ORDER BY questionIndex ASC").use { ps ->
+            ps.setString(1, setId)
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepQuestion()) } }
+        }
+        return CodePrepSetWithQuestions(set = set, questions = questions)
+    }
+
+    override fun getCodePrepSetWithQuestionsFlow(setId: String): Flow<CodePrepSetWithQuestions?> = reactiveFlow {
+        withConnection { conn -> queryCodePrepSetWithQuestions(conn, setId) }
+    }
+
+    override suspend fun getCodePrepSetWithQuestions(setId: String): CodePrepSetWithQuestions? = withContext(Dispatchers.IO) {
+        withConnection { conn -> queryCodePrepSetWithQuestions(conn, setId) }
+    }
+
+    override suspend fun getQuestionsForCodePrepPath(pathId: String): List<CodePrepQuestionEntity> = withContext(Dispatchers.IO) {
+        withConnection { conn ->
+            conn.prepareStatement(
+                """SELECT q.* FROM code_prep_questions q
+                   INNER JOIN code_prep_sets s ON q.setId = s.id
+                   WHERE s.pathId = ?
+                   ORDER BY s.createdAt DESC, q.questionIndex ASC"""
+            ).use { ps ->
+                ps.setString(1, pathId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepQuestion()) } }
+            }
+        }
+    }
+
+    override suspend fun upsertCodePrepSetHeader(set: CodePrepSetEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertCodePrepSets(conn, listOf(set)) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun appendCodePrepQuestions(questions: List<CodePrepQuestionEntity>) {
+        if (questions.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn -> upsertCodePrepQuestions(conn, questions) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun saveCodePrepSetWithQuestions(set: CodePrepSetEntity, questions: List<CodePrepQuestionEntity>) {
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                upsertCodePrepSets(conn, listOf(set))
+                conn.prepareStatement("DELETE FROM code_prep_questions WHERE setId = ?").use { ps ->
+                    ps.setString(1, set.id)
+                    ps.executeUpdate()
+                }
+                upsertCodePrepQuestions(conn, questions)
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun updateCodePrepSet(set: CodePrepSetEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertCodePrepSets(conn, listOf(set)) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun replaceCodePrepQuestion(question: CodePrepQuestionEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertCodePrepQuestions(conn, listOf(question)) }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun saveCodePrepDraft(questionId: String, userCode: String) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement(
+                    "UPDATE code_prep_questions SET userCode = ?, updatedAt = ? WHERE id = ?"
+                ).use { ps ->
+                    ps.setString(1, userCode)
+                    ps.setLong(2, System.currentTimeMillis())
+                    ps.setString(3, questionId)
+                    ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun saveCodePrepValidationResult(
+        questionId: String,
+        userCode: String,
+        validationStatus: CodePrepValidationStatus,
+        feedbackJson: String,
+        attemptsCount: Int,
+        solutionRevealed: Boolean
+    ) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement(
+                    """UPDATE code_prep_questions
+                       SET userCode = ?, validationStatus = ?, lastFeedbackJson = ?, attemptsCount = ?, solutionRevealed = MAX(solutionRevealed, ?), updatedAt = ?
+                       WHERE id = ?"""
+                ).use { ps ->
+                    ps.setString(1, userCode)
+                    ps.setString(2, validationStatus.name)
+                    ps.setString(3, feedbackJson)
+                    ps.setInt(4, attemptsCount)
+                    ps.setInt(5, if (solutionRevealed) 1 else 0)
+                    ps.setLong(6, System.currentTimeMillis())
+                    ps.setString(7, questionId)
+                    ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun markCodePrepSolutionRevealed(questionId: String) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement(
+                    "UPDATE code_prep_questions SET solutionRevealed = 1, updatedAt = ? WHERE id = ?"
+                ).use { ps ->
+                    ps.setLong(1, System.currentTimeMillis())
+                    ps.setString(2, questionId)
+                    ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun resetCodePrepSetProgress(setId: String) {
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            withConnection(transactional = true) { conn ->
+                conn.prepareStatement(
+                    """UPDATE code_prep_questions
+                       SET userCode = '', validationStatus = ?, lastFeedbackJson = '', attemptsCount = 0, solutionRevealed = 0, updatedAt = ?
+                       WHERE setId = ?"""
+                ).use { ps ->
+                    ps.setString(1, CodePrepValidationStatus.UNANSWERED.name)
+                    ps.setLong(2, now)
+                    ps.setString(3, setId)
+                    ps.executeUpdate()
+                }
+                conn.prepareStatement(
+                    """UPDATE code_prep_sets
+                       SET status = ?, passedCount = 0, scorePercentage = 0, timeSpentSeconds = 0, completedAt = 0, updatedAt = ?
+                       WHERE id = ?"""
+                ).use { ps ->
+                    ps.setString(1, CodePrepSessionStatus.NOT_STARTED.name)
+                    ps.setLong(2, now)
+                    ps.setString(3, setId)
+                    ps.executeUpdate()
+                }
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun markStaleGeneratingCodePrepSetsPartial(activeSetIds: Set<String>) {
+        withContext(Dispatchers.IO) {
+            var updatedRows = 0
+            withConnection(transactional = true) { conn ->
+                val generatingSets = conn.prepareStatement("SELECT * FROM code_prep_sets WHERE status = ?").use { ps ->
+                    ps.setString(1, CodePrepSessionStatus.GENERATING.name)
+                    ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepSet()) } }
+                }
+                for (set in generatingSets) {
+                    if (set.id in activeSetIds) continue
+                    val count = conn.prepareStatement("SELECT COUNT(*) FROM code_prep_questions WHERE setId = ?").use { ps ->
+                        ps.setString(1, set.id)
+                        ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+                    }
+                    if (count > 0) {
+                        conn.prepareStatement("UPDATE code_prep_sets SET status = ?, updatedAt = ? WHERE id = ?").use { ps ->
+                            ps.setString(1, CodePrepSessionStatus.PARTIAL.name)
+                            ps.setLong(2, System.currentTimeMillis())
+                            ps.setString(3, set.id)
+                            ps.executeUpdate()
+                        }
+                    } else {
+                        conn.prepareStatement("DELETE FROM code_prep_sets WHERE id = ?").use { ps ->
+                            ps.setString(1, set.id)
+                            ps.executeUpdate()
+                        }
+                    }
+                    updatedRows++
+                }
+            }
+            if (updatedRows > 0) notifyChanged()
+        }
+    }
+
+    override suspend fun deleteCodePrepSet(setId: String) {
+        withContext(Dispatchers.IO) {
+            withConnection(transactional = true) { conn ->
+                conn.prepareStatement("DELETE FROM code_prep_sets WHERE id = ?").use { ps ->
+                    ps.setString(1, setId)
+                    ps.executeUpdate()
+                }
+                upsertTombstone(
+                    conn,
+                    SyncTombstoneEntity(entityType = "CODE_PREP_SET", entityId = setId, deletedAt = System.currentTimeMillis())
+                )
+            }
+            notifyChanged()
+        }
+    }
+
+    override suspend fun recordCodePrepAttempt(attempt: CodePrepAttemptEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertCodePrepAttempts(conn, listOf(attempt)) }
+            notifyChanged()
+        }
+    }
+
+    override fun getAllCodePrepAttemptsFlow(): Flow<List<CodePrepAttemptEntity>> = reactiveFlow {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM code_prep_attempts ORDER BY completedAt DESC").use { ps ->
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepAttempt()) } }
+            }
+        }
+    }
+
     // ---- Backup / Restore ----
 
     override suspend fun exportDatabase(): BackupBundle = withContext(Dispatchers.IO) {
@@ -2225,7 +2658,10 @@ class DesktopOpenEDRepository(
                 mockTestAttempts = conn.prepareStatement("SELECT * FROM mock_test_attempts").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestAttempt()) } } },
                 aiUsageLogs = conn.prepareStatement("SELECT * FROM ai_usage_logs").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toAiUsageLog()) } } },
                 examPlans = conn.prepareStatement("SELECT * FROM exam_plans").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toExamPlan()) } } },
-                studyPlanTasks = conn.prepareStatement("SELECT * FROM study_plan_tasks").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPlanTask()) } } }
+                studyPlanTasks = conn.prepareStatement("SELECT * FROM study_plan_tasks").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPlanTask()) } } },
+                codePrepSets = conn.prepareStatement("SELECT * FROM code_prep_sets").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepSet()) } } },
+                codePrepQuestions = conn.prepareStatement("SELECT * FROM code_prep_questions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepQuestion()) } } },
+                codePrepAttempts = conn.prepareStatement("SELECT * FROM code_prep_attempts").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toCodePrepAttempt()) } } }
             )
         }
     }
@@ -2238,6 +2674,7 @@ class DesktopOpenEDRepository(
             withConnection(transactional = true) { conn ->
                 if (overwrite) {
                     listOf(
+                        "code_prep_attempts", "code_prep_questions", "code_prep_sets",
                         "study_plan_tasks", "exam_plans", "ai_usage_logs", "mock_test_attempts",
                         "mock_test_questions", "mock_tests", "mastery_quizzes",
                         "chapter_qas", "chapter_links", "chapter_revisions", "learning_objectives",
@@ -2264,6 +2701,9 @@ class DesktopOpenEDRepository(
                     upsertAiUsageLogs(conn, bundle.aiUsageLogs)
                     upsertExamPlans(conn, bundle.examPlans)
                     upsertStudyPlanTasks(conn, bundle.studyPlanTasks)
+                    upsertCodePrepSets(conn, bundle.codePrepSets)
+                    upsertCodePrepQuestions(conn, bundle.codePrepQuestions)
+                    upsertCodePrepAttempts(conn, bundle.codePrepAttempts)
                 } else {
                     filteredTombstones.forEach { upsertTombstone(conn, it) }
                     val tombstones = conn.prepareStatement("SELECT * FROM sync_tombstones").use { ps ->
@@ -2331,6 +2771,19 @@ class DesktopOpenEDRepository(
                     upsertAiUsageLogs(conn, bundle.aiUsageLogs)
                     upsertExamPlans(conn, bundle.examPlans)
                     upsertStudyPlanTasks(conn, bundle.studyPlanTasks)
+
+                    val keptSets = bundle.codePrepSets.filter { s ->
+                        val t = tombstones["CODE_PREP_SET:${s.id}"]
+                        t == null || s.updatedAt > t.deletedAt
+                    }
+                    upsertCodePrepSets(conn, keptSets)
+                    val existingSetIds = conn.prepareStatement("SELECT id FROM code_prep_sets").use { ps ->
+                        ps.executeQuery().use { rs ->
+                            buildSet { while (rs.next()) add(rs.getString("id")) }
+                        }
+                    }
+                    upsertCodePrepQuestions(conn, bundle.codePrepQuestions.filter { it.setId in existingSetIds })
+                    upsertCodePrepAttempts(conn, bundle.codePrepAttempts.filter { it.setId in existingSetIds })
                 }
             }
             notifyChanged()

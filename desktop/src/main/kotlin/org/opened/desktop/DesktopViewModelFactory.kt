@@ -26,6 +26,10 @@ import org.opened.app.ui.plan.ExamPlanViewModel
 import org.opened.app.ui.settings.SettingsViewModel
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
+import org.opened.desktop.codeprep.CodePrepHubViewModel
+import org.opened.desktop.codeprep.CodePrepPlaygroundViewModel
+import org.opened.desktop.codeprep.CodePrepResultViewModel
+import org.opened.desktop.codeprep.DesktopCodePrepEngine
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 
@@ -54,6 +58,7 @@ class DesktopAppContainer {
     val multiAiClient = MultiAiClient(capabilityRegistry, apiKeyStorage, preferencesStore)
     val aiLearningEngine = AiLearningEngine(multiAiClient, repository, preferencesStore)
     val adaptiveLearningEngine = AdaptiveLearningEngine(repository, multiAiClient, preferencesStore)
+    val codePrepEngine = DesktopCodePrepEngine(multiAiClient, repository, repository, preferencesStore)
     val backupGateway = DesktopBackupGateway(repository, preferencesStore)
 
     private val localSyncProvider = DesktopFileSystemSyncProvider(preferencesStore)
@@ -76,6 +81,9 @@ class DesktopAppContainer {
                 MockTestResultViewModel::class -> MockTestResultViewModel(repository, aiLearningEngine) as T
                 MasteryViewModel::class -> MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
                 ExamPlanViewModel::class -> ExamPlanViewModel(repository) as T
+                CodePrepHubViewModel::class -> CodePrepHubViewModel(repository, repository, codePrepEngine) as T
+                CodePrepPlaygroundViewModel::class -> CodePrepPlaygroundViewModel(repository, codePrepEngine) as T
+                CodePrepResultViewModel::class -> CodePrepResultViewModel(repository) as T
                 SettingsViewModel::class -> SettingsViewModel(apiKeyStorage, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine, repository) as T
                 else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.qualifiedName}")
             }

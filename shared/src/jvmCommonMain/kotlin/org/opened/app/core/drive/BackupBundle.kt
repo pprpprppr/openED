@@ -50,7 +50,11 @@ data class BackupBundle(
     // Token & Cost Tracker + Exam Countdown Plans
     val aiUsageLogs: List<org.opened.app.core.database.entity.AiUsageLogEntity> = emptyList(),
     val examPlans: List<org.opened.app.core.database.entity.ExamPlanEntity> = emptyList(),
-    val studyPlanTasks: List<org.opened.app.core.database.entity.StudyPlanTaskEntity> = emptyList()
+    val studyPlanTasks: List<org.opened.app.core.database.entity.StudyPlanTaskEntity> = emptyList(),
+    // Desktop-only Code Prep
+    val codePrepSets: List<org.opened.app.core.database.entity.CodePrepSetEntity> = emptyList(),
+    val codePrepQuestions: List<org.opened.app.core.database.entity.CodePrepQuestionEntity> = emptyList(),
+    val codePrepAttempts: List<org.opened.app.core.database.entity.CodePrepAttemptEntity> = emptyList()
 ) {
     companion object {
         const val CURRENT_FORMAT_VERSION = 2
