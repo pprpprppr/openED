@@ -64,7 +64,8 @@ class DesktopCodePrepEngine(
     private val preferencesStore: UserPreferencesStore
 ) {
     companion object {
-        const val MAX_QUESTIONS_PER_SET = 12
+        const val MIN_QUESTIONS_PER_SET = 1
+        const val MAX_QUESTIONS_PER_SET = 20
         const val BATCH_SIZE = 4
     }
 
@@ -88,7 +89,7 @@ class DesktopCodePrepEngine(
         customFocusPrompt: String = ""
     ): Result<CodePrepSetEntity> = withContext(Dispatchers.IO) {
         val result = runCatching {
-            val targetTotal = totalQuestions.coerceIn(1, MAX_QUESTIONS_PER_SET)
+            val targetTotal = totalQuestions.coerceIn(MIN_QUESTIONS_PER_SET, MAX_QUESTIONS_PER_SET)
             val normalizedLang = CodePrepCatalog.normalizeLanguageId(language)
             val cleanTopic = topicLabel.trim().ifBlank { category.displayName }
             val finalTitle = title.trim().ifBlank { "$cleanTopic Code Prep" }

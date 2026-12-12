@@ -172,7 +172,11 @@ fun RichMarkdownRenderer(
                         val cleanLang = node.language.trim().lowercase()
                         if (!cleanLang.startsWith("interactive-lab:") && cleanLang != "interactive-lab") {
                             Spacer(modifier = Modifier.height(10.dp))
-                            CodeBlockView(code = node.content, language = node.language)
+                            CodeBlockView(
+                                code = node.content,
+                                language = node.language,
+                                wrapInSelectionContainer = !selectable
+                            )
                             Spacer(modifier = Modifier.height(10.dp))
                         }
                     }

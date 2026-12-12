@@ -6,7 +6,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.PlatformContext
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.scene.ComposeSceneContext
@@ -16,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
@@ -543,6 +553,14 @@ class CodePrepTest {
         }
 
         val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        var copiedFromClipboard: AnnotatedString? = null
+        val testClipboard = object : ClipboardManager {
+            override fun setText(annotatedString: AnnotatedString) {
+                copiedFromClipboard = annotatedString
+            }
+
+            override fun getText(): AnnotatedString? = copiedFromClipboard
+        }
         var navController: NavHostController? = null
         var frameClock = 0L
         lateinit var host: HeadlessComposeHost
@@ -569,6 +587,7 @@ class CodePrepTest {
                         LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
                         LocalLifecycleOwner provides rootHostState,
                         LocalViewModelStoreOwner provides rootHostState,
+                        LocalClipboardManager provides testClipboard,
                         LocalDesktopLayoutController provides DesktopLayoutController(),
                         LocalOpenEdViewModelFactory provides vmFactory
                     ) {
@@ -641,6 +660,31 @@ class CodePrepTest {
             pumpUntil { texts -> texts.any { it.contains("Complete K8s Replicas") } }
             runOnSwingEdt { clickSemanticsNode(host) { it == "Reveal Solution" } }
             pumpUntil { texts -> texts.contains("Load into Editor") }
+            runOnSwingEdt {
+                val solutionNode = host.semanticsOwners
+                    .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                    .first { node ->
+                        node.config.getOrNull(SemanticsProperties.Text)
+                            .orEmpty()
+                            .any { it.text.contains("replicas: 3") }
+                    }
+                val bounds = solutionNode.boundsInRoot
+                host.dragAndCopy(
+                    start = Offset(bounds.left + 4f, bounds.top + 6f),
+                    end = Offset(bounds.right - 4f, bounds.bottom - 6f)
+                )
+                frameClock += 16_000_000L
+                host.render(frameClock)
+            }
+            val selectedSolutionText = copiedFromClipboard?.text.orEmpty()
+            assertTrue(
+                "Expected Reference Solution text to be selectable & copyable, got='$selectedSolutionText'",
+                selectedSolutionText.contains("replicas: 3")
+            )
+            assertFalse(
+                "Selected code should not include line-number gutter digits at start, got='$selectedSolutionText'",
+                selectedSolutionText.trimStart().startsWith("1\n")
+            )
             runOnSwingEdt { clickSemanticsNode(host) { it == "Load into Editor" } }
             runOnSwingEdt { clickSemanticsNode(host) { it == "Validate Answer" } }
             pumpUntil { texts -> texts.contains("Passed") }
@@ -738,6 +782,17 @@ class CodePrepTest {
                     !texts.contains("Session Title (Optional)")
             }
 
+            // Question count - and + stepper adjusts arbitrary counts cleanly (even on rapid clicks)
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Increase questions" } }
+            pumpUntil { texts -> texts.any { it.contains("7 Qs") } }
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Decrease questions" } }
+            pumpUntil { texts -> texts.any { it.contains("6 Qs") } }
+            runOnSwingEdt {
+                clickSemanticsNode(host) { it == "15" }
+                clickSemanticsNode(host) { it == "Increase questions" }
+            }
+            pumpUntil { texts -> texts.any { it.contains("16 Qs") } }
+
             // Expanding advanced drawer reveals optional fields
             runOnSwingEdt { clickSemanticsNode(host) { it == "Customize title, syntax, course & focus" } }
             pumpUntil { texts -> texts.contains("Session Title (Optional)") }
@@ -823,6 +878,27 @@ class CodePrepTest {
             setContent(content)
         }
 
+        fun dragAndCopy(start: Offset, end: Offset) {
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Press,
+                position = start,
+                buttons = PointerButtons(isPrimaryPressed = true),
+                button = PointerButton.Primary
+            )
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Move,
+                position = end,
+                buttons = PointerButtons(isPrimaryPressed = true)
+            )
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Release,
+                position = end,
+                buttons = PointerButtons(isPrimaryPressed = false),
+                button = PointerButton.Primary
+            )
+            scene.sendKeyEvent(KeyEvent(key = Key.C, type = KeyEventType.KeyDown, isCtrlPressed = true))
+        }
+
         fun render(nanoTime: Long) {
             scene.render(composeCanvas, nanoTime)
         }
@@ -870,7 +946,10 @@ class CodePrepTest {
         return scene.semanticsOwners.flatMap { owner ->
             owner.getAllSemanticsNodes(mergingEnabled = true).filter { node ->
                 node.config.getOrNull(SemanticsActions.OnClick) != null &&
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { predicate(it.text) }
+                    (
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { predicate(it.text) } ||
+                            node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { predicate(it) }
+                        )
             }
         }
     }

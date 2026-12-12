@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
@@ -79,11 +81,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -91,6 +95,10 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -757,8 +765,9 @@ private fun DesktopCodePrepCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(4.dp))
+        val countLabel = if (set.totalQuestions == 1) "1 Q" else "${set.totalQuestions} Qs"
         Text(
-            text = "${set.totalQuestions} Qs · ${formatCodePrepDifficulty(set.difficulty)} · ${formatCodePrepModeMixShort(set.modeMix)} · ${sdf.format(Date(set.createdAt))}",
+            text = "$countLabel · ${formatCodePrepDifficulty(set.difficulty)} · ${formatCodePrepModeMixShort(set.modeMix)} · ${sdf.format(Date(set.createdAt))}",
             style = MaterialTheme.typography.labelSmall,
             color = colors.textMuted,
             maxLines = 1,
@@ -1017,16 +1026,32 @@ private fun CreateCodePrepDialog(
                             verticalArrangement = Arrangement.spacedBy(spacing.xs)
                         ) {
                             SectionHeader(title = "Questions")
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
                             ) {
-                                listOf(3, 5, 6, 8, 10, 12).forEach { count ->
-                                    CodePrepSegmentPill(
-                                        label = "$count",
-                                        selected = count == selectedCount,
-                                        onClick = { selectedCount = count }
-                                    )
+                                CodePrepCountStepper(
+                                    value = selectedCount,
+                                    minValue = DesktopCodePrepEngine.MIN_QUESTIONS_PER_SET,
+                                    maxValue = DesktopCodePrepEngine.MAX_QUESTIONS_PER_SET,
+                                    onStep = { delta ->
+                                        selectedCount = (selectedCount + delta).coerceIn(
+                                            DesktopCodePrepEngine.MIN_QUESTIONS_PER_SET,
+                                            DesktopCodePrepEngine.MAX_QUESTIONS_PER_SET
+                                        )
+                                    }
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf(3, 6, 10, 15).forEach { presetCount ->
+                                        CodePrepSegmentPill(
+                                            label = "$presetCount",
+                                            selected = presetCount == selectedCount,
+                                            onClick = { selectedCount = presetCount }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1142,8 +1167,9 @@ private fun CreateCodePrepDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val summaryTopic = topicLabel.ifBlank { codePrepShortPresetName(selectedPreset) }
+                    val summaryCountLabel = if (selectedCount == 1) "1 Q" else "$selectedCount Qs"
                     Text(
-                        text = "$summaryTopic · $selectedCount Qs · ${formatCodePrepDifficulty(selectedDifficulty)}",
+                        text = "$summaryTopic · $summaryCountLabel · ${formatCodePrepDifficulty(selectedDifficulty)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textMuted,
                         maxLines = 1,
@@ -1253,6 +1279,95 @@ private fun CodePrepGenerationDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CodePrepCountStepper(
+    value: Int,
+    minValue: Int,
+    maxValue: Int,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Surface(
+        modifier = modifier.height(32.dp),
+        shape = MaterialTheme.shapes.small,
+        color = colors.surfaceSubtle,
+        border = if (colors.isBorderless) null else BorderStroke(1.dp, colors.border)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CodePrepStepperButton(
+                icon = Icons.Default.Remove,
+                contentDescription = "Decrease questions",
+                enabled = value > minValue,
+                onClick = { onStep(-1) }
+            )
+            if (!colors.isBorderless) {
+                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+            }
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 38.dp)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "$value",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1
+                )
+            }
+            if (!colors.isBorderless) {
+                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+            }
+            CodePrepStepperButton(
+                icon = Icons.Default.Add,
+                contentDescription = "Increase questions",
+                enabled = value < maxValue,
+                onClick = { onStep(1) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodePrepStepperButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    Box(
+        modifier = Modifier
+            .size(width = 32.dp, height = 32.dp)
+            .background(if (isHovered && enabled) colors.surfaceHover else Color.Transparent)
+            .alpha(if (enabled) 1f else 0.35f)
+            .semantics {
+                this.contentDescription = contentDescription
+                this.role = Role.Button
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) colors.textPrimary else colors.textMuted,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -1603,11 +1718,13 @@ private fun CodePrepPromptAndFeedbackPane(
                         color = CodeBackgroundDark,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = feedback.runtimeOutput,
-                            style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color(0xFFE6EDF3)),
-                            modifier = Modifier.padding(spacing.sm).horizontalScroll(rememberScrollState())
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = feedback.runtimeOutput,
+                                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Color(0xFFE6EDF3)),
+                                modifier = Modifier.padding(spacing.sm).horizontalScroll(rememberScrollState())
+                            )
+                        }
                     }
                 }
 
@@ -1617,11 +1734,13 @@ private fun CodePrepPromptAndFeedbackPane(
                     HorizontalDivider(color = colors.border)
                     Spacer(modifier = Modifier.height(spacing.xs))
                     SectionHeader(title = "Short Explanation")
-                    Text(
-                        text = explanation,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textPrimary
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = explanation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textPrimary
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(spacing.sm))
@@ -1681,11 +1800,13 @@ private fun CodePrepPromptAndFeedbackPane(
                 if (feedback == null && question.shortExplanation.isNotBlank()) {
                     Spacer(modifier = Modifier.height(spacing.xs))
                     SectionHeader(title = "Short Explanation")
-                    Text(
-                        text = question.shortExplanation,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textPrimary
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = question.shortExplanation,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textPrimary
+                        )
+                    }
                 }
             }
         }
@@ -2228,7 +2349,9 @@ private fun DesktopCodePrepReviewCard(question: CodePrepQuestionEntity) {
             Spacer(modifier = Modifier.height(spacing.sm))
             AppCard(subtle = true, contentPadding = PaddingValues(spacing.sm)) {
                 SectionHeader(title = "Short Explanation")
-                Text(explanation, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                SelectionContainer {
+                    Text(explanation, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
+                }
             }
         }
     }

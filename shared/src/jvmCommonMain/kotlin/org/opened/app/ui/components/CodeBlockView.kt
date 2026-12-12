@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -50,7 +52,8 @@ import org.opened.app.ui.theme.CodeTypeColor
 fun CodeBlockView(
     code: String,
     language: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    wrapInSelectionContainer: Boolean = true
 ) {
     val copyWithFeedback = rememberPlatformCopyFeedback()
     val scope = rememberCoroutineScope()
@@ -117,28 +120,39 @@ fun CodeBlockView(
                 val lines = code.lines()
                 Row {
                     if (lines.size > 1) {
-                        Column(
-                            modifier = Modifier.padding(end = 12.dp),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            lines.indices.forEach { idx ->
-                                Text(
-                                    text = "${idx + 1}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    lineHeight = 22.sp,
-                                    color = Color(0xFF8B949E).copy(alpha = 0.5f)
-                                )
+                        DisableSelection {
+                            Column(
+                                modifier = Modifier.padding(end = 12.dp),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                lines.indices.forEach { idx ->
+                                    Text(
+                                        text = "${idx + 1}",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        lineHeight = 22.sp,
+                                        color = Color(0xFF8B949E).copy(alpha = 0.5f)
+                                    )
+                                }
                             }
                         }
                     }
-                    Text(
-                        text = highlightedText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        lineHeight = 22.sp,
-                        softWrap = false
-                    )
+                    val codeContent: @Composable () -> Unit = {
+                        Text(
+                            text = highlightedText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 22.sp,
+                            softWrap = false
+                        )
+                    }
+                    if (wrapInSelectionContainer) {
+                        SelectionContainer {
+                            codeContent()
+                        }
+                    } else {
+                        codeContent()
+                    }
                 }
             }
         }
