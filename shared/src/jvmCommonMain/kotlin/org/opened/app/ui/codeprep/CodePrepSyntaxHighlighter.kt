@@ -1,4 +1,4 @@
-package org.opened.desktop.codeprep
+package org.opened.app.ui.codeprep
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import org.opened.app.core.codeprep.CodePrepCatalog
 import org.opened.app.ui.theme.CodeCommentColor
 import org.opened.app.ui.theme.CodeKeywordColor
 import org.opened.app.ui.theme.CodeNumberColor
@@ -15,7 +16,7 @@ import org.opened.app.ui.theme.CodeStringColor
 import org.opened.app.ui.theme.CodeTypeColor
 
 /**
- * Character-preserving multi-language syntax highlighter for the Desktop Code Playground editor.
+ * Character-preserving multi-language syntax highlighter for the Code Playground editor.
  * Preserves exact string length so OffsetMapping.Identity stays 1:1 with cursor/selection positions.
  */
 object CodePrepSyntaxHighlighter {

@@ -5,6 +5,15 @@ sealed class Screen(val route: String) {
     object Wizard : Screen("wizard")
     object Settings : Screen("settings")
     object ExamPlan : Screen("exam_plan")
+    object CodePrepHub : Screen("code_prep")
+
+    object CodePrepSession : Screen("code_prep_session/{setId}") {
+        fun createRoute(setId: String): String = "code_prep_session/$setId"
+    }
+
+    object CodePrepResult : Screen("code_prep_result/{setId}") {
+        fun createRoute(setId: String): String = "code_prep_result/$setId"
+    }
 
     object MockTestList : Screen("mock_tests/{pathId}") {
         fun createRoute(pathId: String): String = "mock_tests/$pathId"

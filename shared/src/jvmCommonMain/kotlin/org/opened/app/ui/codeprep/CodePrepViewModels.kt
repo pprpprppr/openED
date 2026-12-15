@@ -1,8 +1,11 @@
-package org.opened.desktop.codeprep
+package org.opened.app.ui.codeprep
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +15,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.JsonRepairer
+import org.opened.app.core.codeprep.AvailableToolchainInfo
+import org.opened.app.core.codeprep.CodePrepEngine
+import org.opened.app.core.codeprep.CodePrepRepository
+import org.opened.app.core.codeprep.CodePrepToolchainRunner
+import org.opened.app.core.codeprep.PlatformCodePrepSandboxes
 import org.opened.app.core.database.entity.CodePrepAttemptEntity
 import org.opened.app.core.database.entity.CodePrepCategory
 import org.opened.app.core.database.entity.CodePrepModeMix
@@ -30,6 +38,7 @@ data class CodePrepHubUiState(
     val questionCounts: Map<String, Int> = emptyMap(),
     val attempts: List<CodePrepAttemptEntity> = emptyList(),
     val enrolledCourses: List<StudyPathSummary> = emptyList(),
+    val supportsLocalSandbox: Boolean = false,
     val availableToolchains: List<AvailableToolchainInfo> = emptyList(),
     val selectedCategory: CodePrepCategory? = null,
     val searchQuery: String = "",
@@ -67,10 +76,13 @@ data class CodePrepHubUiState(
 class CodePrepHubViewModel(
     private val openEdRepository: OpenEDRepository,
     private val codePrepRepository: CodePrepRepository,
-    private val engine: DesktopCodePrepEngine
+    private val engine: CodePrepEngine,
+    private val toolchainRunner: CodePrepToolchainRunner = PlatformCodePrepSandboxes.defaultToolchainRunner
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CodePrepHubUiState())
+    private val _uiState = MutableStateFlow(
+        CodePrepHubUiState(supportsLocalSandbox = toolchainRunner.supportsLocalCliExecution)
+    )
     val uiState: StateFlow<CodePrepHubUiState> = _uiState.asStateFlow()
 
     val generationProgress: StateFlow<GenerationProgress> = engine.generationProgress
@@ -84,9 +96,11 @@ class CodePrepHubViewModel(
             if (generationJob?.isActive != true) {
                 codePrepRepository.markStaleGeneratingCodePrepSetsPartial(engine.activeGeneratingSetIdsSnapshot())
             }
-            launch {
-                val tools = LocalToolchainRunner.detectAvailableToolchains()
-                _uiState.update { it.copy(availableToolchains = tools) }
+            if (toolchainRunner.supportsLocalCliExecution) {
+                launch {
+                    val tools = toolchainRunner.detectAvailableToolchains()
+                    _uiState.update { it.copy(availableToolchains = tools) }
+                }
             }
             combine(
                 codePrepRepository.getAllCodePrepSetsFlow(),
@@ -240,6 +254,7 @@ data class CodePrepPlaygroundUiState(
     val editorBuffers: Map<String, String> = emptyMap(),
     val feedbackByQuestionId: Map<String, CodePrepValidationFeedback> = emptyMap(),
     val showHintForQuestionIds: Set<String> = emptySet(),
+    val supportsLocalSandbox: Boolean = false,
     val useLocalSandbox: Boolean = false,
     val availableToolchains: List<AvailableToolchainInfo> = emptyList(),
     val isLoading: Boolean = true,
@@ -298,12 +313,16 @@ data class CodePrepPlaygroundUiState(
 
 class CodePrepPlaygroundViewModel(
     private val codePrepRepository: CodePrepRepository,
-    private val engine: DesktopCodePrepEngine
+    private val engine: CodePrepEngine,
+    private val toolchainRunner: CodePrepToolchainRunner = PlatformCodePrepSandboxes.defaultToolchainRunner
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CodePrepPlaygroundUiState())
+    private val _uiState = MutableStateFlow(
+        CodePrepPlaygroundUiState(supportsLocalSandbox = toolchainRunner.supportsLocalCliExecution)
+    )
     val uiState: StateFlow<CodePrepPlaygroundUiState> = _uiState.asStateFlow()
 
+    private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loadJob: Job? = null
     private var draftSaveJob: Job? = null
     private var timerJob: Job? = null
@@ -314,9 +333,11 @@ class CodePrepPlaygroundViewModel(
 
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            launch {
-                val tools = LocalToolchainRunner.detectAvailableToolchains()
-                _uiState.update { it.copy(availableToolchains = tools) }
+            if (toolchainRunner.supportsLocalCliExecution) {
+                launch {
+                    val tools = toolchainRunner.detectAvailableToolchains()
+                    _uiState.update { it.copy(availableToolchains = tools) }
+                }
             }
             codePrepRepository.getCodePrepSetWithQuestionsFlow(setId).collect { loaded ->
                 if (loaded == null) {
@@ -445,7 +466,7 @@ class CodePrepPlaygroundViewModel(
                     set = set,
                     question = question,
                     userCode = codeToValidate,
-                    useLocalSandbox = state.useLocalSandbox
+                    useLocalSandbox = state.useLocalSandbox && state.supportsLocalSandbox
                 )
             }.fold(
                 onSuccess = { feedback ->
@@ -592,15 +613,17 @@ class CodePrepPlaygroundViewModel(
         val q = state.currentQuestion ?: return
         val draft = state.editorBuffers[q.id] ?: return
         draftSaveJob?.cancel()
-        viewModelScope.launch {
-            codePrepRepository.saveCodePrepDraft(q.id, draft)
-            val latest = codePrepRepository.getCodePrepSetWithQuestions(state.setId) ?: return@launch
-            codePrepRepository.updateCodePrepSet(
-                latest.set.copy(
-                    timeSpentSeconds = state.elapsedSeconds,
-                    updatedAt = System.currentTimeMillis()
+        flushScope.launch {
+            runCatching {
+                codePrepRepository.saveCodePrepDraft(q.id, draft)
+                val latest = codePrepRepository.getCodePrepSetWithQuestions(state.setId) ?: return@runCatching
+                codePrepRepository.updateCodePrepSet(
+                    latest.set.copy(
+                        timeSpentSeconds = state.elapsedSeconds,
+                        updatedAt = System.currentTimeMillis()
+                    )
                 )
-            )
+            }
         }
     }
 

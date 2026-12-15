@@ -7,6 +7,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import org.opened.app.core.codeprep.CodePrepRepository
 import org.opened.app.core.database.OpenEDDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
 import org.opened.app.core.database.dao.AiUsageDao
@@ -14,6 +15,7 @@ import org.opened.app.core.database.dao.ChapterDao
 import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
+import org.opened.app.core.database.dao.CodePrepDao
 import org.opened.app.core.database.dao.DocumentDao
 import org.opened.app.core.database.dao.ExamPlanDao
 import org.opened.app.core.database.dao.MasteryQuizDao
@@ -37,16 +39,7 @@ object DatabaseModule {
             OpenEDDatabase::class.java,
             OpenEDDatabase.DATABASE_NAME
         )
-            .addMigrations(
-                OpenEDDatabase.MIGRATION_1_2,
-                OpenEDDatabase.MIGRATION_2_3,
-                OpenEDDatabase.MIGRATION_3_4,
-                OpenEDDatabase.MIGRATION_4_5,
-                OpenEDDatabase.MIGRATION_5_6,
-                OpenEDDatabase.MIGRATION_6_7,
-                OpenEDDatabase.MIGRATION_7_8,
-                OpenEDDatabase.MIGRATION_8_9
-            )
+            .addMigrations(*OpenEDDatabase.ALL_MIGRATIONS)
             .fallbackToDestructiveMigrationOnDowngrade()
             .build()
     }
@@ -64,8 +57,13 @@ object DatabaseModule {
     @Provides fun provideMockTestDao(database: OpenEDDatabase): MockTestDao = database.mockTestDao()
     @Provides fun provideAiUsageDao(database: OpenEDDatabase): AiUsageDao = database.aiUsageDao()
     @Provides fun provideExamPlanDao(database: OpenEDDatabase): ExamPlanDao = database.examPlanDao()
+    @Provides fun provideCodePrepDao(database: OpenEDDatabase): CodePrepDao = database.codePrepDao()
 
     @Provides
     @Singleton
     fun provideOpenEDRepository(impl: OpenEDRepositoryImpl): OpenEDRepository = impl
+
+    @Provides
+    @Singleton
+    fun provideCodePrepRepository(impl: OpenEDRepositoryImpl): CodePrepRepository = impl
 }

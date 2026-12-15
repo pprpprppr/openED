@@ -1,5 +1,11 @@
 package org.opened.app.core.database.entity
 
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Relation
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -78,7 +84,16 @@ enum class CodePrepValidationStatus {
 }
 
 @Serializable
+@Entity(
+    tableName = "code_prep_sets",
+    indices = [
+        Index(value = ["pathId"]),
+        Index(value = ["category"]),
+        Index(value = ["createdAt"])
+    ]
+)
 data class CodePrepSetEntity(
+    @PrimaryKey
     val id: String,
     val pathId: String? = null,
     val title: String,
@@ -98,7 +113,23 @@ data class CodePrepSetEntity(
 )
 
 @Serializable
+@Entity(
+    tableName = "code_prep_questions",
+    foreignKeys = [
+        ForeignKey(
+            entity = CodePrepSetEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["setId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["setId"]),
+        Index(value = ["setId", "questionIndex"])
+    ]
+)
 data class CodePrepQuestionEntity(
+    @PrimaryKey
     val id: String,
     val setId: String,
     val questionIndex: Int,
@@ -127,7 +158,23 @@ data class CodePrepQuestionEntity(
 }
 
 @Serializable
+@Entity(
+    tableName = "code_prep_attempts",
+    foreignKeys = [
+        ForeignKey(
+            entity = CodePrepSetEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["setId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["setId"]),
+        Index(value = ["completedAt"])
+    ]
+)
 data class CodePrepAttemptEntity(
+    @PrimaryKey
     val id: String,
     val setId: String,
     val title: String,
@@ -142,7 +189,12 @@ data class CodePrepAttemptEntity(
 
 @Serializable
 data class CodePrepSetWithQuestions(
+    @Embedded
     val set: CodePrepSetEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "setId"
+    )
     val questions: List<CodePrepQuestionEntity>
 )
 

@@ -1,4 +1,4 @@
-package org.opened.desktop.codeprep
+package org.opened.app.core.codeprep
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.ai.JsonRepairer
 import org.opened.app.core.ai.MultiAiClient
@@ -28,6 +27,8 @@ import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.domain.repository.OpenEDRepository
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
 
 @Serializable
 private data class GeneratedCodePrepBatchDto(
@@ -57,12 +58,30 @@ private data class AiValidationVerdictDto(
     val shortExplanation: String = ""
 )
 
-class DesktopCodePrepEngine(
+@Singleton
+class CodePrepEngine(
     private val multiAiClient: MultiAiClient,
     private val openEdRepository: OpenEDRepository,
     private val codePrepRepository: CodePrepRepository,
-    private val preferencesStore: UserPreferencesStore
+    private val preferencesStore: UserPreferencesStore,
+    private val sqlSandbox: CodePrepSqlSandbox = PlatformCodePrepSandboxes.defaultSqlSandbox,
+    private val toolchainRunner: CodePrepToolchainRunner = PlatformCodePrepSandboxes.defaultToolchainRunner
 ) {
+    @Inject
+    constructor(
+        multiAiClient: MultiAiClient,
+        openEdRepository: OpenEDRepository,
+        codePrepRepository: CodePrepRepository,
+        preferencesStore: UserPreferencesStore
+    ) : this(
+        multiAiClient = multiAiClient,
+        openEdRepository = openEdRepository,
+        codePrepRepository = codePrepRepository,
+        preferencesStore = preferencesStore,
+        sqlSandbox = PlatformCodePrepSandboxes.defaultSqlSandbox,
+        toolchainRunner = PlatformCodePrepSandboxes.defaultToolchainRunner
+    )
+
     companion object {
         const val MIN_QUESTIONS_PER_SET = 1
         const val MAX_QUESTIONS_PER_SET = 20
@@ -88,7 +107,7 @@ class DesktopCodePrepEngine(
         totalQuestions: Int,
         customFocusPrompt: String = ""
     ): Result<CodePrepSetEntity> = withContext(Dispatchers.IO) {
-        val result = runCatching {
+        runCatching {
             val targetTotal = totalQuestions.coerceIn(MIN_QUESTIONS_PER_SET, MAX_QUESTIONS_PER_SET)
             val normalizedLang = CodePrepCatalog.normalizeLanguageId(language)
             val cleanTopic = topicLabel.trim().ifBlank { category.displayName }
@@ -175,7 +194,6 @@ class DesktopCodePrepEngine(
             )
             finalHeader
         }
-        result
     }
 
     suspend fun resumeCodePrepSet(setId: String): Result<CodePrepSetEntity> = withContext(Dispatchers.IO) {
@@ -307,7 +325,9 @@ class DesktopCodePrepEngine(
             starterCode = question.starterCode,
             userCode = userCode,
             spec = spec,
-            useLocalSandbox = useLocalSandbox
+            useLocalSandbox = useLocalSandbox,
+            sqlSandbox = sqlSandbox,
+            toolchainRunner = toolchainRunner
         )
 
         // Fail fast locally when editor is empty or starter TODOs are still uncompleted
@@ -617,7 +637,7 @@ class DesktopCodePrepEngine(
     }
 
     private fun buildGenerationSystemInstruction(difficulty: String): String = """
-        You are an expert senior software engineer, DevOps architect, and technical interviewer creating hands-on Code Prep challenges for openED PC Studio.
+        You are an expert senior software engineer, DevOps architect, and technical interviewer creating hands-on Code Prep challenges for openED.
         Difficulty target: $difficulty.
         Respond strictly with valid JSON matching the requested schema. Never wrap outside JSON.
         Every challenge MUST be solvable cleanly inside a self-contained single-file editor without external proprietary secrets or missing files.
@@ -683,7 +703,7 @@ class DesktopCodePrepEngine(
     }
 
     private fun buildValidationSystemInstruction(): String = """
-        You are an automated strict code & configuration validator for openED PC Code Prep.
+        You are an automated strict code & configuration validator for openED Code Prep.
         Return ONLY valid JSON:
         {
           "isPassed": true or false,

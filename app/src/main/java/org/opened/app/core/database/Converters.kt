@@ -3,6 +3,11 @@ package org.opened.app.core.database
 import androidx.room.TypeConverter
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.opened.app.core.database.entity.CodePrepCategory
+import org.opened.app.core.database.entity.CodePrepChallengeMode
+import org.opened.app.core.database.entity.CodePrepModeMix
+import org.opened.app.core.database.entity.CodePrepSessionStatus
+import org.opened.app.core.database.entity.CodePrepValidationStatus
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.QuestionType
@@ -77,5 +82,55 @@ class Converters {
         } catch (e: Exception) {
             emptyList()
         }
+    }
+
+    @TypeConverter
+    fun fromCodePrepCategory(category: CodePrepCategory?): String {
+        return category?.name ?: CodePrepCategory.LANGUAGES.name
+    }
+
+    @TypeConverter
+    fun toCodePrepCategory(value: String?): CodePrepCategory {
+        return CodePrepCategory.fromId(value)
+    }
+
+    @TypeConverter
+    fun fromCodePrepChallengeMode(mode: CodePrepChallengeMode?): String {
+        return mode?.name ?: CodePrepChallengeMode.WRITE_FROM_SCRATCH.name
+    }
+
+    @TypeConverter
+    fun toCodePrepChallengeMode(value: String?): CodePrepChallengeMode {
+        return CodePrepChallengeMode.fromId(value)
+    }
+
+    @TypeConverter
+    fun fromCodePrepModeMix(mix: CodePrepModeMix?): String {
+        return mix?.name ?: CodePrepModeMix.MIXED.name
+    }
+
+    @TypeConverter
+    fun toCodePrepModeMix(value: String?): CodePrepModeMix {
+        return CodePrepModeMix.fromId(value)
+    }
+
+    @TypeConverter
+    fun fromCodePrepSessionStatus(status: CodePrepSessionStatus?): String {
+        return status?.name ?: CodePrepSessionStatus.NOT_STARTED.name
+    }
+
+    @TypeConverter
+    fun toCodePrepSessionStatus(value: String?): CodePrepSessionStatus {
+        return CodePrepSessionStatus.fromId(value)
+    }
+
+    @TypeConverter
+    fun fromCodePrepValidationStatus(status: CodePrepValidationStatus?): String {
+        return status?.name ?: CodePrepValidationStatus.UNANSWERED.name
+    }
+
+    @TypeConverter
+    fun toCodePrepValidationStatus(value: String?): CodePrepValidationStatus {
+        return CodePrepValidationStatus.fromId(value)
     }
 }

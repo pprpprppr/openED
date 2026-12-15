@@ -14,9 +14,13 @@ import org.opened.app.core.ai.provider.GeminiProvider
 import org.opened.app.core.ai.provider.OllamaCompatibleProvider
 import org.opened.app.core.ai.provider.OpenAiProvider
 import org.opened.app.core.ai.provider.TokenUsageTracker
+import org.opened.app.core.codeprep.CodePrepEngine
 import org.opened.app.core.learning.AdaptiveLearningEngine
 import org.opened.app.core.sync.SyncManager
 import org.opened.app.core.sync.WebDavSyncProvider
+import org.opened.app.ui.codeprep.CodePrepHubViewModel
+import org.opened.app.ui.codeprep.CodePrepPlaygroundViewModel
+import org.opened.app.ui.codeprep.CodePrepResultViewModel
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.mastery.MasteryViewModel
 import org.opened.app.ui.mocktest.MockTestListViewModel
@@ -26,10 +30,6 @@ import org.opened.app.ui.plan.ExamPlanViewModel
 import org.opened.app.ui.settings.SettingsViewModel
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
-import org.opened.desktop.codeprep.CodePrepHubViewModel
-import org.opened.desktop.codeprep.CodePrepPlaygroundViewModel
-import org.opened.desktop.codeprep.CodePrepResultViewModel
-import org.opened.desktop.codeprep.DesktopCodePrepEngine
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 
@@ -58,7 +58,7 @@ class DesktopAppContainer {
     val multiAiClient = MultiAiClient(capabilityRegistry, apiKeyStorage, preferencesStore)
     val aiLearningEngine = AiLearningEngine(multiAiClient, repository, preferencesStore)
     val adaptiveLearningEngine = AdaptiveLearningEngine(repository, multiAiClient, preferencesStore)
-    val codePrepEngine = DesktopCodePrepEngine(multiAiClient, repository, repository, preferencesStore)
+    val codePrepEngine = CodePrepEngine(multiAiClient, repository, repository, preferencesStore)
     val backupGateway = DesktopBackupGateway(repository, preferencesStore)
 
     private val localSyncProvider = DesktopFileSystemSyncProvider(preferencesStore)

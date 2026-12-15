@@ -1,14 +1,8 @@
-package org.opened.desktop.codeprep
+package org.opened.app.core.codeprep
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.opened.app.core.database.entity.CodePrepChallengeMode
 import org.opened.app.core.database.entity.CodePrepValidationSpec
-import java.io.File
-import java.nio.file.Files
-import java.sql.DriverManager
-import java.util.concurrent.TimeUnit
 
 data class LocalValidatorReport(
     val hardFailure: Boolean,
@@ -16,12 +10,6 @@ data class LocalValidatorReport(
     val diagnostics: List<String>,
     val runtimeOutput: String = "",
     val usedLocalSandbox: Boolean = false
-)
-
-data class AvailableToolchainInfo(
-    val id: String,
-    val label: String,
-    val binary: String
 )
 
 object CodePrepValidators {
@@ -45,7 +33,9 @@ object CodePrepValidators {
         starterCode: String,
         userCode: String,
         spec: CodePrepValidationSpec,
-        useLocalSandbox: Boolean
+        useLocalSandbox: Boolean,
+        sqlSandbox: CodePrepSqlSandbox = PlatformCodePrepSandboxes.defaultSqlSandbox,
+        toolchainRunner: CodePrepToolchainRunner = PlatformCodePrepSandboxes.defaultToolchainRunner
     ): LocalValidatorReport {
         val normalizedLang = CodePrepCatalog.normalizeLanguageId(language)
         val trimmed = userCode.trim()
@@ -120,7 +110,8 @@ object CodePrepValidators {
                 setupSql = spec.sqlSetupSql,
                 userSql = userCode,
                 assertionQuery = spec.sqlAssertionQuery,
-                expectedOutputContains = spec.expectedOutputContains
+                expectedOutputContains = spec.expectedOutputContains,
+                sqlSandbox = sqlSandbox
             )
             runtimeOutput = sqlResult.output
             if (sqlResult.errors.isNotEmpty()) {
@@ -131,8 +122,8 @@ object CodePrepValidators {
 
         var sandboxUsed = false
         var sandboxFailed = false
-        if (useLocalSandbox && normalizedLang != "sql" && structureErrors.isEmpty()) {
-            val sandboxResult = LocalToolchainRunner.executeInSandbox(
+        if (useLocalSandbox && toolchainRunner.supportsLocalCliExecution && normalizedLang != "sql" && structureErrors.isEmpty()) {
+            val sandboxResult = toolchainRunner.executeInSandbox(
                 language = normalizedLang,
                 code = userCode,
                 stdinInput = spec.stdinInput
@@ -162,6 +153,21 @@ object CodePrepValidators {
             diagnostics = diagnostics,
             runtimeOutput = runtimeOutput,
             usedLocalSandbox = sandboxUsed
+        )
+    }
+
+    fun executeSqlInMemorySandbox(
+        setupSql: String,
+        userSql: String,
+        assertionQuery: String = "",
+        expectedOutputContains: List<String> = emptyList(),
+        sqlSandbox: CodePrepSqlSandbox = PlatformCodePrepSandboxes.defaultSqlSandbox
+    ): SqlExecutionResult {
+        return sqlSandbox.execute(
+            setupSql = setupSql,
+            userSql = userSql,
+            assertionQuery = assertionQuery,
+            expectedOutputContains = expectedOutputContains
         )
     }
 
@@ -530,122 +536,6 @@ object CodePrepValidators {
         return emptyList()
     }
 
-    data class SqlExecutionResult(
-        val output: String,
-        val errors: List<String>
-    )
-
-    fun executeSqlInMemorySandbox(
-        setupSql: String,
-        userSql: String,
-        assertionQuery: String = "",
-        expectedOutputContains: List<String> = emptyList()
-    ): SqlExecutionResult {
-        val normalizedUser = userSql.trim()
-        if (normalizedUser.contains(Regex("""(?i)\b(ATTACH\s+DATABASE|load_extension)\b"""))) {
-            return SqlExecutionResult(
-                output = "",
-                errors = listOf("SQLite sandbox blocks ATTACH DATABASE and load_extension statements.")
-            )
-        }
-        val errors = mutableListOf<String>()
-        val outputLines = mutableListOf<String>()
-        try {
-            DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
-                if (setupSql.isNotBlank()) {
-                    executeSqlScript(conn, setupSql, outputLines)
-                }
-                val userRowOutput = mutableListOf<String>()
-                executeSqlScript(conn, normalizedUser, userRowOutput)
-                outputLines.addAll(userRowOutput)
-
-                if (assertionQuery.isNotBlank()) {
-                    val assertOutput = mutableListOf<String>()
-                    executeSqlScript(conn, assertionQuery, assertOutput)
-                    if (assertOutput.isNotEmpty()) {
-                        outputLines.add("-- Assertion Query Output --")
-                        outputLines.addAll(assertOutput)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            errors.add("SQLite error: ${e.message ?: "Query failed"}")
-        }
-
-        val combined = outputLines.joinToString("\n").take(4096)
-        if (errors.isEmpty() && expectedOutputContains.isNotEmpty()) {
-            val missing = expectedOutputContains.filterNot { combined.contains(it, ignoreCase = false) }
-            if (missing.isNotEmpty()) {
-                errors.add("Query result did not match expected output item(s): ${missing.joinToString(", ")}")
-            }
-        }
-        return SqlExecutionResult(output = combined, errors = errors)
-    }
-
-    private fun executeSqlScript(
-        conn: java.sql.Connection,
-        sqlScript: String,
-        outputSink: MutableList<String>
-    ) {
-        val statements = splitSqlStatements(sqlScript)
-        for (stmt in statements) {
-            conn.createStatement().use { st ->
-                st.queryTimeout = 3
-                val hasResultSet = st.execute(stmt)
-                if (hasResultSet) {
-                    st.resultSet.use { rs ->
-                        val meta = rs.metaData
-                        val cols = meta.columnCount
-                        val header = (1..cols).joinToString(" | ") { meta.getColumnLabel(it) }
-                        outputSink.add(header)
-                        var rows = 0
-                        while (rs.next() && rows < 50) {
-                            val row = (1..cols).joinToString(" | ") { rs.getString(it) ?: "NULL" }
-                            outputSink.add(row)
-                            rows++
-                        }
-                    }
-                } else {
-                    val count = st.updateCount
-                    if (count >= 0) {
-                        outputSink.add("OK ($count row(s) affected)")
-                    }
-                }
-            }
-        }
-    }
-
-    private fun splitSqlStatements(script: String): List<String> {
-        val out = mutableListOf<String>()
-        val current = StringBuilder()
-        var inSingle = false
-        var inDouble = false
-        var i = 0
-        while (i < script.length) {
-            val c = script[i]
-            if (!inSingle && !inDouble && c == '-' && script.getOrNull(i + 1) == '-') {
-                while (i < script.length && script[i] != '\n') i++
-                continue
-            }
-            if (c == '\'' && !inDouble) {
-                inSingle = !inSingle
-            } else if (c == '"' && !inSingle) {
-                inDouble = !inDouble
-            } else if (c == ';' && !inSingle && !inDouble) {
-                val trimmed = current.toString().trim()
-                if (trimmed.isNotEmpty()) out.add(trimmed)
-                current.clear()
-                i++
-                continue
-            }
-            current.append(c)
-            i++
-        }
-        val tail = current.toString().trim()
-        if (tail.isNotEmpty()) out.add(tail)
-        return out
-    }
-
     private fun extractKeyFromYamlSegment(segment: String): String? {
         val colonIdx = findUnquotedColon(segment)
         return if (colonIdx > 0) segment.substring(0, colonIdx).trim().trim('"', '\'') else null
@@ -719,147 +609,5 @@ object CodePrepValidators {
         }
         if (current.isNotEmpty()) result.add(startLine to current.toString())
         return result
-    }
-}
-
-data class LocalSandboxExecutionResult(
-    val executed: Boolean,
-    val success: Boolean,
-    val exitCode: Int = 0,
-    val output: String = ""
-)
-
-object LocalToolchainRunner {
-
-    @Volatile
-    private var cachedTools: List<AvailableToolchainInfo>? = null
-
-    private val candidates = listOf(
-        Triple("python", "Python", listOf("python3", "python")),
-        Triple("javascript", "Node.js", listOf("node")),
-        Triple("bash", "Bash", listOf("bash")),
-        Triple("go", "Go", listOf("go")),
-        Triple("java", "Java", listOf("javac")),
-        Triple("terraform", "Terraform", listOf("terraform"))
-    )
-
-    suspend fun detectAvailableToolchains(forceRefresh: Boolean = false): List<AvailableToolchainInfo> =
-        withContext(Dispatchers.IO) {
-            cachedTools?.takeIf { !forceRefresh }?.let { return@withContext it }
-            val detected = candidates.mapNotNull { (id, label, bins) ->
-                val resolved = bins.firstNotNullOfOrNull { findBinaryOnPath(it) } ?: return@mapNotNull null
-                AvailableToolchainInfo(id = id, label = label, binary = resolved)
-            }
-            cachedTools = detected
-            detected
-        }
-
-    suspend fun executeInSandbox(
-        language: String,
-        code: String,
-        stdinInput: String = "",
-        timeoutSeconds: Long = 5L
-    ): LocalSandboxExecutionResult = withContext(Dispatchers.IO) {
-        val normalized = CodePrepCatalog.normalizeLanguageId(language)
-        val tool = detectAvailableToolchains().firstOrNull { it.id == normalized }
-            ?: return@withContext LocalSandboxExecutionResult(
-                executed = false,
-                success = true,
-                output = "No local runtime installed for `$normalized`; validated structurally and semantically."
-            )
-
-        val workDir = Files.createTempDirectory("opened-codeprep-").toFile()
-        try {
-            val command = prepareCommand(tool.binary, normalized, workDir, code)
-                ?: return@withContext LocalSandboxExecutionResult(executed = false, success = true)
-
-            val process = ProcessBuilder(command)
-                .directory(workDir)
-                .redirectErrorStream(true)
-                .start()
-
-            if (stdinInput.isNotBlank()) {
-                process.outputStream.bufferedWriter().use { writer ->
-                    writer.write(stdinInput)
-                    writer.newLine()
-                    writer.flush()
-                }
-            } else {
-                process.outputStream.close()
-            }
-
-            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return@withContext LocalSandboxExecutionResult(
-                    executed = true,
-                    success = false,
-                    exitCode = -1,
-                    output = "Timed out after ${timeoutSeconds}s."
-                )
-            }
-            val exitCode = process.exitValue()
-            val rawOut = process.inputStream.bufferedReader().readText().trim().take(4096)
-            LocalSandboxExecutionResult(
-                executed = true,
-                success = exitCode == 0,
-                exitCode = exitCode,
-                output = rawOut.ifBlank { if (exitCode == 0) "(exit 0, no output)" else "(exit $exitCode)" }
-            )
-        } catch (e: Exception) {
-            LocalSandboxExecutionResult(
-                executed = false,
-                success = true,
-                output = "Local sandbox skipped: ${e.message ?: "unable to execute"}"
-            )
-        } finally {
-            workDir.deleteRecursively()
-        }
-    }
-
-    private fun prepareCommand(binary: String, language: String, dir: File, code: String): List<String>? {
-        return when (language) {
-            "python" -> {
-                val file = File(dir, "solution.py").apply { writeText(code) }
-                listOf(binary, "-I", file.absolutePath)
-            }
-            "javascript" -> {
-                val file = File(dir, "solution.js").apply { writeText(code) }
-                listOf(binary, file.absolutePath)
-            }
-            "bash" -> {
-                val file = File(dir, "solution.sh").apply { writeText(code) }
-                listOf(binary, "-n", file.absolutePath)
-            }
-            "go" -> {
-                File(dir, "go.mod").writeText("module opened/codeprep\n\ngo 1.21\n")
-                val file = File(dir, "main.go").apply { writeText(code) }
-                listOf(binary, "vet", file.absolutePath)
-            }
-            "java" -> {
-                val file = File(dir, "Solution.java").apply { writeText(code) }
-                listOf(binary, file.absolutePath)
-            }
-            "terraform" -> {
-                File(dir, "main.tf").writeText(code)
-                listOf(binary, "fmt", "-check", "-no-color", dir.absolutePath)
-            }
-            else -> null
-        }
-    }
-
-    private fun findBinaryOnPath(name: String): String? {
-        val isWindows = System.getProperty("os.name").orEmpty().contains("win", ignoreCase = true)
-        val probeCmd = if (isWindows) listOf("where", name) else listOf("which", name)
-        return runCatching {
-            val proc = ProcessBuilder(probeCmd).redirectErrorStream(true).start()
-            if (!proc.waitFor(2, TimeUnit.SECONDS)) {
-                proc.destroyForcibly()
-                return null
-            }
-            if (proc.exitValue() == 0) {
-                proc.inputStream.bufferedReader().readLines().firstOrNull { it.isNotBlank() }?.trim()
-            } else null
-        }.getOrNull()
     }
 }

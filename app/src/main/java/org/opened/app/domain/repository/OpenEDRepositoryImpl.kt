@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.opened.app.core.ai.AcademicDomainClassifier
+import org.opened.app.core.codeprep.CodePrepRepository
 import org.opened.app.core.database.OpenEDDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
 import org.opened.app.core.database.dao.AiUsageDao
@@ -15,6 +16,7 @@ import org.opened.app.core.database.dao.ChapterDao
 import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
+import org.opened.app.core.database.dao.CodePrepDao
 import org.opened.app.core.database.dao.DocumentDao
 import org.opened.app.core.database.dao.ExamPlanDao
 import org.opened.app.core.database.dao.MasteryQuizDao
@@ -27,6 +29,12 @@ import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
+import org.opened.app.core.database.entity.CodePrepAttemptEntity
+import org.opened.app.core.database.entity.CodePrepQuestionEntity
+import org.opened.app.core.database.entity.CodePrepSessionStatus
+import org.opened.app.core.database.entity.CodePrepSetEntity
+import org.opened.app.core.database.entity.CodePrepSetWithQuestions
+import org.opened.app.core.database.entity.CodePrepValidationStatus
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamPlanEntity
@@ -71,8 +79,9 @@ class OpenEDRepositoryImpl @Inject constructor(
     private val syncTombstoneDao: SyncTombstoneDao,
     private val mockTestDao: MockTestDao,
     private val aiUsageDao: AiUsageDao,
-    private val examPlanDao: ExamPlanDao
-) : OpenEDRepository {
+    private val examPlanDao: ExamPlanDao,
+    private val codePrepDao: CodePrepDao
+) : OpenEDRepository, CodePrepRepository {
 
     override fun getAllStudyPathsFlow(): Flow<List<StudyPathWithModules>> {
         return studyPathDao.getAllPathsWithModulesFlow()
@@ -518,7 +527,10 @@ class OpenEDRepositoryImpl @Inject constructor(
                 mockTestAttempts = mockTestDao.getAllAttempts(),
                 aiUsageLogs = aiUsageDao.getAllLogs(),
                 examPlans = examPlanDao.getAllPlans(),
-                studyPlanTasks = examPlanDao.getAllTasks()
+                studyPlanTasks = examPlanDao.getAllTasks(),
+                codePrepSets = codePrepDao.getAllSets(),
+                codePrepQuestions = codePrepDao.getAllQuestions(),
+                codePrepAttempts = codePrepDao.getAllAttempts()
             )
         }
     }
@@ -530,6 +542,9 @@ class OpenEDRepositoryImpl @Inject constructor(
                 .filterNot { it.entityType.equals("FLASHCARD", ignoreCase = true) }
             database.withTransaction {
                 if (overwrite) {
+                    codePrepDao.clearAllAttempts()
+                    codePrepDao.clearAllQuestions()
+                    codePrepDao.clearAllSets()
                     examPlanDao.clearAllTasks()
                     examPlanDao.clearAllPlans()
                     aiUsageDao.clearAll()
@@ -577,6 +592,15 @@ class OpenEDRepositoryImpl @Inject constructor(
                     }
                     if (bundle.studyPlanTasks.isNotEmpty()) {
                         examPlanDao.insertTasks(bundle.studyPlanTasks)
+                    }
+                    if (bundle.codePrepSets.isNotEmpty()) {
+                        codePrepDao.upsertSetsSafe(bundle.codePrepSets)
+                    }
+                    if (bundle.codePrepQuestions.isNotEmpty()) {
+                        codePrepDao.upsertQuestions(bundle.codePrepQuestions)
+                    }
+                    if (bundle.codePrepAttempts.isNotEmpty()) {
+                        codePrepDao.insertAttempts(bundle.codePrepAttempts)
                     }
                 } else {
                     // Record-level merge with conflict resolution & tombstone preservation
@@ -672,6 +696,24 @@ class OpenEDRepositoryImpl @Inject constructor(
                     }
                     if (bundle.studyPlanTasks.isNotEmpty()) {
                         examPlanDao.insertTasks(bundle.studyPlanTasks)
+                    }
+
+                    // 9. Merge Code Prep sets, questions & attempts honoring tombstones
+                    val keptCodePrepSets = bundle.codePrepSets.filter { set ->
+                        val tombstone = allTombstones["CODE_PREP_SET:${set.id}"]
+                        tombstone == null || set.updatedAt > tombstone.deletedAt
+                    }
+                    if (keptCodePrepSets.isNotEmpty()) {
+                        codePrepDao.upsertSetsSafe(keptCodePrepSets)
+                    }
+                    val existingCodePrepSetIds = codePrepDao.getAllSetIds().toSet()
+                    val validQuestions = bundle.codePrepQuestions.filter { it.setId in existingCodePrepSetIds }
+                    if (validQuestions.isNotEmpty()) {
+                        codePrepDao.upsertQuestions(validQuestions)
+                    }
+                    val validAttempts = bundle.codePrepAttempts.filter { it.setId in existingCodePrepSetIds }
+                    if (validAttempts.isNotEmpty()) {
+                        codePrepDao.insertAttempts(validAttempts)
                     }
                 }
             }
@@ -1068,4 +1110,164 @@ class OpenEDRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    // --- Code Prep ---
+
+    override fun getAllCodePrepSetsFlow(): Flow<List<CodePrepSetEntity>> =
+        codePrepDao.getAllSetsFlow()
+
+    override fun getCodePrepQuestionCountsFlow(): Flow<Map<String, Int>> =
+        codePrepDao.getQuestionCountsBySetFlow().map { tuples ->
+            tuples.associate { it.setId to it.questionCount }
+        }
+
+    override fun getCodePrepSetWithQuestionsFlow(setId: String): Flow<CodePrepSetWithQuestions?> =
+        codePrepDao.getSetWithQuestionsFlow(setId).map { loaded ->
+            loaded?.copy(questions = loaded.questions.sortedBy { it.questionIndex })
+        }
+
+    override suspend fun getCodePrepSetWithQuestions(setId: String): CodePrepSetWithQuestions? =
+        withContext(Dispatchers.IO) {
+            codePrepDao.getSetWithQuestions(setId)?.let { loaded ->
+                loaded.copy(questions = loaded.questions.sortedBy { it.questionIndex })
+            }
+        }
+
+    override suspend fun getQuestionsForCodePrepPath(pathId: String): List<CodePrepQuestionEntity> =
+        withContext(Dispatchers.IO) {
+            codePrepDao.getQuestionsForPath(pathId)
+        }
+
+    override suspend fun upsertCodePrepSetHeader(set: CodePrepSetEntity) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.upsertSetHeaderSafe(set)
+        }
+    }
+
+    override suspend fun appendCodePrepQuestions(questions: List<CodePrepQuestionEntity>) {
+        if (questions.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            codePrepDao.upsertQuestions(questions)
+        }
+    }
+
+    override suspend fun saveCodePrepSetWithQuestions(
+        set: CodePrepSetEntity,
+        questions: List<CodePrepQuestionEntity>
+    ) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                codePrepDao.upsertSetHeaderSafe(set)
+                codePrepDao.deleteQuestionsForSet(set.id)
+                if (questions.isNotEmpty()) {
+                    codePrepDao.upsertQuestions(questions)
+                }
+            }
+        }
+    }
+
+    override suspend fun updateCodePrepSet(set: CodePrepSetEntity) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.upsertSetHeaderSafe(set)
+        }
+    }
+
+    override suspend fun replaceCodePrepQuestion(question: CodePrepQuestionEntity) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.upsertQuestion(question)
+        }
+    }
+
+    override suspend fun saveCodePrepDraft(questionId: String, userCode: String) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.updateDraft(questionId, userCode, System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun saveCodePrepValidationResult(
+        questionId: String,
+        userCode: String,
+        validationStatus: CodePrepValidationStatus,
+        feedbackJson: String,
+        attemptsCount: Int,
+        solutionRevealed: Boolean
+    ) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.updateValidationResult(
+                questionId = questionId,
+                userCode = userCode,
+                validationStatus = validationStatus,
+                feedbackJson = feedbackJson,
+                attemptsCount = attemptsCount,
+                solutionRevealedInt = if (solutionRevealed) 1 else 0,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+    }
+
+    override suspend fun markCodePrepSolutionRevealed(questionId: String) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.markSolutionRevealed(questionId, System.currentTimeMillis())
+        }
+    }
+
+    override suspend fun resetCodePrepSetProgress(setId: String) {
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            database.withTransaction {
+                codePrepDao.resetQuestionsProgress(
+                    setId = setId,
+                    unansweredStatus = CodePrepValidationStatus.UNANSWERED,
+                    updatedAt = now
+                )
+                codePrepDao.resetSetProgress(
+                    setId = setId,
+                    notStartedStatus = CodePrepSessionStatus.NOT_STARTED,
+                    updatedAt = now
+                )
+            }
+        }
+    }
+
+    override suspend fun markStaleGeneratingCodePrepSetsPartial(activeSetIds: Set<String>) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                val generatingSets = codePrepDao.getSetsByStatus(CodePrepSessionStatus.GENERATING)
+                val now = System.currentTimeMillis()
+                for (set in generatingSets) {
+                    if (set.id in activeSetIds) continue
+                    val count = codePrepDao.countQuestionsForSet(set.id)
+                    if (count > 0) {
+                        codePrepDao.updateSet(set.copy(status = CodePrepSessionStatus.PARTIAL, updatedAt = now))
+                    } else {
+                        codePrepDao.deleteSet(set.id)
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun deleteCodePrepSet(setId: String) {
+        withContext(Dispatchers.IO) {
+            database.withTransaction {
+                codePrepDao.deleteSet(setId)
+                syncTombstoneDao.insertTombstone(
+                    SyncTombstoneEntity(
+                        entityType = "CODE_PREP_SET",
+                        entityId = setId,
+                        deletedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    override suspend fun recordCodePrepAttempt(attempt: CodePrepAttemptEntity) {
+        withContext(Dispatchers.IO) {
+            codePrepDao.insertAttempt(attempt)
+        }
+    }
+
+    override fun getAllCodePrepAttemptsFlow(): Flow<List<CodePrepAttemptEntity>> =
+        codePrepDao.getAllAttemptsFlow()
 }

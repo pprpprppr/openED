@@ -54,9 +54,9 @@ import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.StudyPathWithModules
 import org.opened.app.core.database.model.findMatchingPath
+import org.opened.app.core.codeprep.CodePrepRepository
 import org.opened.app.core.drive.BackupBundle
 import org.opened.app.domain.repository.OpenEDRepository
-import org.opened.desktop.codeprep.CodePrepRepository
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet

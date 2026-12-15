@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MoreVert
@@ -62,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.database.model.SearchResultItem
 import org.opened.app.core.database.model.SearchResultType
 import org.opened.app.core.database.model.StudyPathSummary
+import org.opened.app.ui.codeprep.CodePrepHubScreen
 import org.opened.app.ui.designsystem.AppBadge
 import org.opened.app.ui.designsystem.AppButton
 import org.opened.app.ui.designsystem.AppButtonVariant
@@ -90,6 +92,8 @@ fun HomeScreen(
     onNavigateToMockTests: (String) -> Unit = {},
     onTakeMockTest: (String) -> Unit = {},
     onViewMockTestResult: (String) -> Unit = {},
+    onStartCodePrepSession: (String) -> Unit = {},
+    onViewCodePrepResult: (String) -> Unit = {},
     viewModel: HomeViewModel = openEdViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,7 +113,7 @@ fun HomeScreen(
         }
     }
 
-    val tabTitles = listOf("openED", "Exam Prep", "Study Plan")
+    val tabTitles = listOf("openED", "Exam Prep", "Code Prep", "Study Plan")
     val activeTab = if (selectedTab in tabTitles.indices) selectedTab else 0
 
     Scaffold(
@@ -118,7 +122,8 @@ fun HomeScreen(
         topBar = {
             val icon = when (activeTab) {
                 1 -> Icons.AutoMirrored.Filled.Assignment
-                2 -> Icons.Default.CalendarMonth
+                2 -> Icons.Default.Code
+                3 -> Icons.Default.CalendarMonth
                 else -> Icons.Default.AutoAwesome
             }
             AppTopBar(
@@ -146,19 +151,25 @@ fun HomeScreen(
                     selected = activeTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.School, contentDescription = "Courses") },
-                    label = { Text("Courses") }
+                    label = { Text("Courses", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == 1,
                     onClick = { selectedTab = 1 },
                     icon = { Icon(Icons.AutoMirrored.Filled.Assignment, contentDescription = "Exam Prep") },
-                    label = { Text("Exam Prep") }
+                    label = { Text("Exam Prep", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
                 NavigationBarItem(
                     selected = activeTab == 2,
                     onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.Code, contentDescription = "Code Prep") },
+                    label = { Text("Code Prep", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+                NavigationBarItem(
+                    selected = activeTab == 3,
+                    onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = "Study Plan") },
-                    label = { Text("Study Plan") }
+                    label = { Text("Study Plan", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         },
@@ -226,7 +237,7 @@ fun HomeScreen(
                                 todayTasks = uiState.todayPlanTasks,
                                 overdueCount = uiState.overduePlanTasksCount,
                                 onToggleTask = viewModel::toggleTodayPlanTask,
-                                onOpenStudyPlan = { selectedTab = 2 }
+                                onOpenStudyPlan = { selectedTab = 3 }
                             )
 
                             if (uiState.isLoading && uiState.studyPaths.isEmpty()) {
@@ -270,6 +281,13 @@ fun HomeScreen(
                     )
                 }
                 2 -> {
+                    CodePrepHubScreen(
+                        isTab = true,
+                        onStartOrResumeSession = onStartCodePrepSession,
+                        onViewResults = onViewCodePrepResult
+                    )
+                }
+                3 -> {
                     ExamPlanScreen(
                         isTab = true,
                         onOpenWorkspace = onNavigateToWorkspace,

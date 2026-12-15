@@ -293,31 +293,81 @@ class DatabaseMigrationTest {
     }
 
     @Test
-    fun testAllMigrations1Through9ValidateAndPreserveData() {
-        val dbName = "migration-1-9-test.db"
-        helper.createDatabase(dbName, 1).use { db ->
+    fun testMigration9To10AddsCodePrepTablesAndPreservesData() {
+        val dbName = "migration-9-10-test.db"
+        helper.createDatabase(dbName, 9).use { db ->
             db.execSQL(
                 """
                 INSERT INTO `study_paths`
-                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`)
-                VALUES ('v1-path-9', 'Legacy Path', 'Algorithms', 'BEGINNER', '["Graphs"]', 100, 200, 0.25)
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`, `customPrompt`, `domain`)
+                VALUES ('path-10', 'CKA Prep', 'Kubernetes', 'INTERMEDIATE', '[]', 1000, 2000, 0.5, '', 'TECHNICAL')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `exam_plans`
+                (`id`, `pathId`, `examName`, `targetExamDateMillis`, `dailyMinutesTarget`, `reminderEnabled`, `reminderHour`, `reminderMinute`, `currentStreakDays`, `longestStreakDays`, `lastCompletedDateKey`, `createdAt`, `updatedAt`)
+                VALUES ('plan-9', 'path-10', 'CKA Exam', 1800000000000, 45, 0, 20, 0, 2, 5, '2026-12-01', 1000, 2000)
                 """.trimIndent()
             )
         }
 
         val migrated = helper.runMigrationsAndValidate(
             dbName,
-            9,
+            10,
+            true,
+            OpenEDDatabase.MIGRATION_9_10
+        )
+
+        migrated.use { db ->
+            db.query("SELECT domain FROM `study_paths` WHERE id='path-10'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("TECHNICAL", c.getString(0))
+            }
+            db.query("SELECT examName, dailyMinutesTarget FROM `exam_plans` WHERE id='plan-9'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("CKA Exam", c.getString(0))
+                assertEquals(45, c.getInt(1))
+            }
+            for (tbl in listOf("code_prep_sets", "code_prep_questions", "code_prep_attempts")) {
+                db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='$tbl'").use { c ->
+                    assertTrue("Expected v10 table $tbl to exist", c.moveToFirst())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testAllMigrations1Through10ValidateAndPreserveData() {
+        val dbName = "migration-1-10-test.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`)
+                VALUES ('v1-path-10', 'Legacy Path', 'Algorithms', 'BEGINNER', '["Graphs"]', 100, 200, 0.25)
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            10,
             true,
             *OpenEDDatabase.ALL_MIGRATIONS
         )
 
         migrated.use { db ->
-            db.query("SELECT title, customPrompt, domain FROM `study_paths` WHERE id='v1-path-9'").use { c ->
+            db.query("SELECT title, customPrompt, domain FROM `study_paths` WHERE id='v1-path-10'").use { c ->
                 assertTrue(c.moveToFirst())
                 assertEquals("Legacy Path", c.getString(0))
                 assertEquals("", c.getString(1))
                 assertEquals("", c.getString(2))
+            }
+            for (tbl in listOf("code_prep_sets", "code_prep_questions", "code_prep_attempts")) {
+                db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='$tbl'").use { c ->
+                    assertTrue("Expected v10 table $tbl to exist after 1->10", c.moveToFirst())
+                }
             }
         }
     }

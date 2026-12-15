@@ -4,12 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.opened.app.core.ai.AiLearningEngine
 import org.opened.app.core.ai.MultiAiClient
+import org.opened.app.core.codeprep.CodePrepEngine
+import org.opened.app.core.codeprep.CodePrepRepository
 import org.opened.app.core.learning.AdaptiveLearningEngine
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.PlatformBackupGateway
 import org.opened.app.core.platform.UserPreferencesStore
 import org.opened.app.core.sync.SyncManager
 import org.opened.app.domain.repository.OpenEDRepository
+import org.opened.app.ui.codeprep.CodePrepHubViewModel
+import org.opened.app.ui.codeprep.CodePrepPlaygroundViewModel
+import org.opened.app.ui.codeprep.CodePrepResultViewModel
 import org.opened.app.ui.home.HomeViewModel
 import org.opened.app.ui.mastery.MasteryViewModel
 import org.opened.app.ui.mocktest.MockTestListViewModel
@@ -31,7 +36,9 @@ class AndroidViewModelFactory @Inject constructor(
     private val adaptiveLearningEngine: AdaptiveLearningEngine,
     private val backupGateway: PlatformBackupGateway,
     private val multiAiClient: MultiAiClient,
-    private val syncManager: SyncManager
+    private val syncManager: SyncManager,
+    private val codePrepRepository: CodePrepRepository,
+    private val codePrepEngine: CodePrepEngine
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -53,6 +60,12 @@ class AndroidViewModelFactory @Inject constructor(
                 MasteryViewModel(aiLearningEngine, repository, adaptiveLearningEngine) as T
             modelClass.isAssignableFrom(ExamPlanViewModel::class.java) ->
                 ExamPlanViewModel(repository) as T
+            modelClass.isAssignableFrom(CodePrepHubViewModel::class.java) ->
+                CodePrepHubViewModel(repository, codePrepRepository, codePrepEngine) as T
+            modelClass.isAssignableFrom(CodePrepPlaygroundViewModel::class.java) ->
+                CodePrepPlaygroundViewModel(codePrepRepository, codePrepEngine) as T
+            modelClass.isAssignableFrom(CodePrepResultViewModel::class.java) ->
+                CodePrepResultViewModel(codePrepRepository) as T
             modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
                 SettingsViewModel(apiKeyStore, preferencesStore, backupGateway, multiAiClient, syncManager, aiLearningEngine, repository) as T
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

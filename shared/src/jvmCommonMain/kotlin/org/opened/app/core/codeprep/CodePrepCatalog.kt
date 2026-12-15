@@ -1,4 +1,4 @@
-package org.opened.desktop.codeprep
+package org.opened.app.core.codeprep
 
 import org.opened.app.core.database.entity.CodePrepCategory
 

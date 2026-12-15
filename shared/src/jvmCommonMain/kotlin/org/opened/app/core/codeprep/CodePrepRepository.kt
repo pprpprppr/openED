@@ -1,4 +1,4 @@
-package org.opened.desktop.codeprep
+package org.opened.app.core.codeprep
 
 import kotlinx.coroutines.flow.Flow
 import org.opened.app.core.database.entity.CodePrepAttemptEntity
@@ -8,7 +8,7 @@ import org.opened.app.core.database.entity.CodePrepSetWithQuestions
 import org.opened.app.core.database.entity.CodePrepValidationStatus
 
 /**
- * Desktop-only persistence contract for Code Prep sessions, interactive playground drafts,
+ * Cross-platform persistence contract for Code Prep sessions, interactive playground drafts,
  * per-question validation feedback, and completion attempts.
  */
 interface CodePrepRepository {

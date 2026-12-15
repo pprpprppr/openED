@@ -7,6 +7,9 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import org.opened.app.ui.codeprep.CodePrepHubScreen
+import org.opened.app.ui.codeprep.CodePrepPlaygroundScreen
+import org.opened.app.ui.codeprep.CodePrepResultScreen
 import org.opened.app.ui.home.HomeScreen
 import org.opened.app.ui.mocktest.MockTestListScreen
 import org.opened.app.ui.mocktest.MockTestResultScreen
@@ -41,6 +44,12 @@ fun OpenEDNavHost(
                 },
                 onViewMockTestResult = { testId ->
                     navController.navigate(Screen.MockTestResult.createRoute(testId))
+                },
+                onStartCodePrepSession = { setId ->
+                    navController.navigate(Screen.CodePrepSession.createRoute(setId))
+                },
+                onViewCodePrepResult = { setId ->
+                    navController.navigate(Screen.CodePrepResult.createRoute(setId))
                 }
             )
         }
@@ -143,6 +152,51 @@ fun OpenEDNavHost(
                 },
                 onOpenMockTests = { pathId ->
                     navController.navigate(Screen.MockTestList.createRoute(pathId))
+                }
+            )
+        }
+
+        composable(Screen.CodePrepHub.route) {
+            CodePrepHubScreen(
+                isTab = false,
+                onNavigateBack = { navController.popBackStack() },
+                onStartOrResumeSession = { setId ->
+                    navController.navigate(Screen.CodePrepSession.createRoute(setId))
+                },
+                onViewResults = { setId ->
+                    navController.navigate(Screen.CodePrepResult.createRoute(setId))
+                }
+            )
+        }
+
+        composable(
+            route = Screen.CodePrepSession.route,
+            arguments = listOf(navArgument("setId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val setId = backStackEntry.arguments?.getString("setId").orEmpty()
+            CodePrepPlaygroundScreen(
+                setId = setId,
+                onNavigateBack = { navController.popBackStack() },
+                onSessionFinished = { completedId ->
+                    navController.navigate(Screen.CodePrepResult.createRoute(completedId)) {
+                        popUpTo(Screen.CodePrepSession.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = Screen.CodePrepResult.route,
+            arguments = listOf(navArgument("setId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val setId = backStackEntry.arguments?.getString("setId").orEmpty()
+            CodePrepResultScreen(
+                setId = setId,
+                onNavigateBack = { navController.popBackStack() },
+                onReopenPlayground = { targetId ->
+                    navController.navigate(Screen.CodePrepSession.createRoute(targetId)) {
+                        popUpTo(Screen.CodePrepResult.route) { inclusive = true }
+                    }
                 }
             )
         }

@@ -11,6 +11,7 @@ import org.opened.app.core.database.dao.ChapterDao
 import org.opened.app.core.database.dao.ChapterLinkDao
 import org.opened.app.core.database.dao.ChapterQaDao
 import org.opened.app.core.database.dao.ChapterRevisionDao
+import org.opened.app.core.database.dao.CodePrepDao
 import org.opened.app.core.database.dao.DocumentDao
 import org.opened.app.core.database.dao.ExamPlanDao
 import org.opened.app.core.database.dao.MasteryQuizDao
@@ -23,6 +24,9 @@ import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
 import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
+import org.opened.app.core.database.entity.CodePrepAttemptEntity
+import org.opened.app.core.database.entity.CodePrepQuestionEntity
+import org.opened.app.core.database.entity.CodePrepSetEntity
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
 import org.opened.app.core.database.entity.ExamPlanEntity
@@ -58,9 +62,12 @@ import org.opened.app.core.database.entity.SyncTombstoneEntity
         MockTestAttemptEntity::class,
         AiUsageLogEntity::class,
         ExamPlanEntity::class,
-        StudyPlanTaskEntity::class
+        StudyPlanTaskEntity::class,
+        CodePrepSetEntity::class,
+        CodePrepQuestionEntity::class,
+        CodePrepAttemptEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -78,6 +85,7 @@ abstract class OpenEDDatabase : RoomDatabase() {
     abstract fun mockTestDao(): MockTestDao
     abstract fun aiUsageDao(): AiUsageDao
     abstract fun examPlanDao(): ExamPlanDao
+    abstract fun codePrepDao(): CodePrepDao
 
     companion object {
         const val DATABASE_NAME = "opened_database.db"
@@ -447,6 +455,82 @@ abstract class OpenEDDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `code_prep_sets` (
+                        `id` TEXT NOT NULL,
+                        `pathId` TEXT,
+                        `title` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `topicLabel` TEXT NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `difficulty` TEXT NOT NULL,
+                        `modeMix` TEXT NOT NULL,
+                        `totalQuestions` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `passedCount` INTEGER NOT NULL,
+                        `scorePercentage` INTEGER NOT NULL,
+                        `timeSpentSeconds` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `completedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_sets_pathId` ON `code_prep_sets` (`pathId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_sets_category` ON `code_prep_sets` (`category`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_sets_createdAt` ON `code_prep_sets` (`createdAt`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `code_prep_questions` (
+                        `id` TEXT NOT NULL,
+                        `setId` TEXT NOT NULL,
+                        `questionIndex` INTEGER NOT NULL,
+                        `topic` TEXT NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `challengeMode` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `promptMarkdown` TEXT NOT NULL,
+                        `starterCode` TEXT NOT NULL,
+                        `referenceSolution` TEXT NOT NULL,
+                        `shortExplanation` TEXT NOT NULL,
+                        `hintText` TEXT NOT NULL,
+                        `validationSpecJson` TEXT NOT NULL,
+                        `userCode` TEXT NOT NULL,
+                        `validationStatus` TEXT NOT NULL,
+                        `lastFeedbackJson` TEXT NOT NULL,
+                        `attemptsCount` INTEGER NOT NULL,
+                        `solutionRevealed` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`setId`) REFERENCES `code_prep_sets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_questions_setId` ON `code_prep_questions` (`setId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_questions_setId_questionIndex` ON `code_prep_questions` (`setId`, `questionIndex`)")
+
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `code_prep_attempts` (
+                        `id` TEXT NOT NULL,
+                        `setId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `totalQuestions` INTEGER NOT NULL,
+                        `passedCount` INTEGER NOT NULL,
+                        `scorePercentage` INTEGER NOT NULL,
+                        `timeSpentSeconds` INTEGER NOT NULL,
+                        `completedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`setId`) REFERENCES `code_prep_sets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_attempts_setId` ON `code_prep_attempts` (`setId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_prep_attempts_completedAt` ON `code_prep_attempts` (`completedAt`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -455,7 +539,8 @@ abstract class OpenEDDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
     }
 }

@@ -68,6 +68,8 @@ import org.opened.app.core.ai.provider.AiProviderAdapter
 import org.opened.app.core.ai.provider.ConnectionTestResult
 import org.opened.app.core.ai.provider.ModelCapability
 import org.opened.app.core.ai.provider.TokenUsageTracker
+import org.opened.app.core.codeprep.CodePrepEngine
+import org.opened.app.core.codeprep.CodePrepValidators
 import org.opened.app.core.database.entity.CodePrepCategory
 import org.opened.app.core.database.entity.CodePrepChallengeMode
 import org.opened.app.core.database.entity.CodePrepModeMix
@@ -82,21 +84,20 @@ import org.opened.app.core.drive.BackupBundle
 import org.opened.app.core.drive.SyncConflictResolution
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
+import org.opened.app.ui.codeprep.CodePrepHubScreen
+import org.opened.app.ui.codeprep.CodePrepHubViewModel
+import org.opened.app.ui.codeprep.CodePrepPlaygroundScreen
+import org.opened.app.ui.codeprep.CodePrepPlaygroundViewModel
+import org.opened.app.ui.codeprep.CodePrepResultScreen
+import org.opened.app.ui.codeprep.CodePrepResultViewModel
+import org.opened.app.ui.codeprep.CodePrepSyntaxHighlighter
 import org.opened.app.ui.platform.LocalOpenEdViewModelFactory
-import org.opened.desktop.codeprep.CodePrepHubViewModel
-import org.opened.desktop.codeprep.CodePrepPlaygroundViewModel
-import org.opened.desktop.codeprep.CodePrepResultViewModel
-import org.opened.desktop.codeprep.CodePrepSyntaxHighlighter
-import org.opened.desktop.codeprep.CodePrepValidators
-import org.opened.desktop.codeprep.DesktopCodePrepEngine
 import org.opened.desktop.ui.DesktopLayoutController
 import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.ROUTE_CODE_PREP_HUB
 import org.opened.desktop.ui.ROUTE_CODE_PREP_RESULT
 import org.opened.desktop.ui.ROUTE_CODE_PREP_SESSION
 import org.opened.desktop.ui.screens.DesktopCodePrepHubScreen
-import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
-import org.opened.desktop.ui.screens.DesktopCodePrepResultScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepResultScreen
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
@@ -402,7 +403,7 @@ class CodePrepTest {
             )
             val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
             val multiAiClient = MultiAiClient(registry, keyStore, prefs)
-            val engine = DesktopCodePrepEngine(multiAiClient, repo, repo, prefs)
+            val engine = CodePrepEngine(multiAiClient, repo, repo, prefs)
 
             val generatedSet = engine.generateCodePrepSet(
                 pathId = null,
@@ -496,7 +497,7 @@ class CodePrepTest {
         )
         val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
         val multiAiClient = MultiAiClient(registry, keyStore, prefs)
-        val engine = DesktopCodePrepEngine(multiAiClient, repo, repo, prefs)
+        val engine = CodePrepEngine(multiAiClient, repo, repo, prefs)
 
         val set = CodePrepSetEntity(
             id = "cp-ui-1",
@@ -719,7 +720,7 @@ class CodePrepTest {
         val fakeAdapter = FakeCodePrepAiAdapter(batchResponse = """{"questions":[]}""", validationResponse = """{"isPassed":true}""")
         val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
         val multiAiClient = MultiAiClient(registry, keyStore, prefs)
-        val engine = DesktopCodePrepEngine(multiAiClient, repo, repo, prefs)
+        val engine = CodePrepEngine(multiAiClient, repo, repo, prefs)
         val hubVm = CodePrepHubViewModel(repo, repo, engine)
 
         val rootHostState = runOnSwingEdt { DesktopRootHostState() }
@@ -858,7 +859,7 @@ class CodePrepTest {
         )
         val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
         val multiAiClient = MultiAiClient(registry, keyStore, prefs)
-        val engine = DesktopCodePrepEngine(multiAiClient, repo, repo, prefs)
+        val engine = CodePrepEngine(multiAiClient, repo, repo, prefs)
 
         val set = CodePrepSetEntity(
             id = "cp-zoom-set",
@@ -981,6 +982,192 @@ class CodePrepTest {
             runOnSwingEdt { clickSemanticsNode(host) { it == "Reset" } }
             pumpUntil { texts -> texts.contains("Aa 100%") }
             assertEquals(1.0f, scaleState.value, 0.001f)
+        } finally {
+            runOnSwingEdt {
+                host.close()
+                rootHostState.dispose()
+            }
+        }
+    }
+
+    @Test
+    fun `shared mobile Code Prep tabbed playground renders Problem Editor with symbol bar Feedback and Summary`() = runBlocking {
+        val dbFile = File(tempFolder.root, "mobile_ui_codeprep.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val prefs = TestPrefsStore()
+        val keyStore = TestApiKeyStore()
+        val fakeAdapter = FakeCodePrepAiAdapter(
+            batchResponse = """{"questions":[]}""",
+            validationResponse = """
+                {
+                  "isPassed": true,
+                  "score": 100,
+                  "verdictTitle": "Passed",
+                  "diagnostics": ["Verified cleanly."],
+                  "shortExplanation": "SQL WHERE clause filters ClusterIP services accurately."
+                }
+            """.trimIndent()
+        )
+        val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
+        val multiAiClient = MultiAiClient(registry, keyStore, prefs)
+        val engine = CodePrepEngine(multiAiClient, repo, repo, prefs)
+
+        val set = CodePrepSetEntity(
+            id = "cp-mob-1",
+            title = "Mobile SQL Sprint",
+            category = CodePrepCategory.SQL_DATA,
+            topicLabel = "SQL",
+            language = "sql",
+            difficulty = "BEGINNER",
+            modeMix = CodePrepModeMix.WRITE_ONLY,
+            totalQuestions = 1,
+            status = CodePrepSessionStatus.NOT_STARTED
+        )
+        val q1 = CodePrepQuestionEntity(
+            id = "cp-mob-q1",
+            setId = "cp-mob-1",
+            questionIndex = 0,
+            topic = "SQL Query",
+            language = "sql",
+            challengeMode = CodePrepChallengeMode.WRITE_FROM_SCRATCH,
+            title = "Query ClusterIP Services",
+            promptMarkdown = "Select `name` from `services` where `kind = 'ClusterIP'`.",
+            starterCode = "SELECT name FROM services WHERE kind = 'ClusterIP';",
+            referenceSolution = "SELECT name FROM services WHERE kind = 'ClusterIP';",
+            shortExplanation = "Filter by kind.",
+            validationSpecJson = Json.encodeToString(
+                CodePrepValidationSpec(
+                    sqlSetupSql = "CREATE TABLE services (name TEXT, kind TEXT); INSERT INTO services VALUES ('web', 'ClusterIP');",
+                    expectedOutputContains = listOf("web")
+                )
+            )
+        )
+        repo.saveCodePrepSetWithQuestions(set, listOf(q1))
+
+        val vmFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+                return when (modelClass) {
+                    CodePrepHubViewModel::class -> CodePrepHubViewModel(repo, repo, engine) as T
+                    CodePrepPlaygroundViewModel::class -> CodePrepPlaygroundViewModel(repo, engine) as T
+                    CodePrepResultViewModel::class -> CodePrepResultViewModel(repo) as T
+                    else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.qualifiedName}")
+                }
+            }
+        }
+
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        var navController: NavHostController? = null
+        var frameClock = 0L
+        lateinit var host: HeadlessComposeHost
+
+        fun pumpUntil(maxFrames: Int = 50, predicate: (List<String>) -> Boolean) {
+            repeat(maxFrames) {
+                var ok = false
+                runOnSwingEdt {
+                    frameClock += 16_000_000L
+                    host.render(frameClock)
+                    ok = predicate(collectSemanticsTexts(host))
+                }
+                if (ok) return
+                Thread.sleep(20)
+            }
+            val visible = runOnSwingEdt { collectSemanticsTexts(host) }
+            throw AssertionError("Timed out waiting for Mobile Code Prep UI state; visible=$visible")
+        }
+
+        runOnSwingEdt {
+            host = HeadlessComposeHost(412, 892) {
+                DesktopOpenEDTheme(themeMode = DesktopThemeMode.MODERN_DARK) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                        LocalLifecycleOwner provides rootHostState,
+                        LocalViewModelStoreOwner provides rootHostState,
+                        LocalDesktopLayoutController provides DesktopLayoutController(),
+                        LocalOpenEdViewModelFactory provides vmFactory
+                    ) {
+                        val controller = rememberNavController().also { navController = it }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            NavHost(navController = controller, startDestination = ROUTE_CODE_PREP_HUB) {
+                                composable(ROUTE_CODE_PREP_HUB) {
+                                    CodePrepHubScreen(
+                                        isTab = true,
+                                        onStartOrResumeSession = { id -> controller.navigate("code_prep_session/$id") },
+                                        onViewResults = { id -> controller.navigate("code_prep_result/$id") }
+                                    )
+                                }
+                                composable(
+                                    route = ROUTE_CODE_PREP_SESSION,
+                                    arguments = listOf(navArgument("setId") { type = NavType.StringType })
+                                ) { entry ->
+                                    CodePrepPlaygroundScreen(
+                                        setId = entry.arguments?.getString("setId").orEmpty(),
+                                        onNavigateBack = { controller.popBackStack() },
+                                        onSessionFinished = { id ->
+                                            controller.navigate("code_prep_result/$id") {
+                                                popUpTo(ROUTE_CODE_PREP_SESSION) { inclusive = true }
+                                            }
+                                        }
+                                    )
+                                }
+                                composable(
+                                    route = ROUTE_CODE_PREP_RESULT,
+                                    arguments = listOf(navArgument("setId") { type = NavType.StringType })
+                                ) { entry ->
+                                    CodePrepResultScreen(
+                                        setId = entry.arguments?.getString("setId").orEmpty(),
+                                        onNavigateBack = { controller.popBackStack() },
+                                        onReopenPlayground = { id ->
+                                            controller.navigate("code_prep_session/$id") {
+                                                popUpTo(ROUTE_CODE_PREP_RESULT) { inclusive = true }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            pumpUntil { texts -> texts.contains("Mobile SQL Sprint") && texts.contains("Start Prep") }
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Start Prep" } }
+
+            // Starts on Problem tab
+            pumpUntil { texts ->
+                texts.any { it.contains("Query ClusterIP Services") } &&
+                    texts.contains("Problem") &&
+                    texts.contains("Editor") &&
+                    texts.contains("Feedback") &&
+                    texts.contains("Open Code Editor")
+            }
+
+            // Switch to Editor tab -> quick symbol keys bar & SQLite badge appear
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Editor" } }
+            pumpUntil { texts ->
+                texts.contains("SQLite Sandbox") &&
+                    texts.contains("{") &&
+                    texts.contains("}") &&
+                    texts.contains("_") &&
+                    texts.contains("Validate")
+            }
+
+            // Validate -> auto-switches to Feedback tab showing Passed + Short Explanation
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Validate" } }
+            pumpUntil { texts ->
+                texts.contains("Passed") && texts.any { it.contains("SHORT EXPLANATION", ignoreCase = true) }
+            }
+
+            // Finish -> navigates to CodePrepResultScreen summary
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Finish" } }
+            pumpUntil { texts ->
+                texts.contains("Code Prep Summary") &&
+                    texts.contains("Practice Again") &&
+                    texts.contains("100%")
+            }
+            assertEquals("code_prep_result/{setId}", runOnSwingEdt { navController!!.currentBackStackEntry?.destination?.route })
         } finally {
             runOnSwingEdt {
                 host.close()
