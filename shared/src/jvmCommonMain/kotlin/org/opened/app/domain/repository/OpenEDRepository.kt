@@ -49,7 +49,8 @@ interface OpenEDRepository {
         pathId: String,
         promotedUserLevel: String,
         learningGoalsJson: String,
-        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>,
+        promotedDomain: String? = null
     )
     suspend fun deleteStudyPath(pathId: String)
 

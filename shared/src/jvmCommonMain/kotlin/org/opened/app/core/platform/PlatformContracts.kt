@@ -98,6 +98,7 @@ interface UserPreferencesStore {
     suspend fun setExamWidthPreset(widthPreset: String) {}
     suspend fun setExamFontScale(scale: Float) {}
     suspend fun setExamDefaultFullscreen(enabled: Boolean) {}
+    suspend fun setCodePrepFontScale(scale: Float) {}
 }
 
 /**

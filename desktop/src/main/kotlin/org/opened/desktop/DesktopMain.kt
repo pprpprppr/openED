@@ -336,6 +336,7 @@ fun main() {
                 userPrefs.examWidthPreset,
                 userPrefs.examFontScale,
                 userPrefs.examDefaultFullscreen,
+                userPrefs.codePrepFontScale,
                 isWindowFullscreen,
                 regularWindowState.placement
             ) {
@@ -344,8 +345,9 @@ fun main() {
                     readerFontScale = userPrefs.readerFontScale.coerceIn(0.80f, 1.50f),
                     isReaderZenMode = isReaderZenMode,
                     examWidthPreset = ExamWidthPreset.fromId(userPrefs.examWidthPreset),
-                    examFontScale = userPrefs.examFontScale.coerceIn(0.80f, 1.50f),
+                    examFontScale = userPrefs.examFontScale.coerceIn(0.80f, 2.00f),
                     examDefaultFullscreen = userPrefs.examDefaultFullscreen,
+                    codePrepFontScale = userPrefs.codePrepFontScale.coerceIn(0.80f, 2.00f),
                     isWindowFullscreen = isWindowFullscreen || regularWindowState.placement == WindowPlacement.Fullscreen,
                     isWindowHostTransitioning = checkWindowHostTransitioning,
                     onSetReaderWidthPreset = { preset ->
@@ -365,6 +367,9 @@ fun main() {
                     },
                     onSetExamDefaultFullscreen = { enabled ->
                         scope.launch { container.preferencesStore.setExamDefaultFullscreen(enabled) }
+                    },
+                    onSetCodePrepFontScale = { scale ->
+                        scope.launch { container.preferencesStore.setCodePrepFontScale(scale) }
                     },
                     onSetWindowFullscreen = { fullscreen ->
                         applyFullscreenEnabled(fullscreen)

@@ -185,7 +185,7 @@ fun draftFromExamPatternPreset(preset: ExamPatternConfig?): MockTestPatternDraft
         hasCustomPositiveOverride = false,
         hasCustomPenaltyOverride = false,
         sectionOverrides = emptyMap(),
-        strictSectionTimers = preset.strictSectionTimers,
+        strictSectionTimers = false,
         enforceSectionCutoffs = preset.enforceSectionCutoffs,
         useNtaPaletteStates = preset.useNtaPaletteStates
     )
@@ -289,7 +289,7 @@ fun resolveEffectiveExamPattern(
         description = updatedDescription,
         defaultPositiveMarks = resolvedDefaultPos,
         defaultNegativeMarks = resolvedDefaultNeg,
-        strictSectionTimers = draft.strictSectionTimers && adjustedSections.size > 1,
+        strictSectionTimers = false,
         enforceSectionCutoffs = draft.enforceSectionCutoffs,
         useNtaPaletteStates = draft.useNtaPaletteStates,
         sections = adjustedSections
@@ -574,12 +574,6 @@ fun ExamPatternSelectorCard(
                     onCheckedChange = { onDraftChange(draft.copy(useNtaPaletteStates = it)) }
                 )
                 if (hasMultipleSections) {
-                    PatternOptionToggle(
-                        label = "Strict Section Timers",
-                        checked = draft.strictSectionTimers,
-                        enabled = true,
-                        onCheckedChange = { onDraftChange(draft.copy(strictSectionTimers = it)) }
-                    )
                     PatternOptionToggle(
                         label = "Enforce Section Cutoffs",
                         checked = draft.enforceSectionCutoffs,

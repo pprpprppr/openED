@@ -3,6 +3,8 @@ package org.opened.desktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -93,6 +95,8 @@ import org.opened.desktop.ui.ROUTE_CODE_PREP_HUB
 import org.opened.desktop.ui.ROUTE_CODE_PREP_RESULT
 import org.opened.desktop.ui.ROUTE_CODE_PREP_SESSION
 import org.opened.desktop.ui.screens.DesktopCodePrepHubScreen
+import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
+import org.opened.desktop.ui.screens.DesktopCodePrepResultScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepResultScreen
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
@@ -839,6 +843,149 @@ class CodePrepTest {
                 rootHostState.dispose()
             }
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `code prep playground and result screens provide working text size increase and reset controls`() = runBlocking {
+        val dbFile = File(tempFolder.root, "codeprep_font_scale.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val prefs = TestPrefsStore()
+        val keyStore = TestApiKeyStore()
+        val fakeAdapter = FakeCodePrepAiAdapter(
+            batchResponse = """{"questions":[]}""",
+            validationResponse = """{"isPassed":true,"score":100,"verdictTitle":"Passed"}"""
+        )
+        val registry = AiCapabilityRegistry(fakeAdapter, null, null, null, TokenUsageTracker())
+        val multiAiClient = MultiAiClient(registry, keyStore, prefs)
+        val engine = DesktopCodePrepEngine(multiAiClient, repo, repo, prefs)
+
+        val set = CodePrepSetEntity(
+            id = "cp-zoom-set",
+            title = "Python Zoom Drill",
+            category = CodePrepCategory.LANGUAGES,
+            topicLabel = "Python",
+            language = "python",
+            totalQuestions = 1,
+            status = CodePrepSessionStatus.NOT_STARTED
+        )
+        val q = CodePrepQuestionEntity(
+            id = "cp-zoom-q1",
+            setId = "cp-zoom-set",
+            questionIndex = 0,
+            topic = "Functions",
+            language = "python",
+            challengeMode = CodePrepChallengeMode.WRITE_FROM_SCRATCH,
+            title = "Sum Even Numbers",
+            promptMarkdown = "Return the sum of even integers.",
+            starterCode = "def sum_even(nums):\n    return 0\n",
+            referenceSolution = "def sum_even(nums):\n    return sum(n for n in nums if n % 2 == 0)\n",
+            shortExplanation = "Filter even numbers and sum them."
+        )
+        repo.saveCodePrepSetWithQuestions(set, listOf(q))
+
+        val vmFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+                return when (modelClass) {
+                    CodePrepPlaygroundViewModel::class -> CodePrepPlaygroundViewModel(repo, engine) as T
+                    CodePrepResultViewModel::class -> CodePrepResultViewModel(repo) as T
+                    else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.qualifiedName}")
+                }
+            }
+        }
+
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        val scaleState = mutableStateOf(1.0f)
+        var frameClock = 0L
+        lateinit var host: HeadlessComposeHost
+
+        fun pumpUntil(maxFrames: Int = 50, predicate: (List<String>) -> Boolean) {
+            repeat(maxFrames) {
+                var ok = false
+                runOnSwingEdt {
+                    frameClock += 16_000_000L
+                    host.render(frameClock)
+                    ok = predicate(collectSemanticsTexts(host))
+                }
+                if (ok) return
+                Thread.sleep(20)
+            }
+            val visible = runOnSwingEdt { collectSemanticsTexts(host) }
+            throw AssertionError("Timed out waiting for Code Prep text size UI; visible=$visible")
+        }
+
+        runOnSwingEdt {
+            host = HeadlessComposeHost(1360, 860) {
+                val scale by scaleState
+                val layoutController = DesktopLayoutController(
+                    codePrepFontScale = scale,
+                    onSetCodePrepFontScale = { scaleState.value = it }
+                )
+                DesktopOpenEDTheme(themeMode = DesktopThemeMode.MODERN_DARK) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                        LocalLifecycleOwner provides rootHostState,
+                        LocalViewModelStoreOwner provides rootHostState,
+                        LocalDesktopLayoutController provides layoutController,
+                        LocalOpenEdViewModelFactory provides vmFactory
+                    ) {
+                        val controller = rememberNavController()
+                        NavHost(navController = controller, startDestination = ROUTE_CODE_PREP_SESSION) {
+                            composable(
+                                route = ROUTE_CODE_PREP_SESSION,
+                                arguments = listOf(navArgument("setId") { defaultValue = "cp-zoom-set" })
+                            ) {
+                                DesktopCodePrepPlaygroundScreen(
+                                    setId = "cp-zoom-set",
+                                    onNavigateBack = {},
+                                    onSessionFinished = { id ->
+                                        controller.navigate("code_prep_result/$id")
+                                    }
+                                )
+                            }
+                            composable(
+                                route = ROUTE_CODE_PREP_RESULT,
+                                arguments = listOf(navArgument("setId") { type = NavType.StringType })
+                            ) { entry ->
+                                DesktopCodePrepResultScreen(
+                                    setId = entry.arguments?.getString("setId").orEmpty(),
+                                    onNavigateBack = {},
+                                    onReopenPlayground = {}
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            pumpUntil { texts -> texts.contains("Aa 100%") && texts.any { it.contains("Sum Even Numbers") } }
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Aa 100%" } }
+            pumpUntil { texts -> texts.contains("Code Prep Text Size") && texts.contains("A+") && texts.contains("200%") }
+
+            runOnSwingEdt { clickSemanticsNode(host) { it == "A+" } }
+            pumpUntil { texts -> texts.contains("Aa 115%") }
+            assertEquals(1.15f, scaleState.value, 0.001f)
+
+            runOnSwingEdt { clickSemanticsNode(host) { it == "200%" } }
+            pumpUntil { texts -> texts.contains("Aa 200%") }
+            assertEquals(2.00f, scaleState.value, 0.001f)
+
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Finish Session" } }
+            pumpUntil { texts -> texts.contains("Code Prep Summary") && texts.contains("Aa 200%") }
+
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Aa 200%" } }
+            pumpUntil { texts -> texts.contains("Code Prep Text Size") && texts.contains("Reset") }
+            runOnSwingEdt { clickSemanticsNode(host) { it == "Reset" } }
+            pumpUntil { texts -> texts.contains("Aa 100%") }
+            assertEquals(1.0f, scaleState.value, 0.001f)
+        } finally {
+            runOnSwingEdt {
+                host.close()
+                rootHostState.dispose()
+            }
         }
     }
 

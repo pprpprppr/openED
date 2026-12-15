@@ -2087,6 +2087,248 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertTrue(savedQs.all { it.positiveMarks == 2.5f && kotlin.math.abs(it.negativeMarks - 0.63f) < 0.01f })
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testTakeMockTestViewModel_allowsFreeNavigationAcrossAllQuestionsAndSectionsEvenWithLegacyStrictPattern() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repo = InMemoryMockTestRepository()
+            val catBase = org.opened.app.core.database.model.ExamPatternCatalog.findPreset("CAT")!!
+            // Verify presets and pattern resolution never enable section locks
+            assertTrue(org.opened.app.core.database.model.ExamPatternCatalog.presets.none { it.strictSectionTimers })
+            val catDraft = draftFromExamPatternPreset(catBase)
+            val resolvedPattern = resolveEffectiveExamPattern(catDraft, ExamCategory.ENTRANCE, "CAT", 4, 20)!!
+            assertFalse(resolvedPattern.strictSectionTimers)
+
+            // Simulate a legacy saved exam whose pattern JSON had strictSectionTimers = true
+            // AND whose first question belongs to a later section (e.g., concurrent batch ordering).
+            val legacyStrictPattern = resolvedPattern.copy(
+                strictSectionTimers = true,
+                sections = listOf(
+                    org.opened.app.core.database.model.ExamSectionConfig("VARC", 2, 10, 3.0f, 1.0f),
+                    org.opened.app.core.database.model.ExamSectionConfig("DILR", 1, 5, 3.0f, 1.0f),
+                    org.opened.app.core.database.model.ExamSectionConfig("Quantitative Ability", 1, 5, 3.0f, 1.0f)
+                )
+            )
+            val testId = "legacy-strict-nav-test"
+            val test = MockTestEntity(
+                id = testId,
+                pathId = "p-cat",
+                title = "Unlocked Multi-Section Exam",
+                examCategory = ExamCategory.ENTRANCE,
+                targetExamName = "CAT",
+                totalQuestions = 4,
+                timeLimitMinutes = 20,
+                status = MockTestStatus.NOT_STARTED,
+                patternId = legacyStrictPattern.patternId,
+                examPatternJson = legacyStrictPattern.encode()
+            )
+            val questions = listOf(
+                MockTestQuestionEntity(
+                    id = "q0", testId = testId, questionIndex = 0,
+                    topic = "Arithmetic", sectionName = "Quantitative Ability",
+                    questionText = "Q1 Quantitative?", optionsJson = """["1","2","3","4"]""",
+                    correctOptionIndex = 0, explanation = "Exp 0"
+                ),
+                MockTestQuestionEntity(
+                    id = "q1", testId = testId, questionIndex = 1,
+                    topic = "Reading", sectionName = "VARC",
+                    questionText = "Q2 VARC?", optionsJson = """["1","2","3","4"]""",
+                    correctOptionIndex = 0, explanation = "Exp 1"
+                ),
+                MockTestQuestionEntity(
+                    id = "q2", testId = testId, questionIndex = 2,
+                    topic = "Puzzles", sectionName = "DILR",
+                    questionText = "Q3 DILR?", optionsJson = """["1","2","3","4"]""",
+                    correctOptionIndex = 0, explanation = "Exp 2"
+                ),
+                MockTestQuestionEntity(
+                    id = "q3", testId = testId, questionIndex = 3,
+                    topic = "Grammar", sectionName = "VARC",
+                    questionText = "Q4 VARC?", optionsJson = """["1","2","3","4"]""",
+                    correctOptionIndex = 0, explanation = "Exp 3"
+                )
+            )
+            repo.saveMockTestWithQuestions(test, questions)
+
+            val engine = createEngineWithAdapter(
+                adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("""{"questions":[]}""") },
+                repo = repo,
+                provider = AiProvider.GEMINI,
+                model = "gemini-3.8-flash"
+            )
+            val vm = TakeMockTestViewModel(repo, engine)
+            vm.loadTest(testId)
+
+            var tries = 0
+            while ((vm.uiState.value.isLoading || vm.uiState.value.totalQuestions < 4) && tries < 50) {
+                kotlinx.coroutines.delay(20)
+                tries++
+            }
+
+            val startState = vm.uiState.value
+            assertEquals(0, startState.currentQuestionIndex)
+            assertFalse(startState.strictSectionTimers)
+            assertTrue(startState.lockedSections.isEmpty())
+            assertFalse(startState.hasNextUnlockedSection)
+            assertTrue((0 until 4).all { startState.isQuestionAccessible(it) })
+            assertEquals(null, startState.prevAccessibleIndex)
+            assertEquals(1, startState.nextAccessibleIndex)
+
+            // Navigate forward through every question across sections, then all the way back to Q0
+            vm.nextQuestion()
+            assertEquals(1, vm.uiState.value.currentQuestionIndex)
+            assertEquals(0, vm.uiState.value.prevAccessibleIndex)
+            vm.nextQuestion()
+            assertEquals(2, vm.uiState.value.currentQuestionIndex)
+            assertEquals(1, vm.uiState.value.prevAccessibleIndex)
+            vm.nextQuestion()
+            assertEquals(3, vm.uiState.value.currentQuestionIndex)
+            assertEquals(2, vm.uiState.value.prevAccessibleIndex)
+
+            vm.prevQuestion()
+            assertEquals(2, vm.uiState.value.currentQuestionIndex)
+            vm.prevQuestion()
+            assertEquals(1, vm.uiState.value.currentQuestionIndex)
+            vm.prevQuestion()
+            assertEquals(0, vm.uiState.value.currentQuestionIndex)
+
+            // Jump to any section and advance without locking previous sections
+            vm.selectSection(1) // DILR -> index 2
+            assertEquals(2, vm.uiState.value.currentQuestionIndex)
+            vm.advanceToNextSection() // Quantitative Ability -> index 0
+            assertTrue(vm.uiState.value.lockedSections.isEmpty())
+            vm.selectQuestion(3)
+            assertEquals(3, vm.uiState.value.currentQuestionIndex)
+            vm.selectQuestion(0)
+            assertEquals(0, vm.uiState.value.currentQuestionIndex)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun testCourseDomainFallbackPersistsAndDrivesChapterStreamingWithoutChapterOverride() = runBlocking {
+        val repo = InMemoryMockTestRepository()
+        var capturedSystem = ""
+        var capturedPrompt = ""
+        val adapter = object : AiProviderAdapter {
+            override val provider = AiProvider.GEMINI
+            override suspend fun generateContent(model: String, systemInstruction: String, prompt: String, isJson: Boolean): String =
+                generateContentDetailed(model, systemInstruction, prompt, isJson, null).text
+            override suspend fun generateContentWithMaxTokens(model: String, systemInstruction: String, prompt: String, isJson: Boolean, maxOutputTokens: Int?): String =
+                generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
+            override suspend fun generateContentDetailed(model: String, systemInstruction: String, prompt: String, isJson: Boolean, maxOutputTokens: Int?): AiCompletionResponse {
+                return AiCompletionResponse(
+                    """
+                    {
+                      "title": "Flake Mastery",
+                      "topic": "NixOS Flakes",
+                      "domain": "SOFTWARE_AND_CS",
+                      "userLevel": "BEGINNER",
+                      "targetAudience": "Engineers",
+                      "estimatedTotalHours": 4.0,
+                      "prerequisites": [],
+                      "modules": [
+                        {
+                          "title": "Module 1: Pure Builds",
+                          "summary": "Core ideas",
+                          "chapters": [
+                            {
+                              "title": "The Philosophy & Epistemology of Pure Functions",
+                              "estimatedMinutes": 20,
+                              "summary": "Pure functional configuration",
+                              "keyConcepts": ["Purity"]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                )
+            }
+            override fun streamGenerateContent(model: String, systemInstruction: String, prompt: String): Flow<String> {
+                capturedSystem = systemInstruction
+                capturedPrompt = prompt
+                return flowOf("# Pure Builds\n```nix\n{}\n```")
+            }
+            override suspend fun testConnection() = ConnectionTestResult(true, "OK")
+            override suspend fun fetchLiveModels(): Result<List<String>> = Result.success(emptyList())
+            override fun getCapabilities(model: String) = ModelCapability(
+                modelId = model,
+                displayName = model,
+                maxOutputTokens = MockTestBatchPlanner.defaultMaxOutputTokensFor(provider, model)
+            )
+        }
+        val engine = createEngineWithAdapter(adapter, repo, AiProvider.GEMINI, "gemini-3.8-flash")
+        val syllabus = engine.generateSyllabus(
+            topic = "NixOS Flakes",
+            userLevel = "BEGINNER",
+            answers = emptyMap()
+        ).getOrThrow()
+
+        assertEquals("SOFTWARE_AND_CS", syllabus.domain)
+        val pathId = engine.persistGeneratedSyllabus(syllabus)
+        val savedPath = repo.getStudyPathWithModules(pathId)!!
+        assertEquals("SOFTWARE_AND_CS", savedPath.studyPath.domain)
+
+        val chapterId = savedPath.allChapters.single().id
+        val chunks = mutableListOf<String>()
+        engine.streamChapterContent(chapterId).collect { chunks.add(it) }
+
+        assertFalse("Persisted SOFTWARE_AND_CS domain must avoid non-code system rule", capturedSystem.contains("DISCIPLINE INTEGRITY & NON-PROGRAMMING RULE"))
+        assertTrue("Persisted SOFTWARE_AND_CS must include TECHNICAL COURSE RULE", capturedSystem.contains("TECHNICAL COURSE RULE:"))
+        assertFalse("Humanities chapter title must not inject humanities prompt blueprint", capturedPrompt.contains("## 🧠 The Central Question & Human Intuition"))
+        assertTrue("CS beginner chapter prompt should be used", capturedPrompt.contains("## 💻 Step-by-Step Examples (From Zero to Working Code)"))
+    }
+
+    @Test
+    fun testGetEffectiveSystemInstructionTechnicalRuleAndNormalizeLevel() {
+        val repo = InMemoryMockTestRepository()
+        val engine = createEngineWithAdapter(
+            adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") },
+            repo = repo,
+            provider = AiProvider.GEMINI,
+            model = "gemini-3.8-flash"
+        )
+        val prefs = UserPreferences()
+
+        val masterCsSystem = engine.buildSystemInstruction(
+            prefs = prefs,
+            userLevel = "MASTER",
+            domain = org.opened.app.core.ai.AcademicDomain.SOFTWARE_AND_CS
+        )
+        assertTrue(masterCsSystem.contains("TECHNICAL COURSE RULE:"))
+        assertTrue(masterCsSystem.contains("No everyday-life analogies (rooms, kitchens, libraries) for intermediate/advanced learners."))
+        assertTrue(masterCsSystem.contains("Code blocks are required and expected in this course."))
+        assertTrue(masterCsSystem.contains("senior practitioner's handbook or official documentation"))
+        assertFalse("MASTER must not trigger COMPLETE BEGINNER rule", masterCsSystem.contains("COMPLETE BEGINNER"))
+
+        val unknownCsSystem = engine.buildSystemInstruction(
+            prefs = prefs,
+            userLevel = "CUSTOM_UNKNOWN",
+            domain = org.opened.app.core.ai.AcademicDomain.SOFTWARE_AND_CS
+        )
+        assertTrue(unknownCsSystem.contains("TECHNICAL COURSE RULE:"))
+        assertFalse("Unknown level must not trigger COMPLETE BEGINNER rule", unknownCsSystem.contains("COMPLETE BEGINNER"))
+
+        val introCsSystem = engine.buildSystemInstruction(
+            prefs = prefs,
+            userLevel = "Introductory",
+            domain = org.opened.app.core.ai.AcademicDomain.SOFTWARE_AND_CS
+        )
+        assertTrue(introCsSystem.contains("TECHNICAL COURSE RULE:"))
+        assertTrue(introCsSystem.contains("COMPLETE BEGINNER"))
+
+        val humanitiesSystem = engine.buildSystemInstruction(
+            prefs = prefs,
+            userLevel = "INTERMEDIATE",
+            domain = org.opened.app.core.ai.AcademicDomain.PHILOSOPHY_PSYCHOLOGY_AND_HUMANITIES
+        )
+        assertFalse("Non-CS domain must not include TECHNICAL COURSE RULE", humanitiesSystem.contains("TECHNICAL COURSE RULE:"))
+        assertTrue(humanitiesSystem.contains("DISCIPLINE INTEGRITY & NON-PROGRAMMING RULE:"))
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
@@ -2226,13 +2468,15 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             pathId: String,
             promotedUserLevel: String,
             learningGoalsJson: String,
-            modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+            modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>,
+            promotedDomain: String?
         ) {
             val existing = studyPaths[pathId]
             if (existing != null) {
                 studyPaths[pathId] = existing.copy(
                     userLevel = promotedUserLevel,
-                    learningGoalsJson = learningGoalsJson
+                    learningGoalsJson = learningGoalsJson,
+                    domain = promotedDomain?.takeIf { it.isNotBlank() } ?: existing.domain
                 )
             }
             val current = studyPathModules[pathId].orEmpty().toMutableList()
@@ -2247,8 +2491,22 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         }
         override fun getChapterWithDetailsFlow(chapterId: String): Flow<ChapterWithDetails?> = flowOf(null)
         override suspend fun getChapterWithDetails(chapterId: String): ChapterWithDetails? = null
-        override suspend fun getChapter(chapterId: String): ChapterEntity? = null
-        override suspend fun updateChapterContent(chapterId: String, content: String, status: ChapterStatus) {}
+        override suspend fun getChapter(chapterId: String): ChapterEntity? =
+            studyPathModules.values.flatten().flatMap { it.chapters }.firstOrNull { it.id == chapterId }
+        override suspend fun updateChapterContent(chapterId: String, content: String, status: ChapterStatus) {
+            for ((pid, mods) in studyPathModules) {
+                var changed = false
+                val updated = mods.map { mw ->
+                    if (mw.chapters.any { it.id == chapterId }) {
+                        changed = true
+                        mw.copy(chapters = mw.chapters.map { ch ->
+                            if (ch.id == chapterId) ch.copy(markdownContent = content, status = status) else ch
+                        })
+                    } else mw
+                }
+                if (changed) studyPathModules[pid] = updated
+            }
+        }
         override suspend fun updateChapterStatus(chapterId: String, status: ChapterStatus) {}
         override suspend fun addChapterRevision(chapterId: String, previousMarkdown: String, changeReason: String): ChapterRevisionEntity =
             throw UnsupportedOperationException()

@@ -194,4 +194,33 @@ class MockTestExporterTest {
         assertTrue(html.contains("\"defaultPositiveMarks\":2.5"))
         assertTrue(html.contains("\"defaultNegativeMarks\":0.5"))
     }
+
+    @Test
+    fun generateInteractiveHtmlNeverLocksSectionsOrQuestionsEvenWithLegacyStrictPattern() {
+        val pattern = org.opened.app.core.database.model.ExamPatternConfig(
+            patternId = "cat",
+            examName = "CAT",
+            examCategory = ExamCategory.ENTRANCE,
+            strictSectionTimers = true,
+            sections = listOf(
+                org.opened.app.core.database.model.ExamSectionConfig("Physics", 2, 10),
+                org.opened.app.core.database.model.ExamSectionConfig("Mathematics", 2, 10)
+            )
+        )
+        val test = sampleTest().copy(
+            totalQuestions = 4,
+            patternId = pattern.patternId,
+            examPatternJson = pattern.encode()
+        )
+        val questions = sampleQuestions(4).mapIndexed { idx, q ->
+            q.copy(sectionName = if (idx < 2) "Physics" else "Mathematics")
+        }
+
+        val html = MockTestExporter.generateInteractiveHtml(test, questions)
+        assertTrue(html.contains("\"strictSectionTimers\":false"))
+        assertTrue(html.contains("const canPrev = state.current > 0;"))
+        assertTrue(html.contains("const hasNext = state.current < data.questions.length - 1;"))
+        assertFalse(html.contains("canAccessQuestion"))
+        assertFalse(html.contains("ICONS.lock"))
+    }
 }

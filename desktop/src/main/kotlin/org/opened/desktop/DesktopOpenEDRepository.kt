@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.opened.app.core.ai.AcademicDomainClassifier
 import org.opened.app.core.database.entity.AiUsageLogEntity
 import org.opened.app.core.database.entity.ChapterEntity
 import org.opened.app.core.database.entity.ChapterLinkCrossRef
@@ -70,7 +71,7 @@ class DesktopOpenEDRepository(
 ) : OpenEDRepository, CodePrepRepository {
 
     companion object {
-        const val DESKTOP_SCHEMA_VERSION = 9
+        const val DESKTOP_SCHEMA_VERSION = 10
     }
 
     private val jdbcUrl = "jdbc:sqlite:$dbPath"
@@ -190,6 +191,11 @@ class DesktopOpenEDRepository(
                     current = 9
                     setSchemaVersion(conn, current)
                 }
+                9 -> {
+                    ensureCurrentTablesAndColumns(conn)
+                    current = 10
+                    setSchemaVersion(conn, current)
+                }
                 else -> {
                     current = toVersion
                     setSchemaVersion(conn, current)
@@ -200,7 +206,7 @@ class DesktopOpenEDRepository(
 
     private fun ensureCurrentTablesAndColumns(conn: Connection) {
         conn.createStatement().use { st ->
-            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `study_paths` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `topic` TEXT NOT NULL, `userLevel` TEXT NOT NULL, `learningGoalsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `progress` REAL NOT NULL, `customPrompt` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))""")
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `study_paths` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `topic` TEXT NOT NULL, `userLevel` TEXT NOT NULL, `learningGoalsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `progress` REAL NOT NULL, `customPrompt` TEXT NOT NULL DEFAULT '', `domain` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))""")
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_topic` ON `study_paths` (`topic`)")
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_createdAt` ON `study_paths` (`createdAt`)")
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_study_paths_updatedAt` ON `study_paths` (`updatedAt`)")
@@ -272,6 +278,7 @@ class DesktopOpenEDRepository(
             st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_questions_testId_questionIndex` ON `mock_test_questions` (`testId`, `questionIndex`)")
 
             ensureColumnExists(conn, "study_paths", "customPrompt", "TEXT NOT NULL DEFAULT ''")
+            ensureColumnExists(conn, "study_paths", "domain", "TEXT NOT NULL DEFAULT ''")
             ensureColumnExists(conn, "mock_tests", "patternId", "TEXT NOT NULL DEFAULT ''")
             ensureColumnExists(conn, "mock_tests", "examPatternJson", "TEXT NOT NULL DEFAULT ''")
             ensureColumnExists(conn, "mock_tests", "rawMarks", "REAL NOT NULL DEFAULT 0.0")
@@ -350,7 +357,8 @@ class DesktopOpenEDRepository(
         createdAt = getLong("createdAt"),
         updatedAt = getLong("updatedAt"),
         progress = getFloat("progress"),
-        customPrompt = getString("customPrompt") ?: ""
+        customPrompt = getString("customPrompt") ?: "",
+        domain = getString("domain") ?: ""
     )
 
     private fun ResultSet.toModule() = ModuleEntity(
@@ -633,8 +641,8 @@ class DesktopOpenEDRepository(
 
     private fun upsertStudyPath(conn: Connection, p: StudyPathEntity) {
         conn.prepareStatement(
-            """INSERT INTO study_paths (id, title, topic, userLevel, learningGoalsJson, createdAt, updatedAt, progress, customPrompt)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO study_paths (id, title, topic, userLevel, learningGoalsJson, createdAt, updatedAt, progress, customPrompt, domain)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                    title = excluded.title,
                    topic = excluded.topic,
@@ -643,11 +651,12 @@ class DesktopOpenEDRepository(
                    createdAt = excluded.createdAt,
                    updatedAt = excluded.updatedAt,
                    progress = excluded.progress,
-                   customPrompt = excluded.customPrompt"""
+                   customPrompt = excluded.customPrompt,
+                   domain = excluded.domain"""
         ).use { ps ->
             ps.setString(1, p.id); ps.setString(2, p.title); ps.setString(3, p.topic); ps.setString(4, p.userLevel)
             ps.setString(5, p.learningGoalsJson); ps.setLong(6, p.createdAt); ps.setLong(7, p.updatedAt)
-            ps.setFloat(8, p.progress); ps.setString(9, p.customPrompt)
+            ps.setFloat(8, p.progress); ps.setString(9, p.customPrompt); ps.setString(10, p.domain)
             ps.executeUpdate()
         }
     }
@@ -1379,8 +1388,8 @@ class DesktopOpenEDRepository(
                 val newId = UUID.randomUUID().toString()
                 val now = System.currentTimeMillis()
                 conn.prepareStatement(
-                    """INSERT INTO study_paths (id, title, topic, userLevel, learningGoalsJson, createdAt, updatedAt, progress, customPrompt)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """INSERT INTO study_paths (id, title, topic, userLevel, learningGoalsJson, createdAt, updatedAt, progress, customPrompt, domain)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(id) DO NOTHING"""
                 ).use { ps ->
                     ps.setString(1, newId)
@@ -1392,6 +1401,7 @@ class DesktopOpenEDRepository(
                     ps.setLong(7, now)
                     ps.setFloat(8, 0.0f)
                     ps.setString(9, "")
+                    ps.setString(10, AcademicDomainClassifier.detectAcademicDomain(topic = trimmed, courseTitle = trimmed).name)
                     createdNew = ps.executeUpdate() > 0
                 }
                 newId
@@ -1405,7 +1415,8 @@ class DesktopOpenEDRepository(
         pathId: String,
         promotedUserLevel: String,
         learningGoalsJson: String,
-        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>,
+        promotedDomain: String?
     ) {
         withContext(Dispatchers.IO) {
             withConnection(transactional = true) { conn ->
@@ -1414,6 +1425,12 @@ class DesktopOpenEDRepository(
                     ps.executeQuery().use { rs -> if (rs.next()) rs.toStudyPath() else null }
                 }
                 if (existing != null) {
+                    val resolvedDomain = promotedDomain?.takeIf { it.isNotBlank() }
+                        ?: existing.domain.takeIf { it.isNotBlank() }
+                        ?: AcademicDomainClassifier.detectAcademicDomain(
+                            topic = existing.topic,
+                            courseTitle = existing.title
+                        ).name
                     upsertStudyPath(
                         conn,
                         existing.copy(
@@ -1423,7 +1440,8 @@ class DesktopOpenEDRepository(
                             } else {
                                 existing.learningGoalsJson
                             },
-                            updatedAt = System.currentTimeMillis()
+                            updatedAt = System.currentTimeMillis(),
+                            domain = resolvedDomain
                         )
                     )
                 }

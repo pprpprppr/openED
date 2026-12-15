@@ -542,12 +542,8 @@ fun DesktopWorkspaceScreen(
         }
     }
 
-    val activeDomain = remember(uiState.pathWithModules, currentChapter) {
-        AcademicDomainClassifier.detectAcademicDomain(
-            topic = uiState.pathWithModules?.studyPath?.topic.orEmpty(),
-            courseTitle = uiState.pathWithModules?.studyPath?.title.orEmpty(),
-            chapterTitle = currentChapter?.title.orEmpty()
-        )
+    val activeDomain = remember(uiState.pathWithModules?.studyPath) {
+        AcademicDomainClassifier.resolveStudyPathDomain(uiState.pathWithModules?.studyPath)
     }
 
     if (uiState.showRefineSheet) {

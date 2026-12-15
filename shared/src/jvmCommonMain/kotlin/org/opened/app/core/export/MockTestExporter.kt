@@ -16,7 +16,7 @@ import java.util.Locale
 /**
  * Shared cross-platform Mock Exam exporter generating:
  * 1. Printable multi-page PDF-1.4 document (Question Paper + trailing Answer Key & Explanations pages).
- * 2. Self-contained offline-ready Interactive HTML5 Exam Web App (timer, negative marking, section locks,
+ * 2. Self-contained offline-ready Interactive HTML5 Exam Web App (timer, negative marking, section tabs,
  *    NTA 5-state palette, instant grading & explanations, and @media print support).
  */
 object MockTestExporter {
@@ -409,7 +409,7 @@ object MockTestExporter {
 
     /**
      * Generates a single-file offline-ready interactive HTML5 CBT exam simulator with:
-     * - Countdown timer & strict per-section timers (if configured)
+     * - Countdown timer & free cross-section question navigation
      * - Negative marking & sectional cutoff scoring
      * - NTA 5-state palette
      * - Single & multi-select question handling
@@ -427,7 +427,7 @@ object MockTestExporter {
             targetExamName = test.targetExamName,
             category = test.examCategory.displayName,
             timeLimitMinutes = test.timeLimitMinutes.coerceAtLeast(1),
-            strictSectionTimers = pattern?.strictSectionTimers ?: false,
+            strictSectionTimers = false,
             enforceSectionCutoffs = pattern?.enforceSectionCutoffs ?: false,
             overallCutoffPercent = pattern?.overallCutoffPercent ?: 0f,
             defaultPositiveMarks = pattern?.defaultPositiveMarks ?: (sortedQuestions.firstOrNull()?.positiveMarks ?: 1f),
@@ -714,7 +714,6 @@ object MockTestExporter {
     clock: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>',
     eyeOff: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.8 21.8 0 0 1 5.06-5.94"/><path d="M1 1l22 22"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/></svg>',
     flag: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
-    lock: '<svg class="svg-ic" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
     sun: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
     moon: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>',
     grid: '<svg class="svg-ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'
@@ -900,12 +899,7 @@ object MockTestExporter {
     const visible = critical || !state.hideTimer;
     timerPill.innerHTML = (visible ? ICONS.clock + '<span>' + fmt(state.timeRemaining) + '</span>' : ICONS.eyeOff + '<span>Hidden</span>');
     timerPill.className = 'timer-pill' + (critical ? ' low' : (state.hideTimer ? ' muted' : ''));
-    if (data.strictSectionTimers && ranges.length && !state.submitted) {
-      secTimerPill.style.display = 'inline-flex';
-      secTimerPill.innerHTML = ICONS.clock + '<span>' + esc(ranges[state.sectionIndex].name) + ': ' + fmt(state.sectionRemaining) + '</span>';
-    } else {
-      secTimerPill.style.display = 'none';
-    }
+    secTimerPill.style.display = 'none';
     const mobileTimer = document.getElementById('mobile-timer-text');
     if (mobileTimer) {
       mobileTimer.textContent = visible ? fmt(state.timeRemaining) : 'Q' + (state.current + 1) + '/' + data.questions.length;
@@ -924,18 +918,14 @@ object MockTestExporter {
     let start = 0;
     for (const s of data.sections) {
       const end = Math.min(data.questions.length - 1, start + s.questionCount - 1);
-      if (start < data.questions.length) out.push({ name: s.name, start, end, sec: s });
+      const firstMatch = data.questions.findIndex(q => (q.section || '').trim().toLowerCase() === s.name.trim().toLowerCase());
+      const jump = firstMatch >= 0 ? firstMatch : start;
+      if (start < data.questions.length || firstMatch >= 0) out.push({ name: s.name, start, end, jump, sec: s });
       start = end + 1;
     }
     return out;
   }
   const ranges = sectionRanges();
-
-  function canAccessQuestion(idx) {
-    if (state.submitted || !data.strictSectionTimers || !ranges.length) return true;
-    const r = ranges[state.sectionIndex];
-    return idx >= r.start && idx <= r.end;
-  }
 
   function getPaletteClass(idx) {
     const ans = (state.answers[idx] || []).length > 0;
@@ -1024,10 +1014,10 @@ object MockTestExporter {
     let html = '';
     if (ranges.length) {
       html += '<div class="section-bar" id="sec-bar">';
-      ranges.forEach((r, sIdx) => {
-        const active = (state.current >= r.start && state.current <= r.end);
-        const locked = !state.submitted && data.strictSectionTimers && sIdx !== state.sectionIndex;
-        html += '<button type="button" class="sec-tab ' + (active ? 'active' : '') + '" ' + (locked ? 'disabled' : 'data-jump="' + r.start + '"') + '>' + esc(r.name) + (locked ? ' ' + ICONS.lock : '') + '</button>';
+      const curSecLower = (q.section || '').trim().toLowerCase();
+      ranges.forEach((r) => {
+        const active = curSecLower ? (curSecLower === r.name.trim().toLowerCase()) : (state.current >= r.start && state.current <= r.end);
+        html += '<button type="button" class="sec-tab ' + (active ? 'active' : '') + '" data-jump="' + r.jump + '">' + esc(r.name) + '</button>';
       });
       html += '</div>';
     }
@@ -1072,18 +1062,15 @@ object MockTestExporter {
       html += '<div class="explanation"><strong>Explanation</strong><div style="margin-top:6px;">' + renderRichText(q.explanation) + '</div></div>';
     }
 
-    const canPrev = state.current > 0 && canAccessQuestion(state.current - 1);
-    const hasNextSameSec = state.current < data.questions.length - 1 && canAccessQuestion(state.current + 1);
-    const canAdvSec = !state.submitted && data.strictSectionTimers && state.sectionIndex < ranges.length - 1;
+    const canPrev = state.current > 0;
+    const hasNext = state.current < data.questions.length - 1;
 
     html += '<div class="nav-row desktop-nav-row"><div class="nav-group">';
     html += '<button type="button" id="prev-btn" ' + (!canPrev ? 'disabled' : '') + '>← Previous</button>';
     if (!state.submitted) html += '<button type="button" class="ghost" id="clear-btn" ' + (sel.size === 0 ? 'disabled' : '') + '>Clear</button>';
     html += '</div><div class="nav-group">';
-    if (hasNextSameSec) {
+    if (hasNext) {
       html += '<button type="button" class="primary" id="next-btn">Next Question →</button>';
-    } else if (canAdvSec) {
-      html += '<button type="button" class="primary" id="next-sec-btn">Next Section →</button>';
     } else if (!state.submitted) {
       html += '<button type="button" class="primary" id="footer-submit-btn">Finish &amp; Submit</button>';
     }
@@ -1100,10 +1087,8 @@ object MockTestExporter {
     let mHtml = '<button type="button" id="m-prev-btn" ' + (!canPrev ? 'disabled' : '') + '>← Prev</button>';
     mHtml += '<button type="button" class="mobile-pal-trigger" id="m-pal-btn">' + ICONS.grid + '<span>Q' + (state.current + 1) + '/' + data.questions.length + ' • </span><span id="mobile-timer-text">' + fmt(state.timeRemaining) + '</span></button>';
     if (!state.submitted) mHtml += '<button type="button" class="ghost" id="m-clear-btn" ' + (sel.size === 0 ? 'disabled' : '') + '>Clear</button>';
-    if (hasNextSameSec) {
+    if (hasNext) {
       mHtml += '<button type="button" class="primary" id="m-next-btn">Next →</button>';
-    } else if (canAdvSec) {
-      mHtml += '<button type="button" class="primary" id="m-next-sec-btn">Next Sec →</button>';
     } else if (!state.submitted) {
       mHtml += '<button type="button" class="primary" id="m-submit-btn">Submit</button>';
     }
@@ -1132,12 +1117,10 @@ object MockTestExporter {
     const bindNav = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
     bindNav('prev-btn', () => { if (canPrev) { state.current--; render(); } });
     bindNav('m-prev-btn', () => { if (canPrev) { state.current--; render(); } });
-    bindNav('next-btn', () => { if (hasNextSameSec) { state.current++; render(); } });
-    bindNav('m-next-btn', () => { if (hasNextSameSec) { state.current++; render(); } });
+    bindNav('next-btn', () => { if (hasNext) { state.current++; render(); } });
+    bindNav('m-next-btn', () => { if (hasNext) { state.current++; render(); } });
     bindNav('clear-btn', () => { delete state.answers[state.current]; render(); });
     bindNav('m-clear-btn', () => { delete state.answers[state.current]; render(); });
-    bindNav('next-sec-btn', () => advanceSection());
-    bindNav('m-next-sec-btn', () => advanceSection());
     bindNav('footer-submit-btn', () => { if (confirm('Submit mock exam now?')) finishExam(); });
     bindNav('m-submit-btn', () => { if (confirm('Submit mock exam now?')) finishExam(); });
     bindNav('m-pal-btn', () => setPaletteOpen(!state.paletteOpen));
@@ -1148,9 +1131,8 @@ object MockTestExporter {
     pHtml += '<div class="palette-grid">';
     data.questions.forEach((_, idx) => {
       if (!matchesFilter(idx)) return;
-      const locked = !canAccessQuestion(idx);
       const curCls = idx === state.current ? ' pal-current' : '';
-      pHtml += '<button type="button" class="pal-btn ' + getPaletteClass(idx) + curCls + '" ' + (locked ? 'disabled' : 'data-pal="' + idx + '"') + '>' + (idx + 1) + '</button>';
+      pHtml += '<button type="button" class="pal-btn ' + getPaletteClass(idx) + curCls + '" data-pal="' + idx + '">' + (idx + 1) + '</button>';
     });
     pHtml += '</div>';
     pHtml += '<div class="legend">' +
@@ -1209,17 +1191,6 @@ object MockTestExporter {
 
     updateTimersUi();
     saveState();
-  }
-
-  function advanceSection() {
-    if (state.sectionIndex < ranges.length - 1) {
-      state.sectionIndex++;
-      state.sectionRemaining = ranges[state.sectionIndex].sec.timeLimitMinutes * 60;
-      state.current = ranges[state.sectionIndex].start;
-      render();
-    } else {
-      finishExam();
-    }
   }
 
   function finishExam() {
@@ -1282,9 +1253,9 @@ object MockTestExporter {
       syncThemeControls(); saveState(); return;
     }
     if (e.key === 'ArrowRight' || e.key === 'n' || e.key === 'N') {
-      if (state.current < data.questions.length - 1 && canAccessQuestion(state.current + 1)) { state.current++; render(); }
+      if (state.current < data.questions.length - 1) { state.current++; render(); }
     } else if (e.key === 'ArrowLeft' || e.key === 'p' || e.key === 'P') {
-      if (state.current > 0 && canAccessQuestion(state.current - 1)) { state.current--; render(); }
+      if (state.current > 0) { state.current--; render(); }
     } else if (!state.submitted && (e.key === 'f' || e.key === 'F')) {
       if (state.flagged.has(state.current)) state.flagged.delete(state.current); else state.flagged.add(state.current);
       render();
@@ -1306,10 +1277,6 @@ object MockTestExporter {
   setInterval(() => {
     if (state.submitted) return;
     state.timeRemaining = Math.max(0, state.timeRemaining - 1);
-    if (data.strictSectionTimers && ranges.length) {
-      state.sectionRemaining = Math.max(0, state.sectionRemaining - 1);
-      if (state.sectionRemaining === 0) advanceSection();
-    }
     if (state.timeRemaining === 0) finishExam();
     else {
       updateTimersUi();

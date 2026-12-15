@@ -154,10 +154,13 @@ import org.opened.app.ui.platform.rememberPlatformCopyFeedback
 import org.opened.app.ui.platform.rememberPlatformFileExporter
 import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.theme.ExamWidthPreset
-import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
 import org.opened.desktop.ui.LocalDesktopLayoutController
+import org.opened.desktop.ui.components.DesktopTextSizeMenuButton
+import org.opened.desktop.ui.components.DesktopTextSizeSection
 import org.opened.desktop.ui.components.formatRemainingClock
+import org.opened.desktop.ui.components.handleDesktopFontZoomKeyEvent
 import org.opened.desktop.ui.components.sanitizeDisplayExamText
+import org.opened.desktop.ui.formatTextScalePercent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -757,6 +760,9 @@ fun DesktopTakeMockTestScreen(
                 .focusRequester(examFocusRequester)
                 .focusable()
                 .onPreviewKeyEvent { event ->
+                    if (handleDesktopFontZoomKeyEvent(event, layoutController.examFontScale, layoutController.onSetExamFontScale)) {
+                        return@onPreviewKeyEvent true
+                    }
                     if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
                     when (event.key) {
                         Key.Escape -> when {
@@ -791,17 +797,10 @@ fun DesktopTakeMockTestScreen(
                                 !event.isAltPressed
                             if (!allowExamKeys) return@onPreviewKeyEvent false
                             when (event.key) {
-                                Key.N, Key.DirectionRight -> when {
-                                    uiState.nextAccessibleIndex != null -> {
-                                        viewModel.nextQuestion()
-                                        true
-                                    }
-                                    uiState.strictSectionTimers && uiState.hasNextUnlockedSection -> {
-                                        viewModel.advanceToNextSection()
-                                        true
-                                    }
-                                    else -> false
-                                }
+                                Key.N, Key.DirectionRight -> if (uiState.nextAccessibleIndex != null) {
+                                    viewModel.nextQuestion()
+                                    true
+                                } else false
                                 Key.P, Key.DirectionLeft -> if (uiState.prevAccessibleIndex != null) {
                                     viewModel.prevQuestion()
                                     true
@@ -883,7 +882,7 @@ fun DesktopTakeMockTestScreen(
                         Spacer(modifier = Modifier.width(spacing.xs))
                         Box {
                             AppButton(
-                                text = "Aa",
+                                text = "Aa ${formatTextScalePercent(layoutController.examFontScale)}",
                                 onClick = { showViewMenu = !showViewMenu },
                                 leadingIcon = Icons.Default.FormatSize,
                                 variant = if (showViewMenu) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
@@ -1010,12 +1009,7 @@ fun DesktopTakeMockTestScreen(
                         ExamSectionStripBar(
                             sectionNames = uiState.sectionNames,
                             activeSectionIndex = uiState.activeSectionIndex,
-                            lockedSections = uiState.lockedSections,
-                            strictSectionTimers = uiState.strictSectionTimers,
-                            activeSectionRemainingSec = uiState.activeSectionRemainingSec,
-                            hasNextUnlockedSection = uiState.hasNextUnlockedSection,
-                            onSelectSection = { viewModel.selectSection(it) },
-                            onAdvanceSection = { viewModel.advanceToNextSection() }
+                            onSelectSection = { viewModel.selectSection(it) }
                         )
 
                         val baseDensity = LocalDensity.current
@@ -1173,28 +1167,18 @@ fun DesktopTakeMockTestScreen(
                                         )
                                     }
 
-                                    when {
-                                        uiState.nextAccessibleIndex != null -> {
-                                            AppButton(
-                                                text = "Next Question",
-                                                onClick = { viewModel.nextQuestion() },
-                                                trailingIcon = Icons.AutoMirrored.Filled.ArrowForward
-                                            )
-                                        }
-                                        uiState.strictSectionTimers && uiState.hasNextUnlockedSection -> {
-                                            AppButton(
-                                                text = "Next Section",
-                                                onClick = { viewModel.advanceToNextSection() },
-                                                trailingIcon = Icons.AutoMirrored.Filled.ArrowForward
-                                            )
-                                        }
-                                        else -> {
-                                            AppButton(
-                                                text = "Submit Exam",
-                                                onClick = { viewModel.showSubmitConfirmation() },
-                                                leadingIcon = Icons.Default.CheckCircle
-                                            )
-                                        }
+                                    if (uiState.nextAccessibleIndex != null) {
+                                        AppButton(
+                                            text = "Next Question",
+                                            onClick = { viewModel.nextQuestion() },
+                                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward
+                                        )
+                                    } else {
+                                        AppButton(
+                                            text = "Submit Exam",
+                                            onClick = { viewModel.showSubmitConfirmation() },
+                                            leadingIcon = Icons.Default.CheckCircle
+                                        )
                                     }
                                 }
                             }
@@ -1226,8 +1210,6 @@ fun DesktopTakeMockTestScreen(
                                         questions = allQuestions,
                                         currentIndex = uiState.currentQuestionIndex,
                                         useNtaStates = uiState.useNtaPaletteStates,
-                                        strictSectionTimers = uiState.strictSectionTimers,
-                                        activeSectionName = uiState.activeSectionName,
                                         paletteCounts = uiState.paletteStateCounts(),
                                         onSelectQuestion = { viewModel.selectQuestion(it) },
                                         onSubmit = { viewModel.showSubmitConfirmation() }
@@ -1315,7 +1297,6 @@ private fun ExamViewSettingsPopoverContent(
             SelectionChipOption(preset, shortLabel)
         }
     }
-    val scaleOptions = remember { DESKTOP_TEXT_SCALE_OPTIONS }
 
     Column(
         modifier = Modifier
@@ -1336,17 +1317,10 @@ private fun ExamViewSettingsPopoverContent(
             showCheckWhenSelected = false
         )
 
-        Text(
-            text = "Exam Text Size",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary
-        )
-        SelectionChips(
-            options = scaleOptions,
-            isSelected = { kotlin.math.abs(it - selectedFontScale) < 0.03f },
-            onSelect = onSelectFontScale,
-            showCheckWhenSelected = false
+        DesktopTextSizeSection(
+            title = "Exam Text Size",
+            selectedFontScale = selectedFontScale,
+            onSelectFontScale = onSelectFontScale
         )
 
         if (!colors.isBorderless) {
@@ -1484,6 +1458,8 @@ private fun ExamShortcutsHelpDialog(
             "Previous Question" to "P  or  Left Arrow",
             "Select Option A–D" to "1, 2, 3, 4",
             "Flag / Unflag Question" to "F",
+            "Increase / Decrease Text Size" to "Ctrl + / Ctrl −",
+            "Reset Text Size" to "Ctrl 0",
             "Full Screen Mode" to "F11",
             "Exit Full Screen" to "F11  or  Esc",
             "Pause & Exit Exam" to "Esc (when windowed)"
@@ -1574,8 +1550,6 @@ private fun DesktopQuestionPaletteSidebar(
     questions: List<MockTestQuestionEntity>,
     currentIndex: Int,
     useNtaStates: Boolean = true,
-    strictSectionTimers: Boolean = false,
-    activeSectionName: String = "",
     paletteCounts: Map<QuestionPaletteState, Int> = emptyMap(),
     onSelectQuestion: (Int) -> Unit,
     onSubmit: () -> Unit
@@ -1591,9 +1565,6 @@ private fun DesktopQuestionPaletteSidebar(
         verticalArrangement = Arrangement.spacedBy(spacing.sm)
     ) {
         SectionHeader(title = "Navigator", count = questions.size)
-        if (strictSectionTimers && activeSectionName.isNotBlank()) {
-            AppBadge(text = "Section: $activeSectionName")
-        }
 
         NtaPaletteLegendRow(useNtaStates = useNtaStates, counts = paletteCounts)
 
@@ -1610,20 +1581,16 @@ private fun DesktopQuestionPaletteSidebar(
             itemsIndexed(questions, key = { _, q -> q.id }) { idx, q ->
                 val isCurrent = idx == currentIndex
                 val palState = ExamPatternCatalog.resolvePaletteState(q)
-                val isLockedOther = strictSectionTimers &&
-                    activeSectionName.isNotBlank() &&
-                    !q.sectionName.equals(activeSectionName, ignoreCase = true)
                 val visual = paletteStateVisualStyle(
                     state = palState,
                     useNtaStates = useNtaStates,
-                    isCurrent = isCurrent,
-                    isLockedOtherSection = isLockedOther
+                    isCurrent = isCurrent
                 )
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .clickable(enabled = !isLockedOther) { onSelectQuestion(idx) },
+                        .clickable { onSelectQuestion(idx) },
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
@@ -1679,6 +1646,7 @@ fun DesktopMockTestResultScreen(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var questionPendingReport by remember { mutableStateOf<MockTestQuestionEntity?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -1710,6 +1678,9 @@ fun DesktopMockTestResultScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(colors.background)
+                .onPreviewKeyEvent { event ->
+                    handleDesktopFontZoomKeyEvent(event, layoutController.examFontScale, layoutController.onSetExamFontScale)
+                }
         ) {
             AppTopBar(
                 title = "Exam Results",
@@ -1718,6 +1689,12 @@ fun DesktopMockTestResultScreen(
                 actions = {
                     if (test != null) {
                         val hasQuestions = !uiState.testWithQuestions?.questions.isNullOrEmpty()
+                        DesktopTextSizeMenuButton(
+                            selectedFontScale = layoutController.examFontScale,
+                            onSelectFontScale = layoutController.onSetExamFontScale,
+                            title = "Exam Text Size"
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
                         AppButton(
                             text = "PDF",
                             onClick = { viewModel.prepareExport(MockTestExportFormat.PDF, launchFileExport) },
@@ -1855,18 +1832,27 @@ fun DesktopMockTestResultScreen(
                                 scrollable = true
                             )
                             Spacer(modifier = Modifier.height(spacing.sm))
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
-                                contentPadding = PaddingValues(bottom = spacing.lg)
-                            ) {
-                                items(uiState.filteredQuestions, key = { it.id }) { q ->
-                                    DesktopResultQuestionCard(
-                                        question = q,
-                                        isRegenerating = uiState.regeneratingQuestionId == q.id,
-                                        enabled = uiState.regeneratingQuestionId == null,
-                                        onReportBadQuestion = { questionPendingReport = q }
-                                    )
+                            val baseDensity = LocalDensity.current
+                            val resultDensity = remember(baseDensity, layoutController.examFontScale) {
+                                Density(
+                                    density = baseDensity.density,
+                                    fontScale = baseDensity.fontScale * layoutController.examFontScale
+                                )
+                            }
+                            CompositionLocalProvider(LocalDensity provides resultDensity) {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                                    contentPadding = PaddingValues(bottom = spacing.lg)
+                                ) {
+                                    items(uiState.filteredQuestions, key = { it.id }) { q ->
+                                        DesktopResultQuestionCard(
+                                            question = q,
+                                            isRegenerating = uiState.regeneratingQuestionId == q.id,
+                                            enabled = uiState.regeneratingQuestionId == null,
+                                            onReportBadQuestion = { questionPendingReport = q }
+                                        )
+                                    }
                                 }
                             }
                         }

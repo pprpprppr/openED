@@ -7,6 +7,8 @@ import org.opened.app.ui.designsystem.SelectionChipOption
 import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
 
+import kotlin.math.roundToInt
+
 val DESKTOP_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = listOf(
     SelectionChipOption(0.80f, "80%"),
     SelectionChipOption(0.90f, "90%"),
@@ -15,6 +17,27 @@ val DESKTOP_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = listOf(
     SelectionChipOption(1.30f, "130%"),
     SelectionChipOption(1.50f, "150%")
 )
+
+val DESKTOP_EXTENDED_TEXT_SCALE_OPTIONS: List<SelectionChipOption<Float>> = DESKTOP_TEXT_SCALE_OPTIONS + listOf(
+    SelectionChipOption(1.75f, "175%"),
+    SelectionChipOption(2.00f, "200%")
+)
+
+fun formatTextScalePercent(scale: Float): String = "${(scale * 100f).roundToInt()}%"
+
+/**
+ * Steps [current] to the nearest adjacent preset in [options] along [delta] (-1 smaller, +1 larger).
+ */
+fun stepDesktopFontScale(
+    current: Float,
+    delta: Int,
+    options: List<SelectionChipOption<Float>> = DESKTOP_EXTENDED_TEXT_SCALE_OPTIONS
+): Float {
+    if (options.isEmpty()) return current
+    val nearestIdx = options.indices.minByOrNull { kotlin.math.abs(options[it].value - current) } ?: 0
+    val targetIdx = (nearestIdx + delta).coerceIn(0, options.lastIndex)
+    return options[targetIdx].value
+}
 
 /**
  * Platform strategy for presenting true full screen on desktop without OpenJDK
@@ -148,6 +171,7 @@ data class DesktopLayoutController(
     val examWidthPreset: ExamWidthPreset = ExamWidthPreset.BALANCED,
     val examFontScale: Float = 1.0f,
     val examDefaultFullscreen: Boolean = false,
+    val codePrepFontScale: Float = 1.0f,
     val isWindowFullscreen: Boolean = false,
     val isWindowHostTransitioning: () -> Boolean = { false },
     val onSetReaderWidthPreset: (ReaderWidthPreset) -> Unit = {},
@@ -156,6 +180,7 @@ data class DesktopLayoutController(
     val onSetExamWidthPreset: (ExamWidthPreset) -> Unit = {},
     val onSetExamFontScale: (Float) -> Unit = {},
     val onSetExamDefaultFullscreen: (Boolean) -> Unit = {},
+    val onSetCodePrepFontScale: (Float) -> Unit = {},
     val onSetWindowFullscreen: (Boolean) -> Unit = {},
     val onToggleWindowFullscreen: () -> Unit = {},
     val onMinimizeWindow: () -> Unit = {}

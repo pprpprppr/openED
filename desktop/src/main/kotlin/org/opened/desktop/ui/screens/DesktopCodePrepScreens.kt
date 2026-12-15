@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +96,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -105,6 +107,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -143,8 +146,11 @@ import org.opened.desktop.codeprep.CodePrepResultViewModel
 import org.opened.desktop.codeprep.CodePrepSyntaxHighlighter
 import org.opened.desktop.codeprep.CodePrepTopicPreset
 import org.opened.desktop.codeprep.DesktopCodePrepEngine
+import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.components.DesktopPageHeader
+import org.opened.desktop.ui.components.DesktopTextSizeMenuButton
 import org.opened.desktop.ui.components.formatRemainingClock
+import org.opened.desktop.ui.components.handleDesktopFontZoomKeyEvent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1434,10 +1440,18 @@ fun DesktopCodePrepPlaygroundScreen(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showNavigator by remember { mutableStateOf(true) }
     val editorFocusRequester = remember { FocusRequester() }
+    val baseDensity = LocalDensity.current
+    val codePrepDensity = remember(baseDensity, layoutController.codePrepFontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * layoutController.codePrepFontScale
+        )
+    }
 
     LaunchedEffect(setId) {
         viewModel.loadSession(setId)
@@ -1468,6 +1482,13 @@ fun DesktopCodePrepPlaygroundScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(colors.background)
+                .onPreviewKeyEvent { event ->
+                    handleDesktopFontZoomKeyEvent(
+                        event = event,
+                        currentScale = layoutController.codePrepFontScale,
+                        onSelectScale = layoutController.onSetCodePrepFontScale
+                    )
+                }
         ) {
             AppTopBar(
                 title = activeSet?.title ?: "Code Prep Playground",
@@ -1480,6 +1501,12 @@ fun DesktopCodePrepPlaygroundScreen(
                 },
                 actions = {
                     if (activeQuestion != null) {
+                        DesktopTextSizeMenuButton(
+                            selectedFontScale = layoutController.codePrepFontScale,
+                            onSelectFontScale = layoutController.onSetCodePrepFontScale,
+                            title = "Code Prep Text Size"
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
                         AppButton(
                             text = "Navigator",
                             onClick = { showNavigator = !showNavigator },
@@ -1517,20 +1544,22 @@ fun DesktopCodePrepPlaygroundScreen(
                 else -> {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         // Left Pane: Specification + Validation Result + Short Explanation + Solution
-                        CodePrepPromptAndFeedbackPane(
-                            question = activeQuestion,
-                            feedback = activeFeedback,
-                            showHint = activeQuestion.id in uiState.showHintForQuestionIds,
-                            hasNext = uiState.hasNext,
-                            onToggleHint = viewModel::toggleHintForCurrentQuestion,
-                            onRetryFocus = { runCatching { editorFocusRequester.requestFocus() } },
-                            onNextQuestion = viewModel::nextQuestion,
-                            onRevealSolution = viewModel::revealSolution,
-                            onLoadSolutionToEditor = viewModel::loadSolutionIntoEditor,
-                            modifier = Modifier
-                                .weight(0.42f)
-                                .fillMaxHeight()
-                        )
+                        CompositionLocalProvider(LocalDensity provides codePrepDensity) {
+                            CodePrepPromptAndFeedbackPane(
+                                question = activeQuestion,
+                                feedback = activeFeedback,
+                                showHint = activeQuestion.id in uiState.showHintForQuestionIds,
+                                hasNext = uiState.hasNext,
+                                onToggleHint = viewModel::toggleHintForCurrentQuestion,
+                                onRetryFocus = { runCatching { editorFocusRequester.requestFocus() } },
+                                onNextQuestion = viewModel::nextQuestion,
+                                onRevealSolution = viewModel::revealSolution,
+                                onLoadSolutionToEditor = viewModel::loadSolutionIntoEditor,
+                                modifier = Modifier
+                                    .weight(0.42f)
+                                    .fillMaxHeight()
+                            )
+                        }
 
                         if (!colors.isBorderless) {
                             Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
@@ -1540,6 +1569,7 @@ fun DesktopCodePrepPlaygroundScreen(
                         CodePrepEditorPane(
                             uiState = uiState,
                             question = activeQuestion,
+                            editorDensity = codePrepDensity,
                             editorFocusRequester = editorFocusRequester,
                             onCodeChange = viewModel::updateEditorCode,
                             onResetStarter = viewModel::resetCurrentStarterCode,
@@ -1817,6 +1847,7 @@ private fun CodePrepPromptAndFeedbackPane(
 private fun CodePrepEditorPane(
     uiState: CodePrepPlaygroundUiState,
     question: CodePrepQuestionEntity,
+    editorDensity: Density,
     editorFocusRequester: FocusRequester,
     onCodeChange: (String) -> Unit,
     onResetStarter: () -> Unit,
@@ -1933,90 +1964,92 @@ private fun CodePrepEditorPane(
                 .background(CodeBackgroundDark)
                 .padding(spacing.sm)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(verticalScroll)
-                    .padding(spacing.xs)
-            ) {
-                Column(
-                    modifier = Modifier.padding(end = 14.dp),
-                    horizontalAlignment = Alignment.End
+            CompositionLocalProvider(LocalDensity provides editorDensity) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(verticalScroll)
+                        .padding(spacing.xs)
                 ) {
-                    lines.indices.forEach { idx ->
-                        Text(
-                            text = "${idx + 1}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 22.sp,
-                            color = Color(0xFF6E7681)
+                    Column(
+                        modifier = Modifier.padding(end = 14.dp),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        lines.indices.forEach { idx ->
+                            Text(
+                                text = "${idx + 1}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                lineHeight = 22.sp,
+                                color = Color(0xFF6E7681)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(horizontalScroll)
+                    ) {
+                        BasicTextField(
+                            value = fieldValue,
+                            onValueChange = { updated ->
+                                fieldValue = updated
+                                onCodeChange(updated.text)
+                            },
+                            textStyle = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                lineHeight = 22.sp,
+                                color = Color(0xFFE6EDF3)
+                            ),
+                            cursorBrush = SolidColor(Color(0xFF58A6FF)),
+                            visualTransformation = syntaxVisual,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .defaultMinSize(minWidth = 720.dp, minHeight = 420.dp)
+                                .focusRequester(editorFocusRequester)
+                                .onPreviewKeyEvent { keyEvent ->
+                                    if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when {
+                                        keyEvent.key == Key.Tab -> {
+                                            val spaces = " ".repeat(indentSize)
+                                            val start = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+                                            val end = fieldValue.selection.end.coerceIn(start, fieldValue.text.length)
+                                            val nextText = fieldValue.text.replaceRange(start, end, spaces)
+                                            val nextCursor = start + spaces.length
+                                            val nextValue = TextFieldValue(nextText, TextRange(nextCursor))
+                                            fieldValue = nextValue
+                                            onCodeChange(nextText)
+                                            true
+                                        }
+                                        keyEvent.key == Key.Enter && (keyEvent.isCtrlPressed || keyEvent.isMetaPressed) -> {
+                                            onValidate()
+                                            true
+                                        }
+                                        keyEvent.key == Key.Enter -> {
+                                            val start = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+                                            val end = fieldValue.selection.end.coerceIn(start, fieldValue.text.length)
+                                            val lineStart = fieldValue.text.lastIndexOf('\n', start - 1) + 1
+                                            val currentLinePrefix = fieldValue.text.substring(lineStart, start)
+                                            val indent = currentLinePrefix.takeWhile { it == ' ' }
+                                            val trimmedPrefix = currentLinePrefix.trimEnd()
+                                            val extraIndent = if (trimmedPrefix.endsWith("{") || trimmedPrefix.endsWith(":")) {
+                                                " ".repeat(indentSize)
+                                            } else ""
+                                            val inserted = "\n$indent$extraIndent"
+                                            val nextText = fieldValue.text.replaceRange(start, end, inserted)
+                                            val nextCursor = start + inserted.length
+                                            val nextValue = TextFieldValue(nextText, TextRange(nextCursor))
+                                            fieldValue = nextValue
+                                            onCodeChange(nextText)
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
                         )
                     }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(horizontalScroll)
-                ) {
-                    BasicTextField(
-                        value = fieldValue,
-                        onValueChange = { updated ->
-                            fieldValue = updated
-                            onCodeChange(updated.text)
-                        },
-                        textStyle = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 22.sp,
-                            color = Color(0xFFE6EDF3)
-                        ),
-                        cursorBrush = SolidColor(Color(0xFF58A6FF)),
-                        visualTransformation = syntaxVisual,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .defaultMinSize(minWidth = 720.dp, minHeight = 420.dp)
-                            .focusRequester(editorFocusRequester)
-                            .onPreviewKeyEvent { keyEvent ->
-                                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                when {
-                                    keyEvent.key == Key.Tab -> {
-                                        val spaces = " ".repeat(indentSize)
-                                        val start = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-                                        val end = fieldValue.selection.end.coerceIn(start, fieldValue.text.length)
-                                        val nextText = fieldValue.text.replaceRange(start, end, spaces)
-                                        val nextCursor = start + spaces.length
-                                        val nextValue = TextFieldValue(nextText, TextRange(nextCursor))
-                                        fieldValue = nextValue
-                                        onCodeChange(nextText)
-                                        true
-                                    }
-                                    keyEvent.key == Key.Enter && (keyEvent.isCtrlPressed || keyEvent.isMetaPressed) -> {
-                                        onValidate()
-                                        true
-                                    }
-                                    keyEvent.key == Key.Enter -> {
-                                        val start = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-                                        val end = fieldValue.selection.end.coerceIn(start, fieldValue.text.length)
-                                        val lineStart = fieldValue.text.lastIndexOf('\n', start - 1) + 1
-                                        val currentLinePrefix = fieldValue.text.substring(lineStart, start)
-                                        val indent = currentLinePrefix.takeWhile { it == ' ' }
-                                        val trimmedPrefix = currentLinePrefix.trimEnd()
-                                        val extraIndent = if (trimmedPrefix.endsWith("{") || trimmedPrefix.endsWith(":")) {
-                                            " ".repeat(indentSize)
-                                        } else ""
-                                        val inserted = "\n$indent$extraIndent"
-                                        val nextText = fieldValue.text.replaceRange(start, end, inserted)
-                                        val nextCursor = start + inserted.length
-                                        val nextValue = TextFieldValue(nextText, TextRange(nextCursor))
-                                        fieldValue = nextValue
-                                        onCodeChange(nextText)
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            }
-                    )
                 }
             }
         }
@@ -2165,7 +2198,15 @@ fun DesktopCodePrepResultScreen(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val baseDensity = LocalDensity.current
+    val codePrepDensity = remember(baseDensity, layoutController.codePrepFontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * layoutController.codePrepFontScale
+        )
+    }
 
     LaunchedEffect(setId) {
         viewModel.loadResult(setId)
@@ -2179,6 +2220,13 @@ fun DesktopCodePrepResultScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .background(colors.background)
+                .onPreviewKeyEvent { event ->
+                    handleDesktopFontZoomKeyEvent(
+                        event = event,
+                        currentScale = layoutController.codePrepFontScale,
+                        onSelectScale = layoutController.onSetCodePrepFontScale
+                    )
+                }
         ) {
             DesktopPageHeader(
                 title = "Code Prep Summary",
@@ -2186,6 +2234,12 @@ fun DesktopCodePrepResultScreen(
                 onBack = onNavigateBack,
                 actions = {
                     if (set != null) {
+                        DesktopTextSizeMenuButton(
+                            selectedFontScale = layoutController.codePrepFontScale,
+                            onSelectFontScale = layoutController.onSetCodePrepFontScale,
+                            title = "Code Prep Text Size"
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
                         AppButton(
                             text = "Edit in Playground",
                             onClick = { onReopenPlayground(set.id) },
@@ -2272,13 +2326,15 @@ fun DesktopCodePrepResultScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(spacing.sm))
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(spacing.md),
-                                contentPadding = PaddingValues(bottom = spacing.lg)
-                            ) {
-                                items(uiState.filteredQuestions, key = { it.id }) { q ->
-                                    DesktopCodePrepReviewCard(q)
+                            CompositionLocalProvider(LocalDensity provides codePrepDensity) {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                                    contentPadding = PaddingValues(bottom = spacing.lg)
+                                ) {
+                                    items(uiState.filteredQuestions, key = { it.id }) { q ->
+                                        DesktopCodePrepReviewCard(q)
+                                    }
                                 }
                             }
                         }

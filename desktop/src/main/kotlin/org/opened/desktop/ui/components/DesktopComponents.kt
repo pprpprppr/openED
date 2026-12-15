@@ -25,7 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,22 +35,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppCard
 import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.SelectionChipOption
+import org.opened.app.ui.designsystem.SelectionChips
 import org.opened.app.ui.theme.AppTheme
 import org.opened.desktop.DesktopThemeMode
+import org.opened.desktop.ui.DESKTOP_EXTENDED_TEXT_SCALE_OPTIONS
+import org.opened.desktop.ui.formatTextScalePercent
+import org.opened.desktop.ui.stepDesktopFontScale
 import java.util.Locale
 
 @Composable
@@ -317,5 +336,147 @@ fun formatRemainingClock(seconds: Int): String {
         String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
     } else {
         String.format(Locale.US, "%02d:%02d", m, s)
+    }
+}
+
+fun handleDesktopFontZoomKeyEvent(
+    event: KeyEvent,
+    currentScale: Float,
+    onSelectScale: (Float) -> Unit
+): Boolean {
+    if (event.type != KeyEventType.KeyDown && event.type != KeyEventType.KeyUp) return false
+    if (!(event.isCtrlPressed || event.isMetaPressed) || event.isAltPressed) return false
+    val action: (() -> Unit)? = when (event.key) {
+        Key.Equals, Key.Plus, Key.NumPadAdd -> {
+            { onSelectScale(stepDesktopFontScale(currentScale, +1)) }
+        }
+        Key.Minus, Key.NumPadSubtract -> {
+            { onSelectScale(stepDesktopFontScale(currentScale, -1)) }
+        }
+        Key.Zero, Key.NumPad0 -> {
+            { onSelectScale(1.0f) }
+        }
+        else -> null
+    }
+    if (action == null) return false
+    if (event.type == KeyEventType.KeyDown) {
+        action()
+    }
+    return true
+}
+
+@Composable
+fun DesktopTextSizeSection(
+    title: String,
+    selectedFontScale: Float,
+    onSelectFontScale: (Float) -> Unit,
+    options: List<SelectionChipOption<Float>> = DESKTOP_EXTENDED_TEXT_SCALE_OPTIONS,
+    shortcutHint: String? = "Shortcut: Ctrl + / Ctrl − / Ctrl 0"
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val minScale = options.firstOrNull()?.value ?: 0.80f
+    val maxScale = options.lastOrNull()?.value ?: 2.00f
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
+            AppBadge(
+                text = formatTextScalePercent(selectedFontScale),
+                color = colors.primary
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppButton(
+                text = "A−",
+                onClick = { onSelectFontScale(stepDesktopFontScale(selectedFontScale, -1, options)) },
+                enabled = selectedFontScale > minScale + 0.01f,
+                variant = AppButtonVariant.OUTLINED,
+                compactHeight = true,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "Reset",
+                onClick = { onSelectFontScale(1.0f) },
+                enabled = kotlin.math.abs(selectedFontScale - 1.0f) >= 0.02f,
+                variant = AppButtonVariant.GHOST,
+                compactHeight = true,
+                modifier = Modifier.weight(1f)
+            )
+            AppButton(
+                text = "A+",
+                onClick = { onSelectFontScale(stepDesktopFontScale(selectedFontScale, +1, options)) },
+                enabled = selectedFontScale < maxScale - 0.01f,
+                variant = AppButtonVariant.OUTLINED,
+                compactHeight = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        SelectionChips(
+            options = options,
+            isSelected = { kotlin.math.abs(it - selectedFontScale) < 0.03f },
+            onSelect = onSelectFontScale,
+            showCheckWhenSelected = false
+        )
+        if (!shortcutHint.isNullOrBlank()) {
+            Text(
+                text = shortcutHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted
+            )
+        }
+    }
+}
+
+@Composable
+fun DesktopTextSizeMenuButton(
+    selectedFontScale: Float,
+    onSelectFontScale: (Float) -> Unit,
+    title: String = "Text Size",
+    shortcutHint: String? = "Shortcut: Ctrl + / Ctrl − / Ctrl 0"
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        AppButton(
+            text = "Aa ${formatTextScalePercent(selectedFontScale)}",
+            onClick = { expanded = !expanded },
+            leadingIcon = Icons.Default.FormatSize,
+            variant = if (expanded) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+            compactHeight = true
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = colors.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(340.dp)
+                    .padding(horizontal = spacing.md, vertical = spacing.sm)
+            ) {
+                DesktopTextSizeSection(
+                    title = title,
+                    selectedFontScale = selectedFontScale,
+                    onSelectFontScale = onSelectFontScale,
+                    shortcutHint = shortcutHint
+                )
+            }
+        }
     }
 }

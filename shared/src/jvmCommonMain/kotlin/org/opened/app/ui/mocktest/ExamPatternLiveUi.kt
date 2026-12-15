@@ -9,25 +9,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,16 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.opened.app.core.database.model.ExamScoreEvaluation
 import org.opened.app.core.database.model.QuestionPaletteState
-import org.opened.app.ui.designsystem.AppButton
-import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppChip
 import org.opened.app.ui.theme.AppTheme
-import java.util.Locale
 
 data class PaletteVisualStyle(
     val containerColor: Color,
@@ -65,25 +52,23 @@ fun paletteStateColor(state: QuestionPaletteState): Color = when (state) {
 fun paletteStateVisualStyle(
     state: QuestionPaletteState,
     useNtaStates: Boolean,
-    isCurrent: Boolean,
-    isLockedOtherSection: Boolean = false
+    isCurrent: Boolean
 ): PaletteVisualStyle {
-    val alpha = if (isLockedOtherSection) 0.35f else 1f
     if (!useNtaStates) {
         return when (state) {
             QuestionPaletteState.MARKED_FOR_REVIEW, QuestionPaletteState.ANSWERED_AND_MARKED -> PaletteVisualStyle(
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = alpha),
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = alpha),
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
             )
             QuestionPaletteState.ANSWERED -> PaletteVisualStyle(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha),
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = alpha),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
             )
             QuestionPaletteState.NOT_ANSWERED, QuestionPaletteState.NOT_VISITED -> PaletteVisualStyle(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f * alpha),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
             )
         }
@@ -91,29 +76,29 @@ fun paletteStateVisualStyle(
 
     return when (state) {
         QuestionPaletteState.ANSWERED -> PaletteVisualStyle(
-            containerColor = Color(0xFF16A34A).copy(alpha = 0.22f * alpha),
-            contentColor = Color(0xFF16A34A).copy(alpha = alpha),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF16A34A).copy(alpha = 0.55f * alpha)
+            containerColor = Color(0xFF16A34A).copy(alpha = 0.22f),
+            contentColor = Color(0xFF16A34A),
+            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF16A34A).copy(alpha = 0.55f)
         )
         QuestionPaletteState.NOT_ANSWERED -> PaletteVisualStyle(
-            containerColor = Color(0xFFDC2626).copy(alpha = 0.18f * alpha),
-            contentColor = Color(0xFFDC2626).copy(alpha = alpha),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFFDC2626).copy(alpha = 0.5f * alpha)
+            containerColor = Color(0xFFDC2626).copy(alpha = 0.18f),
+            contentColor = Color(0xFFDC2626),
+            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFFDC2626).copy(alpha = 0.5f)
         )
         QuestionPaletteState.MARKED_FOR_REVIEW -> PaletteVisualStyle(
-            containerColor = Color(0xFF9333EA).copy(alpha = 0.22f * alpha),
-            contentColor = Color(0xFF9333EA).copy(alpha = alpha),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF9333EA).copy(alpha = 0.55f * alpha)
+            containerColor = Color(0xFF9333EA).copy(alpha = 0.22f),
+            contentColor = Color(0xFF9333EA),
+            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF9333EA).copy(alpha = 0.55f)
         )
         QuestionPaletteState.ANSWERED_AND_MARKED -> PaletteVisualStyle(
-            containerColor = Color(0xFF2563EB).copy(alpha = 0.22f * alpha),
-            contentColor = Color(0xFF2563EB).copy(alpha = alpha),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF9333EA).copy(alpha = 0.7f * alpha),
+            containerColor = Color(0xFF2563EB).copy(alpha = 0.22f),
+            contentColor = Color(0xFF2563EB),
+            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF9333EA).copy(alpha = 0.7f),
             showAnsweredDot = true
         )
         QuestionPaletteState.NOT_VISITED -> PaletteVisualStyle(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f * alpha),
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
         )
     }
@@ -171,12 +156,7 @@ fun NtaPaletteLegendRow(
 fun ExamSectionStripBar(
     sectionNames: List<String>,
     activeSectionIndex: Int,
-    lockedSections: Set<String>,
-    strictSectionTimers: Boolean,
-    activeSectionRemainingSec: Int?,
-    hasNextUnlockedSection: Boolean,
-    onSelectSection: (Int) -> Unit,
-    onAdvanceSection: () -> Unit
+    onSelectSection: (Int) -> Unit
 ) {
     if (sectionNames.isEmpty()) return
 
@@ -184,80 +164,22 @@ fun ExamSectionStripBar(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    itemsIndexed(sectionNames) { index, secName ->
-                        val isActive = index == activeSectionIndex
-                        val isLocked = secName in lockedSections || (strictSectionTimers && !isActive)
-                        AppChip(
-                            label = secName,
-                            selected = isActive,
-                            onClick = { onSelectSection(index) },
-                            enabled = !strictSectionTimers || isActive,
-                            leadingIcon = if (isLocked) Icons.Default.Lock else null,
-                            showCheckWhenSelected = false
-                        )
-                    }
-                }
-
-                if (strictSectionTimers) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        activeSectionRemainingSec?.let { secRem ->
-                            val mm = secRem / 60
-                            val ss = secRem % 60
-                            val urgent = secRem <= 60
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Timer,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = String.format(Locale.US, "%02d:%02d", mm, ss),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-
-                        if (hasNextUnlockedSection) {
-                            AppButton(
-                                text = "Next Sec",
-                                onClick = onAdvanceSection,
-                                variant = AppButtonVariant.OUTLINED,
-                                compactHeight = true
-                            )
-                        }
-                    }
-                }
+            itemsIndexed(sectionNames) { index, secName ->
+                val isActive = index == activeSectionIndex
+                AppChip(
+                    label = secName,
+                    selected = isActive,
+                    onClick = { onSelectSection(index) },
+                    enabled = true,
+                    showCheckWhenSelected = false
+                )
             }
         }
     }

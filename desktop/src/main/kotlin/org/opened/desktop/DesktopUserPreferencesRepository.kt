@@ -74,6 +74,7 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
         val EXAM_WIDTH_PRESET = stringPreferencesKey("exam_width_preset")
         val EXAM_FONT_SCALE = floatPreferencesKey("exam_font_scale")
         val EXAM_DEFAULT_FULLSCREEN = booleanPreferencesKey("exam_default_fullscreen")
+        val CODE_PREP_FONT_SCALE = floatPreferencesKey("code_prep_font_scale")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -110,7 +111,8 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
                 readerFontScale = p[Keys.READER_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
                 examWidthPreset = p[Keys.EXAM_WIDTH_PRESET] ?: UserPreferences.DEFAULT_EXAM_WIDTH,
                 examFontScale = p[Keys.EXAM_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
-                examDefaultFullscreen = p[Keys.EXAM_DEFAULT_FULLSCREEN] ?: false
+                examDefaultFullscreen = p[Keys.EXAM_DEFAULT_FULLSCREEN] ?: false,
+                codePrepFontScale = p[Keys.CODE_PREP_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE
             )
         }
 
@@ -189,5 +191,9 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
 
     override suspend fun setExamDefaultFullscreen(enabled: Boolean) {
         dataStore.edit { it[Keys.EXAM_DEFAULT_FULLSCREEN] = enabled }
+    }
+
+    override suspend fun setCodePrepFontScale(scale: Float) {
+        dataStore.edit { it[Keys.CODE_PREP_FONT_SCALE] = scale }
     }
 }

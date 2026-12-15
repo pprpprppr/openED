@@ -24,7 +24,8 @@ data class StudyPathEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val progress: Float = 0.0f, // 0.0 to 1.0
-    val customPrompt: String = "" // Per-course custom system prompt / tutor persona
+    val customPrompt: String = "", // Per-course custom system prompt / tutor persona
+    val domain: String = "" // Persisted AcademicDomain enum name (empty = derive from topic/title)
 ) {
     fun isExamPrepAnchor(chapterCount: Int): Boolean =
         userLevel.equals(LEVEL_EXAM_PREP, ignoreCase = true) && chapterCount == 0

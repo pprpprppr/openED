@@ -89,6 +89,7 @@ data class SyllabusModuleItem(
 data class SyllabusResponse(
     val title: String = "",
     val topic: String = "",
+    val domain: String = "",
     val userLevel: String = "BEGINNER", // BEGINNER, INTERMEDIATE, ADVANCED
     val targetAudience: String = "",
     val estimatedTotalHours: Double = 0.0,

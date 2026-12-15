@@ -44,7 +44,8 @@ object DatabaseModule {
                 OpenEDDatabase.MIGRATION_4_5,
                 OpenEDDatabase.MIGRATION_5_6,
                 OpenEDDatabase.MIGRATION_6_7,
-                OpenEDDatabase.MIGRATION_7_8
+                OpenEDDatabase.MIGRATION_7_8,
+                OpenEDDatabase.MIGRATION_8_9
             )
             .fallbackToDestructiveMigrationOnDowngrade()
             .build()

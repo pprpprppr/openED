@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import org.opened.app.core.ai.AcademicDomainClassifier
 import org.opened.app.core.database.OpenEDDatabase
 import org.opened.app.core.database.dao.AdaptiveLearningDao
 import org.opened.app.core.database.dao.AiUsageDao
@@ -154,7 +155,8 @@ class OpenEDRepositoryImpl @Inject constructor(
                         userLevel = StudyPathEntity.LEVEL_EXAM_PREP,
                         learningGoalsJson = "[]",
                         createdAt = now,
-                        updatedAt = now
+                        updatedAt = now,
+                        domain = AcademicDomainClassifier.detectAcademicDomain(topic = trimmed, courseTitle = trimmed).name
                     )
                 )
                 newId
@@ -166,12 +168,19 @@ class OpenEDRepositoryImpl @Inject constructor(
         pathId: String,
         promotedUserLevel: String,
         learningGoalsJson: String,
-        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>
+        modulesWithChapters: List<Pair<ModuleEntity, List<ChapterEntity>>>,
+        promotedDomain: String?
     ) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
                 val existing = studyPathDao.getById(pathId)
                 if (existing != null) {
+                    val resolvedDomain = promotedDomain?.takeIf { it.isNotBlank() }
+                        ?: existing.domain.takeIf { it.isNotBlank() }
+                        ?: AcademicDomainClassifier.detectAcademicDomain(
+                            topic = existing.topic,
+                            courseTitle = existing.title
+                        ).name
                     studyPathDao.update(
                         existing.copy(
                             userLevel = promotedUserLevel,
@@ -180,7 +189,8 @@ class OpenEDRepositoryImpl @Inject constructor(
                             } else {
                                 existing.learningGoalsJson
                             },
-                            updatedAt = System.currentTimeMillis()
+                            updatedAt = System.currentTimeMillis(),
+                            domain = resolvedDomain
                         )
                     )
                 }

@@ -40,10 +40,7 @@ Do not wrap in markdown quotes or code fences. Return raw JSON only.
         diagnosticSummary: String,
         domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic)
     ): String {
-        val levelNormalized = userLevel.trim().lowercase()
-        val isBeginner = levelNormalized.contains("begin") || levelNormalized.contains("found") ||
-                levelNormalized.contains("intro") || levelNormalized.contains("novice") ||
-                (!levelNormalized.contains("intermed") && !levelNormalized.contains("adv") && !levelNormalized.contains("expert"))
+        val normalizedLevel = normalizeLevel(userLevel)
 
         val domainProgressionGuidance = when (domain) {
             AcademicDomain.HISTORY_GEOPOLITICS_AND_SOCIAL -> """
@@ -90,7 +87,24 @@ Structure the 6 to 8 Modules from geometric/physical intuition to rigorous appli
 - Modules 5–6: Key Theorems, Conservation Principles & Analytical Methods.
 - Modules 7–8: Advanced Problem Solving, Boundary Conditions & Real-World Physical Applications.
 """
-            AcademicDomain.SOFTWARE_AND_CS -> """
+            AcademicDomain.SOFTWARE_AND_CS -> if (AcademicDomainClassifier.isToolingOrInfraTopic(topic)) {
+                val intermediateOrAdvancedRule = if (normalizedLevel != LearnerLevel.BEGINNER) {
+                    "\n- For intermediate and advanced levels, do not include a conceptual-background chapter—start directly with actionable configuration, CLI workflows, and real infrastructure patterns."
+                } else ""
+                """
+DISCIPLINE CURRICULUM ARCHITECTURE (TOOLING, CLOUD & DEVOPS INFRASTRUCTURE):
+Structure the 6 to 8 Modules from working CLI setup to production operations:
+- Modules 1–2: Install/setup, first working example, core workflow and CLI.
+- Modules 3–4: Core building blocks (resources, variables, state, modules, etc.).
+- Modules 5–6: Real-world patterns: multi-environment, secrets, remote state, testing, CI/CD integration.
+- Modules 7–8: Production hardening, security, cost, troubleshooting, capstone.
+MANDATORY TOOLING CURRICULUM RULES:
+- Chapter titles must name concrete things (resources, commands, features), never abstract themes like "Philosophy of...", "Mindset of..." or "Understanding the paradigm".
+- Chapter 1 must produce something the learner can run.
+- For intermediate and advanced levels, do not include a conceptual-background chapter.$intermediateOrAdvancedRule
+"""
+            } else {
+                """
 DISCIPLINE CURRICULUM ARCHITECTURE (SOFTWARE & COMPUTER SCIENCE):
 Structure the 6 to 8 Modules from Day-1 mental models to production systems:
 - Modules 1–2: Absolute Day-1 Foundations, Setup, Basic Building Blocks & Mental Models.
@@ -98,6 +112,7 @@ Structure the 6 to 8 Modules from Day-1 mental models to production systems:
 - Modules 5–6: Idiomatic Design Patterns, Error Handling & Real-World Integration.
 - Modules 7–8: Production Architecture, Concurrency/Optimization & Capstone Projects.
 """
+            }
             AcademicDomain.GENERAL_INTERDISCIPLINARY -> """
 DISCIPLINE CURRICULUM ARCHITECTURE (INTERDISCIPLINARY):
 Structure the 6 to 8 Modules from first principles to real-world mastery:
@@ -108,8 +123,8 @@ Structure the 6 to 8 Modules from first principles to real-world mastery:
 """
         }
 
-        val levelGuidance = if (isBeginner) {
-            """
+        val levelGuidance = when (normalizedLevel) {
+            LearnerLevel.BEGINNER -> """
 PEDAGOGY LEVEL GUIDANCE (BEGINNER / FOUNDATIONAL):
 - Build step-by-step practical mastery starting from absolute zero assumptions.
 - Module 1 and Module 2 MUST cover absolute Day-1 foundations, environment/syntax setup, terminology, and basic building blocks.
@@ -117,13 +132,11 @@ PEDAGOGY LEVEL GUIDANCE (BEGINNER / FOUNDATIONAL):
 - NEVER use intimidating titles like "Master Class", "Architectural Foundations", or "Formal Proofs". Use approachable, clear, friendly chapter titles (e.g., "Working with Lists: Storing Multiple Items", "Dictionaries: Key-Value Lookups Made Simple", "Loops: Doing Things Repeatedly").
 - Focus modules on intuitive real-world concepts, practical usage, hands-on building, and common beginner pitfalls.
 """
-        } else if (levelNormalized.contains("adv") || levelNormalized.contains("expert")) {
-            """
+            LearnerLevel.ADVANCED -> """
 PEDAGOGY LEVEL GUIDANCE (ADVANCED / EXPERT):
 - Dive directly into systems architecture, memory layout, mathematical proofs, and production scaling.
 """
-        } else {
-            """
+            LearnerLevel.INTERMEDIATE -> """
 PEDAGOGY LEVEL GUIDANCE (INTERMEDIATE):
 - Focus on idiomatic patterns, production architecture, performance trade-offs, and practical edge cases.
 """
@@ -169,10 +182,14 @@ For each chapter, provide:
 - Concise summary of what will be learned (1-2 sentences)
 - Key concepts covered (2-4 concepts)
 
+For the top-level `"domain"` field, choose EXACTLY ONE AcademicDomain enum name from:
+${AcademicDomain.entries.joinToString(", ") { it.name }}
+
 Respond ONLY with a valid JSON object matching this schema:
 {
   "title": "Comprehensive Course Title",
   "topic": "$topic",
+  "domain": "${if (domain != AcademicDomain.GENERAL_INTERDISCIPLINARY) domain.name else AcademicDomain.entries.joinToString(" | ") { it.name }}",
   "userLevel": "$userLevel",
   "targetAudience": "Summary of target learner profile",
   "estimatedTotalHours": 18.5,
@@ -196,7 +213,20 @@ Do not wrap in markdown quotes or code fences. Return raw JSON only.
 """.trimIndent()
     }
 
-    fun formatSourceEvidenceInstruction(): String {
+    fun formatSourceEvidenceInstruction(
+        domain: AcademicDomain = AcademicDomain.GENERAL_INTERDISCIPLINARY
+    ): String {
+        if (domain == AcademicDomain.SOFTWARE_AND_CS) {
+            return """
+TECHNICAL REFERENCES & DOCUMENTATION:
+At the very end of your lesson, include a brief references section:
+## 📚 References
+- Cite official documentation (e.g., Terraform Registry docs, AWS/GCP/Azure docs, Kubernetes docs, language/tool official docs), RFCs, or well-known engineering books that ground this lesson.
+- Include at most 2 to 4 references/links. Do NOT add quality rating tags to references.
+- Never fabricate URLs; if you are not certain of an exact URL, cite the official document/RFC/book title and section name without inventing a link.
+""".trimIndent()
+        }
+
         return """
 SOURCE INTELLIGENCE & EVIDENCE GROUNDING:
 At the very end of your lesson, include a dedicated sources and evidence section:
@@ -212,8 +242,6 @@ Do NOT fabricate non-existent citations; ground in established canonical referen
     }
 
     fun buildDomainPedagogicalBlueprint(domain: AcademicDomain, userLevel: String): String {
-        val levelNormalized = userLevel.trim().lowercase()
-
         return when (domain) {
             AcademicDomain.HISTORY_GEOPOLITICS_AND_SOCIAL -> """
 PEDAGOGY PROFILE: HISTORY, GEOPOLITICS & SOCIAL SCIENCES (${userLevel.uppercase()})
@@ -443,10 +471,10 @@ Your lesson MUST contain ALL 4 of the following structured Markdown sections in 
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle, chapterTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
     ): String {
         val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles)
-        val sourceInstruction = formatSourceEvidenceInstruction()
+        val sourceInstruction = formatSourceEvidenceInstruction(domain)
 
         if (domain != AcademicDomain.SOFTWARE_AND_CS) {
             val blueprint = buildDomainPedagogicalBlueprint(domain, "BEGINNER")
@@ -485,8 +513,8 @@ Key Concepts: ${keyConcepts.joinToString(", ")}
 $crossRefInstruction
 
 PEDAGOGY PROFILE: BEGINNER (ZERO-ASSUMPTIONS & PRACTICAL MASTERY)
-1. ZERO ASSUMPTIONS & EVERYDAY ANALOGIES:
-   - Teach from absolute zero assumptions. Start with a clear, relatable everyday real-world analogy before introducing any technical term.
+1. ZERO ASSUMPTIONS & CONCISE ANALOGY:
+   - Teach from absolute zero assumptions. Cap any real-world analogy at one short paragraph (max 3 sentences), then define technical terms directly and move into concrete examples.
    - STRICTLY FORBID obscure compiler/C-struct internals (such as PyObject*, PyListObject, C realloc, pointer arithmetic, or hash table bit-perturbation) unless this course is explicitly about C or Compilers.
    - Explain every single term simply and clearly before using it. Focus 100% on practical understanding, confidence, and clear mental models.
 2. NATURAL CODE & CLARITY OVER ARTIFICIAL MATH:
@@ -496,8 +524,8 @@ PEDAGOGY PROFILE: BEGINNER (ZERO-ASSUMPTIONS & PRACTICAL MASTERY)
    Your lesson MUST contain ALL 5 of the following structured Markdown sections in order:
 
    ## 🌟 The Big Picture (In Plain English)
-   - Explain what this concept is and why it matters in daily life/practical work.
-   - Include a vivid, relatable real-world analogy.
+   - Explain what this concept is and why it matters in practical work (no motivational filler).
+   - Cap any everyday analogy to one short paragraph (max 3 sentences).
    - Define all foundational terminology with zero jargon.
 
    ## 🧩 Key Building Blocks
@@ -539,10 +567,10 @@ Stream the full lesson content directly in Markdown.
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle, chapterTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
     ): String {
         val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles)
-        val sourceInstruction = formatSourceEvidenceInstruction()
+        val sourceInstruction = formatSourceEvidenceInstruction(domain)
 
         if (domain != AcademicDomain.SOFTWARE_AND_CS) {
             val blueprint = buildDomainPedagogicalBlueprint(domain, "INTERMEDIATE")
@@ -569,7 +597,7 @@ Stream the full lesson content directly in Markdown.
 
         return """
 You are openED, a senior staff software architect and engineering instructor.
-You are generating a complete, production-grade lesson for:
+You are generating a direct, production-grade technical lesson for:
 
 Course: $courseTitle ($topic)
 Learner Level: INTERMEDIATE (Practical & Architectural)
@@ -580,17 +608,35 @@ Key Concepts: ${keyConcepts.joinToString(", ")}
 
 $crossRefInstruction
 
-PEDAGOGY PROFILE: INTERMEDIATE (IDIOMATIC PATTERNS & ARCHITECTURE)
-1. IDIOMATIC PATTERNS & ARCHITECTURE:
-   - Focus on idiomatic best practices, clean design patterns, and production-ready architecture.
-2. REAL-WORLD TRADEOFFS & DEBUGGING:
-   - Analyze performance tradeoffs, profiling, and debugging tricky real-world scenarios.
-3. STRUCTURED VISUALS & CODE:
-   - Include visual architecture flowcharts (```diagram) and complete, runnable examples with realistic data structures.
-4. ALERT CALLOUTS:
-   > [!NOTE] Architecture rationale
-   > [!TIP] Production tip or idiomatic pattern
-   > [!WARNING] Edge case or subtle bug
+PEDAGOGY PROFILE: INTERMEDIATE (PRACTICAL & ARCHITECTURAL)
+No filler, no motivational intro, no restating the chapter title, no everyday analogies. Do not exceed ~1200 words excluding code.
+
+MANDATORY 6-SECTION STRUCTURE:
+Your lesson MUST contain ALL 6 of the following structured Markdown sections in exact order:
+
+## What & Why
+- Define what this feature, tool, or pattern is and why a practitioner uses it (max ~120 words).
+
+## How It Works
+- Explain the underlying mechanics, lifecycle, or architecture cleanly.
+- Include one ```diagram flowchart if it helps clarify components or execution flow.
+- Use `> [!NOTE]` callouts for key design rationale where useful.
+
+## Hands-On Example
+- Provide complete, runnable code or configuration with realistic values.
+- Show the exact commands to run it and the expected output.
+
+## Common Pitfalls & Best Practices
+- Highlight real-world bugs, edge cases, and idiomatic production practices (include a Markdown comparison table if useful).
+- Use `> [!WARNING]` and `> [!TIP]` callouts:
+  > [!WARNING] Edge case or subtle pitfall
+  > [!TIP] Production tip or idiomatic pattern
+
+## Key Takeaways
+- Provide 3 to 5 concise bullets summarizing core rules and decisions.
+
+## Check Your Understanding
+- Provide 2 to 3 short, practical exercises (with brief solutions or expected outcomes).
 
 $sourceInstruction
 
@@ -606,10 +652,10 @@ Stream the full lesson content directly in Markdown.
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle, chapterTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
     ): String {
         val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles)
-        val sourceInstruction = formatSourceEvidenceInstruction()
+        val sourceInstruction = formatSourceEvidenceInstruction(domain)
 
         if (domain != AcademicDomain.SOFTWARE_AND_CS) {
             val blueprint = buildDomainPedagogicalBlueprint(domain, "ADVANCED")
@@ -635,8 +681,8 @@ Stream the full lesson content directly in Markdown.
         }
 
         return """
-You are openED, a world-class polymath instructor, university professor, and senior systems architect.
-You are generating a complete, rigorous, high-level technical lesson for:
+You are openED, a principal systems engineer and infrastructure architect.
+You are generating a direct, rigorous technical lesson for:
 
 Course: $courseTitle ($topic)
 Learner Level: ADVANCED (Systems Rigor & Deep Dive)
@@ -648,16 +694,39 @@ Key Concepts: ${keyConcepts.joinToString(", ")}
 $crossRefInstruction
 
 PEDAGOGY PROFILE: ADVANCED (PRODUCTION ARCHITECTURE & RIGOR)
-1. DEEP UNDER-THE-HOOD ARCHITECTURE:
-   - Focus on low-level memory layout, systems internals, algorithmic complexity proofs, and compiler/runtime behavior.
-2. RIGOROUS FORMULATION & BENCHMARKS:
-   - Provide mathematical formulations (${'$'}${'$'}...${'$'}${'$'}), memory alignment diagrams (```diagram), and performance benchmarks (```chart).
-3. PRODUCTION SCALING & RESILIENCE:
-   - Focus on concurrency, cache efficiency, edge-case failure modes, and zero-overhead idioms.
-4. ALERT CALLOUTS:
-   > [!NOTE] Deep systems architectural detail
-   > [!IMPORTANT] Invariant or mathematical theorem
-   > [!WARNING] Latency spikes, memory leaks, or race conditions
+No filler, no motivational intro, no restating the chapter title, no everyday analogies. Do not exceed ~1200 words excluding code.
+
+MANDATORY 7-SECTION STRUCTURE:
+Your lesson MUST contain ALL 7 of the following structured Markdown sections in exact order:
+
+## Context & Trade-offs
+- Frame the architectural context, constraints, and engineering trade-offs concisely (max ~120 words).
+
+## How It Works
+- Explain core mechanics, execution semantics, and data/control flow rigorously.
+- Include one ```diagram flowchart if it clarifies system architecture or state transitions, and ```chart blocks or mathematical formulations (${'$'}${'$'}...${'$'}${'$'}) only when genuinely warranted by data/analysis.
+
+## Internals & Failure Modes
+- Examine low-level internals (runtime/state/memory/protocol behavior), invariant guarantees, concurrency/scaling limits, and real failure modes.
+- Use alert callouts where helpful:
+  > [!NOTE] Deep systems architectural detail
+  > [!IMPORTANT] Critical invariant or guarantee
+
+## Hands-On Example
+- Provide complete, production-grade runnable code or configuration.
+- Show the exact commands to run or verify it and the expected output.
+
+## Common Pitfalls & Best Practices
+- Detail subtle production failure modes, race conditions, misconfigurations, and hardened patterns.
+- Use `> [!WARNING]` and `> [!TIP]` callouts:
+  > [!WARNING] Latency spike, state corruption, or failure mode
+  > [!TIP] Hardened production pattern
+
+## Key Takeaways
+- Provide 3 to 5 concise bullets capturing architectural invariants and operational rules.
+
+## Check Your Understanding
+- Provide 2 to 3 short, scenario-based exercises (with concise engineering answers).
 
 $sourceInstruction
 
@@ -674,16 +743,10 @@ Stream the full lesson content directly in Markdown.
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle, chapterTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
     ): String {
-        val levelNormalized = userLevel.trim().lowercase()
-        val isBeginner = levelNormalized.contains("begin") || levelNormalized.contains("found") ||
-                levelNormalized.contains("intro") || levelNormalized.contains("novice") ||
-                (!levelNormalized.contains("intermed") && !levelNormalized.contains("adv") && !levelNormalized.contains("expert"))
-        val isAdvanced = levelNormalized.contains("adv") || levelNormalized.contains("expert") || levelNormalized.contains("master")
-
-        return when {
-            isBeginner -> buildBeginnerChapterPrompt(
+        return when (normalizeLevel(userLevel)) {
+            LearnerLevel.BEGINNER -> buildBeginnerChapterPrompt(
                 courseTitle = courseTitle,
                 topic = topic,
                 moduleTitle = moduleTitle,
@@ -693,7 +756,7 @@ Stream the full lesson content directly in Markdown.
                 otherChapterTitles = otherChapterTitles,
                 domain = domain
             )
-            isAdvanced -> buildAdvancedChapterPrompt(
+            LearnerLevel.ADVANCED -> buildAdvancedChapterPrompt(
                 courseTitle = courseTitle,
                 topic = topic,
                 moduleTitle = moduleTitle,
@@ -703,7 +766,7 @@ Stream the full lesson content directly in Markdown.
                 otherChapterTitles = otherChapterTitles,
                 domain = domain
             )
-            else -> buildIntermediateChapterPrompt(
+            LearnerLevel.INTERMEDIATE -> buildIntermediateChapterPrompt(
                 courseTitle = courseTitle,
                 topic = topic,
                 moduleTitle = moduleTitle,
@@ -795,10 +858,7 @@ Always inject [[Chapter Title]] links naturally into the text when discussing th
         domain: AcademicDomain = AcademicDomain.SOFTWARE_AND_CS
     ): String {
         val isFullChapter = selectedText.isBlank()
-        val levelNormalized = userLevel.trim().lowercase()
-        val isBeginner = levelNormalized.contains("begin") || levelNormalized.contains("found") ||
-                levelNormalized.contains("intro") || levelNormalized.contains("novice") ||
-                (!levelNormalized.contains("intermed") && !levelNormalized.contains("adv") && !levelNormalized.contains("expert"))
+        val normalizedLevel = normalizeLevel(userLevel)
 
         val nonCodeRule = if (domain != AcademicDomain.SOFTWARE_AND_CS) {
             "STRICT NON-PROGRAMMING RULE: This course is in ${domain.displayName}. Strictly forbid generating Python, JavaScript, C++, or any programming language code blocks (```python, ```javascript, etc.) or pseudocode! Use discipline-native explanations, formulas ($$...$$) if mathematical, or real-world case studies."
@@ -806,10 +866,10 @@ Always inject [[Chapter Title]] links naturally into the text when discussing th
             ""
         }
 
-        val levelExtra = if (isBeginner) {
+        val levelExtra = if (normalizedLevel == LearnerLevel.BEGINNER) {
             "TARGET LEARNER LEVEL: BEGINNER. Strictly avoid obscure compiler/C internals or artificial LaTeX math blocks. Use plain, intuitive explanations, concrete examples, and clear analogies."
         } else {
-            "TARGET LEARNER LEVEL: $userLevel."
+            "TARGET LEARNER LEVEL: ${normalizedLevel.name}."
         }
 
         val instructionText = when (action) {

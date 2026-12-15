@@ -293,4 +293,197 @@ class PromptEngineeringTest {
         assertFalse("Must NOT mention code examples", historyPrompt.contains("concrete code examples"))
         assertTrue("Should mention real-world case studies or historical examples", historyPrompt.contains("real-world case studies") || historyPrompt.contains("historical examples"))
     }
+
+    @Test
+    fun testSyllabusGenerationPromptIncludesDomainSchemaField() {
+        val prompt = Prompts.syllabusGenerationPrompt(
+            topic = "Mastering NixOS Flakes",
+            userLevel = "INTERMEDIATE",
+            diagnosticSummary = "Practical focus"
+        )
+        assertTrue("Should request domain field in syllabus JSON", prompt.contains("\"domain\":"))
+        assertTrue("Should list SOFTWARE_AND_CS enum option", prompt.contains("SOFTWARE_AND_CS"))
+        assertTrue("Should list PHILOSOPHY_PSYCHOLOGY_AND_HUMANITIES enum option", prompt.contains("PHILOSOPHY_PSYCHOLOGY_AND_HUMANITIES"))
+    }
+
+    @Test
+    fun testTerraformChapterPromptUsesSoftwareAndCsEvenWithPhilosophyChapterTitle() {
+        val prompt = Prompts.chapterContentPrompt(
+            courseTitle = "Mastering Terraform HCL Configurations for AWS and GCP",
+            topic = "Mastering Terraform HCL Configurations for AWS and GCP",
+            userLevel = "BEGINNER",
+            moduleTitle = "Module 1: Foundations",
+            chapterTitle = "The Philosophy of Declarative Infrastructure vs Imperative Scripting",
+            chapterSummary = "Understand declarative state graphs and HCL syntax",
+            keyConcepts = listOf("Declarative State", "HCL Blocks"),
+            otherChapterTitles = emptyList()
+        )
+        assertFalse("Terraform must NOT get non-programming ban", prompt.contains("STRICT NON-PROGRAMMING RULE"))
+        assertFalse("Terraform must NOT get humanities blueprint", prompt.contains("## 🧠 The Central Question & Human Intuition"))
+        assertTrue("Terraform beginner lesson must use CS examples template", prompt.contains("## 💻 Step-by-Step Examples (From Zero to Working Code)"))
+    }
+
+    @Test
+    fun testDefaultSystemInstructionAndNormalizedLevelRouting() {
+        val defaultInstr = org.opened.app.core.datastore.UserPreferences.DEFAULT_SYSTEM_INSTRUCTIONS
+        assertTrue(defaultInstr.contains("senior practitioner's handbook or official documentation"))
+        assertTrue(defaultInstr.contains("Respect the learner's level and do not re-teach what they already know."))
+        assertFalse(defaultInstr.contains("polymath mentor"))
+
+        val masterChapterPrompt = Prompts.chapterContentPrompt(
+            courseTitle = "Terraform Cloud",
+            topic = "Terraform",
+            userLevel = "MASTER",
+            moduleTitle = "Module 1",
+            chapterTitle = "State Locking",
+            chapterSummary = "Backend state locking",
+            keyConcepts = listOf("DynamoDB Lock"),
+            otherChapterTitles = emptyList()
+        )
+        assertTrue("MASTER should route to ADVANCED path", masterChapterPrompt.contains("Learner Level: ADVANCED"))
+        assertFalse("MASTER must not route to BEGINNER", masterChapterPrompt.contains("BEGINNER (Zero Assumptions)"))
+
+        val unknownChapterPrompt = Prompts.chapterContentPrompt(
+            courseTitle = "Terraform Cloud",
+            topic = "Terraform",
+            userLevel = "UNKNOWN_LEVEL",
+            moduleTitle = "Module 1",
+            chapterTitle = "State Locking",
+            chapterSummary = "Backend state locking",
+            keyConcepts = listOf("DynamoDB Lock"),
+            otherChapterTitles = emptyList()
+        )
+        assertTrue("Unknown level should route to INTERMEDIATE path", unknownChapterPrompt.contains("Learner Level: INTERMEDIATE"))
+        assertFalse("Unknown level must not route to BEGINNER", unknownChapterPrompt.contains("BEGINNER (Zero Assumptions)"))
+
+        val masterSyllabusPrompt = Prompts.syllabusGenerationPrompt("Terraform", "master", "Summary")
+        assertTrue("MASTER should trigger ADVANCED syllabus guidance", masterSyllabusPrompt.contains("PEDAGOGY LEVEL GUIDANCE (ADVANCED / EXPERT):"))
+
+        val foundationalSyllabusPrompt = Prompts.syllabusGenerationPrompt("Terraform", "foundational", "Summary")
+        assertTrue("Foundational should trigger BEGINNER syllabus guidance", foundationalSyllabusPrompt.contains("PEDAGOGY LEVEL GUIDANCE (BEGINNER / FOUNDATIONAL):"))
+    }
+
+    @Test
+    fun testCsIntermediateAndAdvancedMandatorySectionsAndTechnicalReferences() {
+        val otherChapters = listOf("Providers & State Backends", "Modules & Composition")
+
+        val beginner = Prompts.buildBeginnerChapterPrompt(
+            courseTitle = "Mastering Terraform",
+            topic = "Terraform",
+            moduleTitle = "Module 1",
+            chapterTitle = "HCL Basics",
+            chapterSummary = "Blocks and variables",
+            keyConcepts = listOf("resource", "variable"),
+            otherChapterTitles = otherChapters,
+            domain = AcademicDomain.SOFTWARE_AND_CS
+        )
+        assertTrue("Beginner CS must cap analogy at one short paragraph", beginner.contains("one short paragraph"))
+        assertTrue("Beginner CS must use technical references", beginner.contains("## 📚 References"))
+        assertFalse("Beginner CS must not ask for Established Fact tags", beginner.contains("Established Fact"))
+
+        val intermediate = Prompts.buildIntermediateChapterPrompt(
+            courseTitle = "Mastering Terraform",
+            topic = "Terraform",
+            moduleTitle = "Module 2",
+            chapterTitle = "Remote State Locking",
+            chapterSummary = "Configure S3/GCS backends and state locking",
+            keyConcepts = listOf("backend", "state lock"),
+            otherChapterTitles = otherChapters,
+            domain = AcademicDomain.SOFTWARE_AND_CS
+        )
+        assertTrue(intermediate.contains("No filler, no motivational intro, no restating the chapter title, no everyday analogies. Do not exceed ~1200 words excluding code."))
+        assertTrue(intermediate.contains("## What & Why"))
+        assertTrue(intermediate.contains("## How It Works"))
+        assertTrue(intermediate.contains("## Hands-On Example"))
+        assertTrue(intermediate.contains("## Common Pitfalls & Best Practices"))
+        assertTrue(intermediate.contains("## Key Takeaways"))
+        assertTrue(intermediate.contains("## Check Your Understanding"))
+        assertTrue(intermediate.contains("```diagram"))
+        assertTrue(intermediate.contains("> [!WARNING]"))
+        assertTrue(intermediate.contains("> [!TIP]"))
+        assertTrue(intermediate.contains("[[Exact Chapter Title]]"))
+        assertTrue(intermediate.contains("Stream the full lesson content directly in Markdown."))
+        assertTrue(intermediate.contains("## 📚 References"))
+        assertTrue(intermediate.contains("Terraform Registry docs"))
+        assertTrue(intermediate.contains("Never fabricate URLs"))
+        assertFalse(intermediate.contains("Established Fact"))
+        assertFalse(intermediate.contains("Hypothesis"))
+        assertFalse(intermediate.contains("Interpretation"))
+
+        val advanced = Prompts.buildAdvancedChapterPrompt(
+            courseTitle = "Mastering Terraform",
+            topic = "Terraform",
+            moduleTitle = "Module 5",
+            chapterTitle = "DAG Execution & State Concurrency",
+            chapterSummary = "Graph walk parallelism and state race handling",
+            keyConcepts = listOf("DAG", "terraform apply"),
+            otherChapterTitles = otherChapters,
+            domain = AcademicDomain.SOFTWARE_AND_CS
+        )
+        assertTrue(advanced.contains("No filler, no motivational intro, no restating the chapter title, no everyday analogies. Do not exceed ~1200 words excluding code."))
+        assertFalse("Advanced should use Context & Trade-offs instead of What & Why", advanced.contains("## What & Why"))
+        assertTrue(advanced.contains("## Context & Trade-offs"))
+        assertTrue(advanced.contains("## How It Works"))
+        assertTrue(advanced.contains("## Internals & Failure Modes"))
+        assertTrue(
+            "Internals & Failure Modes must appear after How It Works",
+            advanced.indexOf("## Internals & Failure Modes") > advanced.indexOf("## How It Works")
+        )
+        assertTrue(advanced.contains("## Hands-On Example"))
+        assertTrue(advanced.contains("## Common Pitfalls & Best Practices"))
+        assertTrue(advanced.contains("## Key Takeaways"))
+        assertTrue(advanced.contains("## Check Your Understanding"))
+        assertTrue(advanced.contains("```diagram"))
+        assertTrue(advanced.contains("```chart"))
+        assertTrue(advanced.contains("> [!IMPORTANT]"))
+        assertTrue(advanced.contains("[[Exact Chapter Title]]"))
+        assertTrue(advanced.contains("Stream the full lesson content directly in Markdown."))
+        assertFalse(advanced.contains("Established Fact"))
+
+        // Non-CS continues to preserve academic Sources & Evidence Quality tags
+        val academicRefs = Prompts.formatSourceEvidenceInstruction(AcademicDomain.HISTORY_GEOPOLITICS_AND_SOCIAL)
+        assertTrue(academicRefs.contains("## 📚 Sources & Evidence Quality"))
+        assertTrue(academicRefs.contains("[Quality: Established Fact]"))
+    }
+
+    @Test
+    fun testSyllabusGenerationPromptUsesToolingInfraVariantForInfraAndCloudTopics() {
+        val toolingTopics = listOf(
+            "Mastering Terraform HCL Configurations for AWS and GCP",
+            "Kubernetes Operations & Helm",
+            "Docker & Compose Workflows",
+            "Ansible Playbooks & Roles",
+            "CI/CD Pipelines with GitHub Actions",
+            "AWS Serverless & VPC Networking"
+        )
+        for (topic in toolingTopics) {
+            val beginnerPrompt = Prompts.syllabusGenerationPrompt(
+                topic = topic,
+                userLevel = "BEGINNER",
+                diagnosticSummary = "Hands-on production goal"
+            )
+            assertTrue(beginnerPrompt.contains("DISCIPLINE CURRICULUM ARCHITECTURE (TOOLING, CLOUD & DEVOPS INFRASTRUCTURE):"))
+            assertTrue(beginnerPrompt.contains("Install/setup, first working example, core workflow and CLI."))
+            assertTrue(beginnerPrompt.contains("Core building blocks (resources, variables, state, modules, etc.)."))
+            assertTrue(beginnerPrompt.contains("multi-environment, secrets, remote state, testing, CI/CD integration."))
+            assertTrue(beginnerPrompt.contains("Production hardening, security, cost, troubleshooting, capstone."))
+            assertTrue(beginnerPrompt.contains("Chapter 1 must produce something the learner can run."))
+            assertFalse("Tooling topic '$topic' must not use data-structures language template", beginnerPrompt.contains("Core Language Mechanics, Data Structures & Standard Algorithms"))
+
+            val intermediatePrompt = Prompts.syllabusGenerationPrompt(
+                topic = topic,
+                userLevel = "INTERMEDIATE",
+                diagnosticSummary = "Experienced engineer"
+            )
+            assertTrue(intermediatePrompt.contains("start directly with actionable configuration, CLI workflows, and real infrastructure patterns"))
+        }
+
+        val programmingPrompt = Prompts.syllabusGenerationPrompt(
+            topic = "Data Structures & Algorithms in Kotlin",
+            userLevel = "BEGINNER",
+            diagnosticSummary = "CS fundamentals"
+        )
+        assertTrue(programmingPrompt.contains("Core Language Mechanics, Data Structures & Standard Algorithms."))
+        assertFalse(programmingPrompt.contains("TOOLING, CLOUD & DEVOPS INFRASTRUCTURE"))
+    }
 }

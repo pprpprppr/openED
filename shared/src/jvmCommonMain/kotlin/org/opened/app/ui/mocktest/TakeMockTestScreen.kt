@@ -175,10 +175,8 @@ fun TakeMockTestScreen(
                     hasSelectedOption = uiState.currentQuestion?.isAnswered == true,
                     canGoPrev = uiState.prevAccessibleIndex != null,
                     canGoNext = uiState.nextAccessibleIndex != null,
-                    hasNextSection = uiState.strictSectionTimers && uiState.hasNextUnlockedSection,
                     onPrev = { viewModel.prevQuestion() },
                     onNext = { viewModel.nextQuestion() },
-                    onAdvanceSection = { viewModel.advanceToNextSection() },
                     onClear = { viewModel.clearCurrentAnswer() },
                     onSubmit = { viewModel.showSubmitConfirmation() }
                 )
@@ -265,12 +263,7 @@ fun TakeMockTestScreen(
                         ExamSectionStripBar(
                             sectionNames = uiState.sectionNames,
                             activeSectionIndex = uiState.activeSectionIndex,
-                            lockedSections = uiState.lockedSections,
-                            strictSectionTimers = uiState.strictSectionTimers,
-                            activeSectionRemainingSec = uiState.activeSectionRemainingSec,
-                            hasNextUnlockedSection = uiState.hasNextUnlockedSection,
-                            onSelectSection = { viewModel.selectSection(it) },
-                            onAdvanceSection = { viewModel.advanceToNextSection() }
+                            onSelectSection = { viewModel.selectSection(it) }
                         )
 
                         LazyColumn(
@@ -403,8 +396,6 @@ fun TakeMockTestScreen(
                     testWithQuestions = uiState.testWithQuestions,
                     currentIndex = uiState.currentQuestionIndex,
                     useNtaStates = uiState.useNtaPaletteStates,
-                    strictSectionTimers = uiState.strictSectionTimers,
-                    activeSectionName = uiState.activeSectionName,
                     paletteCounts = uiState.paletteStateCounts(),
                     onSelectQuestion = { viewModel.selectQuestion(it) },
                     onDismiss = { viewModel.closePalette() },
@@ -530,10 +521,8 @@ private fun ExamBottomNavigation(
     hasSelectedOption: Boolean,
     canGoPrev: Boolean = currentIndex > 0,
     canGoNext: Boolean = currentIndex < totalQuestions - 1,
-    hasNextSection: Boolean = false,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onAdvanceSection: () -> Unit = {},
     onClear: () -> Unit,
     onSubmit: () -> Unit
 ) {
@@ -570,30 +559,19 @@ private fun ExamBottomNavigation(
                     enabled = hasSelectedOption,
                     modifier = Modifier.weight(0.9f)
                 )
-                when {
-                    canGoNext -> {
-                        AppButton(
-                            text = "Next",
-                            onClick = onNext,
-                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                            modifier = Modifier.weight(1.1f)
-                        )
-                    }
-                    hasNextSection -> {
-                        AppButton(
-                            text = "Next Sec",
-                            onClick = onAdvanceSection,
-                            trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                            modifier = Modifier.weight(1.2f)
-                        )
-                    }
-                    else -> {
-                        AppButton(
-                            text = "Submit",
-                            onClick = onSubmit,
-                            modifier = Modifier.weight(1.2f)
-                        )
-                    }
+                if (canGoNext) {
+                    AppButton(
+                        text = "Next",
+                        onClick = onNext,
+                        trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
+                        modifier = Modifier.weight(1.1f)
+                    )
+                } else {
+                    AppButton(
+                        text = "Submit",
+                        onClick = onSubmit,
+                        modifier = Modifier.weight(1.2f)
+                    )
                 }
             }
         }
@@ -606,8 +584,6 @@ private fun QuestionPaletteBottomSheet(
     testWithQuestions: MockTestWithQuestions?,
     currentIndex: Int,
     useNtaStates: Boolean = true,
-    strictSectionTimers: Boolean = false,
-    activeSectionName: String = "",
     paletteCounts: Map<QuestionPaletteState, Int> = emptyMap(),
     onSelectQuestion: (Int) -> Unit,
     onDismiss: () -> Unit,
@@ -634,21 +610,13 @@ private fun QuestionPaletteBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Question Palette (${questions.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                    if (strictSectionTimers && activeSectionName.isNotBlank()) {
-                        Text(
-                            text = "Locked to: $activeSectionName",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.primary
-                        )
-                    }
-                }
+                Text(
+                    text = "Question Palette (${questions.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
                 AppButton(
                     text = "Submit Exam",
                     onClick = onSubmitClick,
@@ -667,21 +635,17 @@ private fun QuestionPaletteBottomSheet(
                 gridItemsIndexed(questions, key = { _, q -> q.id }) { index, question ->
                     val isCurrent = index == currentIndex
                     val state = ExamPatternCatalog.resolvePaletteState(question)
-                    val isLockedOther = strictSectionTimers &&
-                        activeSectionName.isNotBlank() &&
-                        !question.sectionName.equals(activeSectionName, ignoreCase = true)
                     val visual = paletteStateVisualStyle(
                         state = state,
                         useNtaStates = useNtaStates,
-                        isCurrent = isCurrent,
-                        isLockedOtherSection = isLockedOther
+                        isCurrent = isCurrent
                     )
 
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = !isLockedOther) { onSelectQuestion(index) },
+                            .clickable { onSelectQuestion(index) },
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(

@@ -92,14 +92,17 @@ import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.app.ui.theme.ReaderWidthPreset
 import org.opened.app.ui.wizard.DiagnosticWizardViewModel
 import org.opened.app.ui.workspace.CourseWorkspaceViewModel
+import org.opened.desktop.ui.DESKTOP_EXTENDED_TEXT_SCALE_OPTIONS
 import org.opened.desktop.ui.DESKTOP_TEXT_SCALE_OPTIONS
 import org.opened.desktop.ui.DesktopFullscreenMode
 import org.opened.desktop.ui.DesktopLayoutController
 import org.opened.desktop.ui.DesktopWindowFullscreenCoordinator
 import org.opened.desktop.ui.LocalDesktopLayoutController
+import org.opened.desktop.ui.formatTextScalePercent
 import org.opened.desktop.ui.screens.DesktopMockTestListScreen
 import org.opened.desktop.ui.screens.DesktopMockTestResultScreen
 import org.opened.desktop.ui.screens.DesktopTakeMockTestScreen
+import org.opened.desktop.ui.stepDesktopFontScale
 import org.opened.desktop.ui.theme.DesktopOpenEDTheme
 import org.opened.desktop.ui.theme.toAppThemePreset
 import java.io.ByteArrayInputStream
@@ -381,6 +384,13 @@ class DesktopCoreTest {
 
         assertEquals(listOf(0.80f, 0.90f, 1.00f, 1.15f, 1.30f, 1.50f), DESKTOP_TEXT_SCALE_OPTIONS.map { it.value })
         assertEquals(listOf("80%", "90%", "100%", "115%", "130%", "150%"), DESKTOP_TEXT_SCALE_OPTIONS.map { it.label })
+        assertEquals(listOf(0.80f, 0.90f, 1.00f, 1.15f, 1.30f, 1.50f, 1.75f, 2.00f), DESKTOP_EXTENDED_TEXT_SCALE_OPTIONS.map { it.value })
+        assertEquals("100%", formatTextScalePercent(1.00f))
+        assertEquals("175%", formatTextScalePercent(1.75f))
+        assertEquals(1.15f, stepDesktopFontScale(1.00f, +1), 0.001f)
+        assertEquals(1.75f, stepDesktopFontScale(1.50f, +1), 0.001f)
+        assertEquals(2.00f, stepDesktopFontScale(2.00f, +1), 0.001f)
+        assertEquals(0.80f, stepDesktopFontScale(0.80f, -1), 0.001f)
     }
 
     @Test
@@ -876,8 +886,49 @@ class DesktopCoreTest {
                         assertTrue("Expected v8 table $tbl", rs.next())
                     }
                 }
+                st.executeQuery("SELECT `domain` FROM `study_paths` WHERE id = 'p-old'").use { rs ->
+                    assertTrue("Expected study_paths.domain column after migration", rs.next())
+                    assertEquals("", rs.getString(1))
+                }
             }
         }
+    }
+
+    @Test
+    fun `desktop repository persists course domain through save and v9 to v10 migration`() = runBlocking {
+        val dbFile = File(tempFolder.root, "desktop_domain_migration.db")
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                st.executeUpdate("CREATE TABLE `schema_version` (`id` INTEGER NOT NULL PRIMARY KEY CHECK (`id` = 1), `version` INTEGER NOT NULL)")
+                st.executeUpdate("INSERT INTO `schema_version` (`id`, `version`) VALUES (1, 9)")
+                st.executeUpdate(
+                    """CREATE TABLE `study_paths` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `topic` TEXT NOT NULL, `userLevel` TEXT NOT NULL, `learningGoalsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `progress` REAL NOT NULL, `customPrompt` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))"""
+                )
+                st.executeUpdate(
+                    """INSERT INTO `study_paths` VALUES ('legacy-v9', 'Terraform Cloud', 'Mastering Terraform HCL Configurations for AWS and GCP', 'BEGINNER', '[]', 1000, 2000, 0.0, '')"""
+                )
+            }
+        }
+
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val migratedLegacy = repo.getStudyPathWithModules("legacy-v9")!!
+        assertEquals("", migratedLegacy.studyPath.domain)
+        assertEquals(
+            org.opened.app.core.ai.AcademicDomain.SOFTWARE_AND_CS,
+            org.opened.app.core.ai.AcademicDomainClassifier.resolveStudyPathDomain(migratedLegacy.studyPath)
+        )
+
+        val tfPath = StudyPathEntity(
+            id = "path-tf-stored",
+            title = "Terraform AWS & GCP",
+            topic = "Mastering Terraform HCL Configurations for AWS and GCP",
+            userLevel = "BEGINNER",
+            learningGoalsJson = "[]",
+            domain = "SOFTWARE_AND_CS"
+        )
+        repo.saveStudyPath(tfPath)
+        val loaded = repo.getStudyPathWithModules("path-tf-stored")!!
+        assertEquals("SOFTWARE_AND_CS", loaded.studyPath.domain)
     }
 
     @Test
@@ -1131,10 +1182,11 @@ class DesktopCoreTest {
         // Phase B: With DesktopRootHostState hoisting LocalLifecycleOwner, LocalViewModelStoreOwner, and SaveableStateRegistry
         val rootHostState = runOnSwingEdt { DesktopRootHostState() }
         val fixedNavRef = AtomicReference<NavHostController?>(null)
-        val firstWinLifecycle = runOnSwingEdt {
-            LifecycleRegistry(object : LifecycleOwner {
-                override val lifecycle: Lifecycle get() = error("unused")
-            }).apply { currentState = Lifecycle.State.RESUMED }
+        val firstWinLifecycleOwner = runOnSwingEdt {
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+                override val lifecycle: Lifecycle = registry
+            }
         }
         val fixedScene1 = runOnSwingEdt {
             HeadlessComposeHost(1024, 720) {
@@ -1154,7 +1206,7 @@ class DesktopCoreTest {
             rootHostState.snapshotSaveableState()
             fixedScene1.close()
             // Underlying native Window/ComposeContainer transitions to DESTROYED during host swap
-            firstWinLifecycle.currentState = Lifecycle.State.DESTROYED
+            firstWinLifecycleOwner.registry.currentState = Lifecycle.State.DESTROYED
         }
 
         val fixedScene2 = runOnSwingEdt {
@@ -1483,6 +1535,142 @@ class DesktopCoreTest {
         } finally {
             runOnSwingEdt {
                 activeScene?.close()
+                rootHostState.dispose()
+            }
+        }
+    }
+
+    @Test
+    fun `mock test exam and result screens provide working text size increase and reset controls`() = runBlocking {
+        val dbFile = File(tempFolder.root, "mock_test_font_scale.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val engine = createTestAiEngine(repo)
+
+        val path = StudyPathEntity("path-zoom", "Networking", "TCP/IP", "INTERMEDIATE", "[]")
+        repo.saveStudyPath(path)
+
+        val exam = MockTestEntity(
+            id = "test-zoom",
+            pathId = "path-zoom",
+            title = "TCP Exam",
+            examCategory = ExamCategory.UNIVERSITY,
+            targetExamName = "CS 441",
+            totalQuestions = 1,
+            timeLimitMinutes = 10,
+            status = MockTestStatus.NOT_STARTED
+        )
+        val q = MockTestQuestionEntity(
+            id = "qz-1",
+            testId = "test-zoom",
+            questionIndex = 0,
+            topic = "TCP",
+            questionText = "Which flag initiates a TCP handshake?",
+            optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("SYN", "FIN", "RST", "PSH")),
+            correctOptionIndex = 0,
+            explanation = "SYN initiates the three-way handshake."
+        )
+        repo.saveMockTestWithQuestions(exam, listOf(q))
+
+        val vmFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+                return when (modelClass) {
+                    TakeMockTestViewModel::class -> TakeMockTestViewModel(repo, engine) as T
+                    MockTestResultViewModel::class -> MockTestResultViewModel(repo, engine) as T
+                    else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.qualifiedName}")
+                }
+            }
+        }
+
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        var frameClock = 0L
+        var navController: NavHostController? = null
+        var examScaleState = androidx.compose.runtime.mutableStateOf(1.0f)
+        lateinit var scene: HeadlessComposeHost
+
+        fun pumpUntil(maxFrames: Int = 50, predicate: (List<String>) -> Boolean) {
+            repeat(maxFrames) {
+                var ok = false
+                runOnSwingEdt {
+                    frameClock += 16_000_000L
+                    scene.render(frameClock)
+                    ok = predicate(collectSemanticsTexts(scene))
+                }
+                if (ok) return
+                Thread.sleep(20)
+            }
+            val visible = runOnSwingEdt { collectSemanticsTexts(scene) }
+            throw AssertionError("Timed out waiting for mock test font scale UI; visible=$visible")
+        }
+
+        runOnSwingEdt {
+            scene = HeadlessComposeHost(1280, 820) {
+                val scale by examScaleState
+                val controllerLayout = DesktopLayoutController(
+                    examFontScale = scale,
+                    onSetExamFontScale = { examScaleState.value = it }
+                )
+                DesktopOpenEDTheme(themeMode = DesktopThemeMode.MODERN_DARK) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                        LocalLifecycleOwner provides rootHostState,
+                        LocalViewModelStoreOwner provides rootHostState,
+                        LocalDesktopLayoutController provides controllerLayout,
+                        LocalOpenEdViewModelFactory provides vmFactory
+                    ) {
+                        val nav = rememberNavController().also { navController = it }
+                        NavHost(navController = nav, startDestination = Screen.TakeMockTest.createRoute("test-zoom")) {
+                            composable(Screen.TakeMockTest.route) { entry ->
+                                DesktopTakeMockTestScreen(
+                                    testId = entry.arguments?.getString("testId").orEmpty(),
+                                    onNavigateBack = {},
+                                    onTestSubmitted = { id ->
+                                        nav.navigate(Screen.MockTestResult.createRoute(id)) {
+                                            popUpTo(Screen.TakeMockTest.route) { inclusive = true }
+                                        }
+                                    }
+                                )
+                            }
+                            composable(Screen.MockTestResult.route) { entry ->
+                                DesktopMockTestResultScreen(
+                                    testId = entry.arguments?.getString("testId").orEmpty(),
+                                    onNavigateBack = {},
+                                    onRetakeTest = {}
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            pumpUntil { texts -> texts.contains("Aa 100%") && texts.any { it.contains("TCP handshake") } }
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Aa 100%" } }
+            pumpUntil { texts -> texts.contains("Exam Text Size") && texts.contains("A+") && texts.contains("200%") }
+
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "A+" } }
+            pumpUntil { texts -> texts.contains("Aa 115%") }
+            assertEquals(1.15f, examScaleState.value, 0.001f)
+
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "175%" } }
+            pumpUntil { texts -> texts.contains("Aa 175%") }
+            assertEquals(1.75f, examScaleState.value, 0.001f)
+
+            // Submit exam and verify results screen also displays and updates text size control
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Finish & Submit" } }
+            pumpUntil { texts -> texts.contains("Submit Mock Exam?") }
+            runOnSwingEdt { clickLastSemanticsNode(scene) { it == "Submit" } }
+            pumpUntil { texts -> texts.contains("Exam Results") && texts.contains("Aa 175%") }
+
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Aa 175%" } }
+            pumpUntil { texts -> texts.contains("Exam Text Size") && texts.contains("Reset") }
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Reset" } }
+            pumpUntil { texts -> texts.contains("Aa 100%") }
+            assertEquals(1.0f, examScaleState.value, 0.001f)
+        } finally {
+            runOnSwingEdt {
+                scene.close()
                 rootHostState.dispose()
             }
         }

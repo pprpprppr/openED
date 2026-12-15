@@ -129,17 +129,28 @@ $customInstructions
         )
     }
 
-    private fun getEffectiveSystemInstruction(
+    internal fun getEffectiveSystemInstruction(
         baseInstruction: String,
         userLevel: String,
         domain: AcademicDomain = AcademicDomain.GENERAL_INTERDISCIPLINARY,
         learningLanguage: String = "English",
         bilingualTerminology: Boolean = false
     ): String {
-        val levelNormalized = userLevel.trim().lowercase()
-        val isBeginner = levelNormalized.contains("begin") || levelNormalized.contains("found") ||
-                levelNormalized.contains("intro") || levelNormalized.contains("novice") ||
-                (!levelNormalized.contains("intermed") && !levelNormalized.contains("adv") && !levelNormalized.contains("expert"))
+        val isBeginner = normalizeLevel(userLevel) == LearnerLevel.BEGINNER
+
+        val technicalRule = if (domain == AcademicDomain.SOFTWARE_AND_CS) {
+            """
+TECHNICAL COURSE RULE:
+- Open with what the thing is and why a practitioner needs it, in at most 3 sentences.
+- Do NOT use cognitive psychology, epistemology, philosophy, cybernetics, history of ideas or 'human intuition' framing unless the topic is literally about them.
+- No everyday-life analogies (rooms, kitchens, libraries) for intermediate/advanced learners. Beginners get at most ONE short analogy (max 3 sentences).
+- Prefer, in order: runnable code/config, CLI commands with expected output, comparison tables, architecture diagrams, common errors and fixes, best practices.
+- Every concept needs a concrete example from real tools, commands or code.
+- Code blocks are required and expected in this course.
+""".trimIndent()
+        } else {
+            ""
+        }
 
         val nonCodeRule = if (domain != AcademicDomain.SOFTWARE_AND_CS) {
             """
@@ -170,7 +181,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             ""
         }
 
-        return listOf(languageRule, nonCodeRule, beginnerRule, baseInstruction).filter { it.isNotBlank() }.joinToString("\n\n")
+        return listOf(languageRule, technicalRule, nonCodeRule, beginnerRule, baseInstruction).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
     suspend fun generateDiagnosticQuestions(
@@ -251,7 +262,15 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             }
             val cleanedJson = cleanJsonOutput(rawOutput)
             val parsed = json.decodeFromString(SyllabusResponse.serializer(), cleanedJson)
-            parsed.copy(userLevel = userLevel.ifBlank { parsed.userLevel })
+            val resolvedDomain = domainOverride ?: AcademicDomainClassifier.resolveCourseDomain(
+                topic = topic.ifBlank { parsed.topic },
+                courseTitle = parsed.title,
+                fallbackDomain = parsed.domain
+            )
+            parsed.copy(
+                userLevel = userLevel.ifBlank { parsed.userLevel },
+                domain = resolvedDomain.name
+            )
         }
     }
 
@@ -286,6 +305,11 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
 
     suspend fun persistGeneratedSyllabus(syllabus: SyllabusResponse, customPrompt: String = ""): String = withContext(Dispatchers.IO) {
         val pathId = UUID.randomUUID().toString()
+        val resolvedDomain = AcademicDomainClassifier.resolveCourseDomain(
+            topic = syllabus.topic,
+            courseTitle = syllabus.title,
+            fallbackDomain = syllabus.domain
+        )
         val studyPath = StudyPathEntity(
             id = pathId,
             title = syllabus.title,
@@ -293,7 +317,8 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             userLevel = resolvePromotedCourseLevel(syllabus.userLevel),
             learningGoalsJson = json.encodeToString(syllabus.prerequisites),
             progress = 0f,
-            customPrompt = customPrompt
+            customPrompt = customPrompt,
+            domain = resolvedDomain.name
         )
         val modulesWithChapters = buildModulesWithChapters(pathId, syllabus)
         repository.saveStudyPathWithModules(studyPath, modulesWithChapters)
@@ -308,17 +333,26 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
         val existingWithModules = requireNotNull(repository.getStudyPathWithModules(pathId)) {
             "Course not found: $pathId"
         }
+        val existingPath = existingWithModules.studyPath
         val promotedLevel = resolvePromotedCourseLevel(
-            currentLevel = existingWithModules.studyPath.userLevel,
+            currentLevel = existingPath.userLevel,
             suggestedLevel = syllabus.userLevel
         )
+        val resolvedDomain = AcademicDomainClassifier.parseDomainOrNull(existingPath.domain)
+            ?.takeIf { it != AcademicDomain.GENERAL_INTERDISCIPLINARY }
+            ?: AcademicDomainClassifier.resolveCourseDomain(
+                topic = existingPath.topic.ifBlank { syllabus.topic },
+                courseTitle = existingPath.title.ifBlank { syllabus.title },
+                fallbackDomain = syllabus.domain
+            )
         val startingModuleIndex = existingWithModules.modules.size
         val modulesWithChapters = buildModulesWithChapters(pathId, syllabus, startingModuleIndex)
         repository.promoteStudyPathWithModules(
             pathId = pathId,
             promotedUserLevel = promotedLevel,
             learningGoalsJson = json.encodeToString(syllabus.prerequisites),
-            modulesWithChapters = modulesWithChapters
+            modulesWithChapters = modulesWithChapters,
+            promotedDomain = resolvedDomain.name
         )
         pathId
     }
@@ -333,7 +367,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 modWithChapters.module.title to modWithChapters.sortedChapters.map { it.title }
             }
 
-            val domain = AcademicDomainClassifier.detectAcademicDomain(studyPath.topic, studyPath.title)
+            val domain = AcademicDomainClassifier.resolveStudyPathDomain(studyPath)
             val prompt = Prompts.expandCoursePrompt(
                 courseTitle = studyPath.title,
                 topic = studyPath.topic,
@@ -415,11 +449,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
 
         repository.updateChapterStatus(chapterId, ChapterStatus.GENERATING)
 
-        val domain = domainOverride ?: AcademicDomainClassifier.detectAcademicDomain(
-            topic = pathWithModules.studyPath.topic,
-            courseTitle = pathWithModules.studyPath.title,
-            chapterTitle = chapter.title
-        )
+        val domain = domainOverride ?: AcademicDomainClassifier.resolveStudyPathDomain(pathWithModules.studyPath)
         val effectiveUserLevel = userLevelOverride?.takeIf { it.isNotBlank() } ?: pathWithModules.studyPath.userLevel
         val prefs = preferencesRepository.userPreferencesFlow.first()
         val effectiveSystemInstruction = buildSystemInstruction(
@@ -496,11 +526,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
         runCatching {
             val chapter = requireNotNull(repository.getChapter(chapterId)) { "Chapter not found" }
             val studyPath = repository.getStudyPathWithModules(chapter.pathId)?.studyPath
-            val domain = domainOverride ?: AcademicDomainClassifier.detectAcademicDomain(
-                topic = studyPath?.topic.orEmpty(),
-                courseTitle = studyPath?.title.orEmpty(),
-                chapterTitle = chapter.title
-            )
+            val domain = domainOverride ?: AcademicDomainClassifier.resolveStudyPathDomain(studyPath)
             val effectiveUserLevel = userLevelOverride?.takeIf { it.isNotBlank() } ?: (studyPath?.userLevel ?: "BEGINNER")
             val prefs = preferencesRepository.userPreferencesFlow.first()
             val effectiveSystemInstruction = buildSystemInstruction(
@@ -562,11 +588,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             val prefs = preferencesRepository.userPreferencesFlow.first()
 
             val studyPath = repository.getStudyPathWithModules(chapter.pathId)?.studyPath
-            val domain = AcademicDomainClassifier.detectAcademicDomain(
-                topic = studyPath?.topic.orEmpty(),
-                courseTitle = studyPath?.title.orEmpty(),
-                chapterTitle = chapter.title
-            )
+            val domain = AcademicDomainClassifier.resolveStudyPathDomain(studyPath)
             val prompt = Prompts.socraticQaPrompt(
                 chapterTitle = chapter.title,
                 chapterContent = chapter.markdownContent,

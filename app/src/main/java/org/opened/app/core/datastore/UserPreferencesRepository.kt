@@ -58,6 +58,7 @@ class UserPreferencesRepository @Inject constructor(
         val EXAM_WIDTH_PRESET = stringPreferencesKey("exam_width_preset")
         val EXAM_FONT_SCALE = floatPreferencesKey("exam_font_scale")
         val EXAM_DEFAULT_FULLSCREEN = booleanPreferencesKey("exam_default_fullscreen")
+        val CODE_PREP_FONT_SCALE = floatPreferencesKey("code_prep_font_scale")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -98,7 +99,8 @@ class UserPreferencesRepository @Inject constructor(
                 readerFontScale = preferences[PreferencesKeys.READER_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
                 examWidthPreset = preferences[PreferencesKeys.EXAM_WIDTH_PRESET] ?: UserPreferences.DEFAULT_EXAM_WIDTH,
                 examFontScale = preferences[PreferencesKeys.EXAM_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
-                examDefaultFullscreen = preferences[PreferencesKeys.EXAM_DEFAULT_FULLSCREEN] ?: false
+                examDefaultFullscreen = preferences[PreferencesKeys.EXAM_DEFAULT_FULLSCREEN] ?: false,
+                codePrepFontScale = preferences[PreferencesKeys.CODE_PREP_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE
             )
         }
 
@@ -266,6 +268,12 @@ class UserPreferencesRepository @Inject constructor(
     override suspend fun setExamDefaultFullscreen(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXAM_DEFAULT_FULLSCREEN] = enabled
+        }
+    }
+
+    override suspend fun setCodePrepFontScale(scale: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.CODE_PREP_FONT_SCALE] = scale
         }
     }
 }

@@ -261,4 +261,64 @@ class DatabaseMigrationTest {
             }
         }
     }
+
+    @Test
+    fun testMigration8To9AddsDomainColumnAndPreservesData() {
+        val dbName = "migration-8-9-test.db"
+        helper.createDatabase(dbName, 8).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`, `customPrompt`)
+                VALUES ('path-tf', 'Terraform Cloud', 'Mastering Terraform HCL Configurations for AWS and GCP', 'BEGINNER', '["HCL"]', 1000, 2000, 0.25, '')
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            9,
+            true,
+            OpenEDDatabase.MIGRATION_8_9
+        )
+
+        migrated.use { db ->
+            db.query("SELECT id, title, topic, domain FROM `study_paths` WHERE id='path-tf'").use { c ->
+                assertTrue("study_paths row must survive 8->9", c.moveToFirst())
+                assertEquals("Terraform Cloud", c.getString(1))
+                assertEquals("Mastering Terraform HCL Configurations for AWS and GCP", c.getString(2))
+                assertEquals("", c.getString(3))
+            }
+        }
+    }
+
+    @Test
+    fun testAllMigrations1Through9ValidateAndPreserveData() {
+        val dbName = "migration-1-9-test.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`)
+                VALUES ('v1-path-9', 'Legacy Path', 'Algorithms', 'BEGINNER', '["Graphs"]', 100, 200, 0.25)
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            9,
+            true,
+            *OpenEDDatabase.ALL_MIGRATIONS
+        )
+
+        migrated.use { db ->
+            db.query("SELECT title, customPrompt, domain FROM `study_paths` WHERE id='v1-path-9'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Legacy Path", c.getString(0))
+                assertEquals("", c.getString(1))
+                assertEquals("", c.getString(2))
+            }
+        }
+    }
 }

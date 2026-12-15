@@ -65,49 +65,28 @@ data class TakeMockTestUiState(
         get() = examPattern?.useNtaPaletteStates ?: true
 
     val strictSectionTimers: Boolean
-        get() = examPattern?.strictSectionTimers == true && sectionNames.size > 1
+        get() = false
 
     val activeSectionName: String
         get() = sectionNames.getOrNull(activeSectionIndex).orEmpty()
 
     val activeSectionRemainingSec: Int?
-        get() = if (strictSectionTimers && activeSectionName.isNotBlank()) {
-            sectionRemainingSeconds[activeSectionName]
-        } else null
+        get() = null
 
     val hasNextUnlockedSection: Boolean
-        get() = sectionNames.indices.any { idx ->
-            idx > activeSectionIndex && sectionNames[idx] !in lockedSections
-        }
+        get() = false
 
     fun isQuestionAccessible(index: Int): Boolean {
-        val q = testWithQuestions?.questions?.getOrNull(index) ?: return false
-        if (!strictSectionTimers) return true
-        return q.sectionName.equals(activeSectionName, ignoreCase = true)
+        return testWithQuestions?.questions?.getOrNull(index) != null
     }
 
     val prevAccessibleIndex: Int?
-        get() {
-            val questions = testWithQuestions?.questions.orEmpty()
-            return if (!strictSectionTimers) {
-                (currentQuestionIndex - 1).takeIf { it >= 0 }
-            } else {
-                (currentQuestionIndex - 1 downTo 0).firstOrNull { idx ->
-                    questions[idx].sectionName.equals(activeSectionName, ignoreCase = true)
-                }
-            }
-        }
+        get() = (currentQuestionIndex - 1).takeIf { it >= 0 }
 
     val nextAccessibleIndex: Int?
         get() {
             val questions = testWithQuestions?.questions.orEmpty()
-            return if (!strictSectionTimers) {
-                (currentQuestionIndex + 1).takeIf { it in questions.indices }
-            } else {
-                ((currentQuestionIndex + 1) until questions.size).firstOrNull { idx ->
-                    questions[idx].sectionName.equals(activeSectionName, ignoreCase = true)
-                }
-            }
+            return (currentQuestionIndex + 1).takeIf { it in questions.indices }
         }
 
     fun paletteStateCounts(): Map<QuestionPaletteState, Int> {
@@ -150,7 +129,14 @@ class TakeMockTestViewModel @Inject constructor(
             return
         }
 
-        _uiState.update { it.copy(testId = testId, isLoading = true, errorMessage = null) }
+        val isSwitchingTest = _uiState.value.testId != testId
+        _uiState.update {
+            if (isSwitchingTest) {
+                TakeMockTestUiState(testId = testId, isLoading = true)
+            } else {
+                it.copy(testId = testId, isLoading = true, errorMessage = null)
+            }
+        }
 
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -337,69 +323,42 @@ class TakeMockTestViewModel @Inject constructor(
         val shouldMarkInProgress = !isIncomplete && sortedQuestions.isNotEmpty() && test.status == MockTestStatus.NOT_STARTED
         val effectiveTest = if (shouldMarkInProgress) test.copy(status = MockTestStatus.IN_PROGRESS) else test
 
+        val initialQuestionIndex = _uiState.value.currentQuestionIndex.coerceIn(0, (sortedQuestions.size - 1).coerceAtLeast(0))
         val initialQuestions = if (!isIncomplete && sortedQuestions.isNotEmpty()) {
-            val curIdx = _uiState.value.currentQuestionIndex.coerceIn(0, sortedQuestions.lastIndex)
             sortedQuestions.mapIndexed { idx, q ->
-                if (idx == curIdx && !q.isVisited) q.copy(isVisited = true) else q
+                if (idx == initialQuestionIndex && !q.isVisited) q.copy(isVisited = true) else q
             }
         } else {
             sortedQuestions
         }
 
-        val initialSectionTimers = if (_uiState.value.sectionRemainingSeconds.isEmpty() && pattern?.strictSectionTimers == true && sectionOrder.size > 1) {
-            sectionOrder.associateWith { secName ->
-                val secCfg = pattern.sections.firstOrNull { it.name.equals(secName, ignoreCase = true) }
-                val totalSecBudget = ((secCfg?.timeLimitMinutes ?: (test.timeLimitMinutes / sectionOrder.size)).coerceAtLeast(1)) * 60
-                val alreadySpentInSec = sortedQuestions.filter { it.sectionName.equals(secName, ignoreCase = true) }.sumOf { it.timeSpentSeconds }
-                (totalSecBudget - alreadySpentInSec).coerceAtLeast(0)
-            }
-        } else {
-            _uiState.value.sectionRemainingSeconds
-        }
-
-        val initialLocked = if (_uiState.value.lockedSections.isNotEmpty()) {
-            _uiState.value.lockedSections
-        } else if (pattern?.strictSectionTimers == true && sectionOrder.size > 1) {
-            initialSectionTimers.filterValues { it <= 0 }.keys
-        } else {
-            emptySet()
-        }
-
+        val activeQSec = initialQuestions.getOrNull(initialQuestionIndex)?.sectionName.orEmpty()
         val initialActiveSectionIndex = if (sectionOrder.isNotEmpty()) {
-            if (_uiState.value.testWithQuestions != null) {
-                _uiState.value.activeSectionIndex.coerceIn(0, sectionOrder.lastIndex)
-            } else {
-                sectionOrder.indexOfFirst { it !in initialLocked }.takeIf { it >= 0 } ?: 0
-            }
+            sectionOrder.indexOfFirst { it.equals(activeQSec, ignoreCase = true) }
+                .takeIf { it >= 0 }
+                ?: _uiState.value.activeSectionIndex.coerceIn(0, sectionOrder.lastIndex)
         } else 0
 
-        val activeSecName = sectionOrder.getOrNull(initialActiveSectionIndex).orEmpty()
-        val initialQuestionIndex = if (pattern?.strictSectionTimers == true && sectionOrder.size > 1 && activeSecName.isNotBlank()) {
-            val curQ = initialQuestions.getOrNull(_uiState.value.currentQuestionIndex)
-            if (curQ != null && curQ.sectionName.equals(activeSecName, ignoreCase = true)) {
-                _uiState.value.currentQuestionIndex
-            } else {
-                initialQuestions.indexOfFirst { it.sectionName.equals(activeSecName, ignoreCase = true) }.coerceAtLeast(0)
-            }
-        } else {
-            _uiState.value.currentQuestionIndex.coerceIn(0, (initialQuestions.size - 1).coerceAtLeast(0))
-        }
-
-        val finalInitialQuestions = initialQuestions.mapIndexed { idx, q ->
-            if (!isIncomplete && idx == initialQuestionIndex && !q.isVisited) q.copy(isVisited = true) else q
-        }
+        val finalInitialQuestions = initialQuestions
 
         _uiState.update { state ->
             val curRemaining = if (state.remainingSeconds > 0) state.remainingSeconds else initialRemaining
+            val safeQuestionIdx = state.currentQuestionIndex.coerceIn(0, (finalInitialQuestions.size - 1).coerceAtLeast(0))
+            val safeQSec = finalInitialQuestions.getOrNull(safeQuestionIdx)?.sectionName.orEmpty()
+            val safeActiveSecIdx = if (sectionOrder.isNotEmpty()) {
+                sectionOrder.indexOfFirst { it.equals(safeQSec, ignoreCase = true) }
+                    .takeIf { it >= 0 }
+                    ?: initialActiveSectionIndex
+            } else 0
             state.copy(
                 testWithQuestions = twq.copy(test = effectiveTest, questions = finalInitialQuestions),
                 remainingSeconds = curRemaining,
-                currentQuestionIndex = initialQuestionIndex,
+                currentQuestionIndex = safeQuestionIdx,
                 examPattern = pattern,
                 sectionNames = sectionOrder,
-                activeSectionIndex = initialActiveSectionIndex,
-                sectionRemainingSeconds = initialSectionTimers,
-                lockedSections = initialLocked,
+                activeSectionIndex = safeActiveSecIdx,
+                sectionRemainingSeconds = emptyMap(),
+                lockedSections = emptySet(),
                 isLoading = false,
                 errorMessage = if (finalInitialQuestions.isEmpty() && !isIncomplete) "This mock exam has no questions generated yet." else null
             )
@@ -448,7 +407,6 @@ class TakeMockTestViewModel @Inject constructor(
             var tickPersistCounter = 0
             while (_uiState.value.remainingSeconds > 0) {
                 delay(1000L)
-                var sectionExpiredMessage: String? = null
                 var shouldAutoSubmitAfterTick = false
 
                 _uiState.update { state ->
@@ -462,64 +420,11 @@ class TakeMockTestViewModel @Inject constructor(
                         twq.copy(questions = updatedQs)
                     } else twq
 
-                    if (!state.strictSectionTimers || state.activeSectionName.isBlank()) {
-                        if (newRemaining == 0) shouldAutoSubmitAfterTick = true
-                        state.copy(
-                            testWithQuestions = updatedTwq,
-                            remainingSeconds = newRemaining
-                        )
-                    } else {
-                        val activeSec = state.activeSectionName
-                        val curSecRem = (state.sectionRemainingSeconds[activeSec] ?: 0)
-                        val newSecRem = (curSecRem - 1).coerceAtLeast(0)
-                        val updatedTimers = state.sectionRemainingSeconds + (activeSec to newSecRem)
-
-                        if (newSecRem <= 0) {
-                            val newLocked = state.lockedSections + activeSec
-                            val nextSecIdx = state.sectionNames.indices.firstOrNull { idx ->
-                                val candidate = state.sectionNames[idx]
-                                candidate !in newLocked && (updatedTimers[candidate] ?: 0) > 0
-                            }
-                            if (nextSecIdx != null) {
-                                val nextSecName = state.sectionNames[nextSecIdx]
-                                val nextQIdx = updatedTwq?.questions?.indexOfFirst {
-                                    it.sectionName.equals(nextSecName, ignoreCase = true)
-                                }?.takeIf { it >= 0 } ?: curIdx
-                                val visitedUpdatedTwq = if (updatedTwq != null && nextQIdx in updatedTwq.questions.indices) {
-                                    updatedTwq.copy(
-                                        questions = updatedTwq.questions.mapIndexed { idx, q ->
-                                            if (idx == nextQIdx) q.copy(isVisited = true) else q
-                                        }
-                                    )
-                                } else updatedTwq
-                                sectionExpiredMessage = "Time expired for \"$activeSec\". Moved to \"$nextSecName\"."
-                                state.copy(
-                                    testWithQuestions = visitedUpdatedTwq,
-                                    remainingSeconds = newRemaining,
-                                    sectionRemainingSeconds = updatedTimers,
-                                    lockedSections = newLocked,
-                                    activeSectionIndex = nextSecIdx,
-                                    currentQuestionIndex = nextQIdx,
-                                    actionMessage = sectionExpiredMessage
-                                )
-                            } else {
-                                shouldAutoSubmitAfterTick = true
-                                state.copy(
-                                    testWithQuestions = updatedTwq,
-                                    remainingSeconds = 0,
-                                    sectionRemainingSeconds = updatedTimers,
-                                    lockedSections = newLocked
-                                )
-                            }
-                        } else {
-                            if (newRemaining == 0) shouldAutoSubmitAfterTick = true
-                            state.copy(
-                                testWithQuestions = updatedTwq,
-                                remainingSeconds = newRemaining,
-                                sectionRemainingSeconds = updatedTimers
-                            )
-                        }
-                    }
+                    if (newRemaining == 0) shouldAutoSubmitAfterTick = true
+                    state.copy(
+                        testWithQuestions = updatedTwq,
+                        remainingSeconds = newRemaining
+                    )
                 }
 
                 tickPersistCounter++
@@ -550,15 +455,6 @@ class TakeMockTestViewModel @Inject constructor(
         if (targetIndex !in questions.indices) return
 
         val destination = questions[targetIndex]
-        if (state.strictSectionTimers && !destination.sectionName.equals(state.activeSectionName, ignoreCase = true)) {
-            _uiState.update {
-                it.copy(
-                    showPalette = if (closeSheet) false else it.showPalette,
-                    actionMessage = "Strict Section Timers enabled: finish \"${state.activeSectionName}\" before entering another section."
-                )
-            }
-            return
-        }
 
         val previousQ = state.currentQuestion
         val newSecIndex = if (destination.sectionName.isNotBlank() && state.sectionNames.isNotEmpty()) {
@@ -598,12 +494,6 @@ class TakeMockTestViewModel @Inject constructor(
     fun selectSection(sectionIndex: Int) {
         val state = _uiState.value
         val targetSec = state.sectionNames.getOrNull(sectionIndex) ?: return
-        if (state.strictSectionTimers && sectionIndex != state.activeSectionIndex) {
-            _uiState.update {
-                it.copy(actionMessage = "\"$targetSec\" is locked under Strict Section Timers. Finish your current section first.")
-            }
-            return
-        }
         val firstQIndex = state.testWithQuestions?.questions?.indexOfFirst {
             it.sectionName.equals(targetSec, ignoreCase = true)
         } ?: -1
@@ -614,53 +504,8 @@ class TakeMockTestViewModel @Inject constructor(
 
     fun advanceToNextSection() {
         val state = _uiState.value
-        if (!state.strictSectionTimers) {
-            val nextIdx = (state.activeSectionIndex + 1).takeIf { it < state.sectionNames.size } ?: return
-            selectSection(nextIdx)
-            return
-        }
-        val currentSec = state.activeSectionName
-        val newLocked = state.lockedSections + currentSec
-        val nextSecIdx = state.sectionNames.indices.firstOrNull { idx ->
-            val candidate = state.sectionNames[idx]
-            candidate !in newLocked && (state.sectionRemainingSeconds[candidate] ?: 0) > 0
-        } ?: return
-
-        val nextSecName = state.sectionNames[nextSecIdx]
-        val questions = state.testWithQuestions?.questions.orEmpty()
-        val nextQIdx = questions.indexOfFirst { it.sectionName.equals(nextSecName, ignoreCase = true) }
-            .takeIf { it >= 0 } ?: state.currentQuestionIndex
-
-        val previousQ = state.currentQuestion
-        val updatedQuestions = questions.mapIndexed { idx, q ->
-            if (idx == nextQIdx && !q.isVisited) q.copy(isVisited = true) else q
-        }
-        val destUpdated = updatedQuestions.getOrNull(nextQIdx)
-
-        pendingLocalMutations.incrementAndGet()
-        _uiState.update { cur ->
-            cur.copy(
-                testWithQuestions = cur.testWithQuestions?.copy(questions = updatedQuestions),
-                lockedSections = newLocked,
-                activeSectionIndex = nextSecIdx,
-                currentQuestionIndex = nextQIdx,
-                actionMessage = "Locked \"$currentSec\" and switched to \"$nextSecName\"."
-            )
-        }
-        viewModelScope.launch {
-            try {
-                persistenceMutex.withLock {
-                    if (previousQ != null) {
-                        repository.updateQuestionTimingAndVisit(previousQ.id, previousQ.timeSpentSeconds, true)
-                    }
-                    if (destUpdated != null) {
-                        repository.updateQuestionTimingAndVisit(destUpdated.id, destUpdated.timeSpentSeconds, true)
-                    }
-                }
-            } finally {
-                pendingLocalMutations.decrementAndGet()
-            }
-        }
+        val nextIdx = (state.activeSectionIndex + 1).takeIf { it < state.sectionNames.size } ?: return
+        selectSection(nextIdx)
     }
 
     fun selectQuestion(index: Int) {

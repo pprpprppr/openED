@@ -533,11 +533,7 @@ fun CourseWorkspaceScreen(
             }
 
             if (uiState.showRefineSheet) {
-                val domain = AcademicDomainClassifier.detectAcademicDomain(
-                    topic = uiState.pathWithModules?.studyPath?.topic.orEmpty(),
-                    courseTitle = uiState.pathWithModules?.studyPath?.title.orEmpty(),
-                    chapterTitle = currentChapter?.title.orEmpty()
-                )
+                val domain = AcademicDomainClassifier.resolveStudyPathDomain(uiState.pathWithModules?.studyPath)
                 InlineRefineBottomSheet(
                     selectedSnippet = uiState.refineSnippet.orEmpty(),
                     isRefining = uiState.isRefining,

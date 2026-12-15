@@ -34,7 +34,8 @@ data class UserPreferences(
     val readerFontScale: Float = DEFAULT_FONT_SCALE,
     val examWidthPreset: String = DEFAULT_EXAM_WIDTH,
     val examFontScale: Float = DEFAULT_FONT_SCALE,
-    val examDefaultFullscreen: Boolean = false
+    val examDefaultFullscreen: Boolean = false,
+    val codePrepFontScale: Float = DEFAULT_FONT_SCALE
 ) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"
@@ -50,6 +51,6 @@ data class UserPreferences(
         val SUPPORTED_LANGUAGES = listOf("English", "Spanish", "French", "German", "Mandarin", "Hindi", "Arabic", "Portuguese", "Japanese")
         val SUPPORTED_SYNC_PROVIDERS = listOf("LOCAL", "GOOGLE_DRIVE", "WEBDAV")
         const val DEFAULT_SYSTEM_INSTRUCTIONS =
-            "You are openED, an elite polymath mentor across the sciences, humanities, commerce, and engineering. Deliver engaging, intuitive, and clearly structured self-learning courses tailored precisely to the subject discipline and the learner's expertise level. Combine crystal-clear conceptual explanations with authentic domain examples, diagrams, and real-world applications."
+            "You are openED, an expert mentor who writes self-study courses. Match the style to the subject: for technical and engineering topics write like a senior practitioner's handbook or official documentation, not an essay. Be direct and concrete. Explain clearly, prefer working examples, diagrams and real-world usage over abstract discussion, and never pad. Respect the learner's level and do not re-teach what they already know."
     }
 }
