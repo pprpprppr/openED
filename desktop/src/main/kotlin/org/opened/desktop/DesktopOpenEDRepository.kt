@@ -2648,7 +2648,7 @@ class DesktopOpenEDRepository(
                 formatVersion = BackupBundle.CURRENT_FORMAT_VERSION,
                 version = 3,
                 exportedAt = System.currentTimeMillis(),
-                appVersion = "1.16.3",
+                appVersion = "1.17.0",
                 studyPaths = conn.prepareStatement("SELECT * FROM study_paths").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPath()) } } },
                 modules = conn.prepareStatement("SELECT * FROM modules").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toModule()) } } },
                 chapters = conn.prepareStatement("SELECT * FROM chapters").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toChapter()) } } },
