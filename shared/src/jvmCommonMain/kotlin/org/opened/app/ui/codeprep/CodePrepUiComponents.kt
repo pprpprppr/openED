@@ -1101,19 +1101,17 @@ fun CodePrepReferenceSolutionCard(
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
     AppCard(borderColor = colors.info.copy(alpha = 0.55f)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SectionHeader(title = "Reference Solution")
-            AppButton(
-                text = "Load into Editor",
-                onClick = onLoadSolutionToEditor,
-                variant = AppButtonVariant.OUTLINED,
-                compactHeight = true
-            )
-        }
+        SectionHeader(
+            title = "Reference Solution",
+            action = {
+                AppButton(
+                    text = "Load into Editor",
+                    onClick = onLoadSolutionToEditor,
+                    variant = AppButtonVariant.OUTLINED,
+                    compactHeight = true
+                )
+            }
+        )
         Spacer(modifier = Modifier.height(spacing.xs))
         CodeBlockView(
             code = question.referenceSolution,

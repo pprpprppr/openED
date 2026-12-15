@@ -872,6 +872,7 @@ private fun CodePrepPromptAndFeedbackPane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CodePrepEditorPane(
     uiState: CodePrepPlaygroundUiState,
@@ -909,13 +910,13 @@ private fun CodePrepEditorPane(
     }
 
     Column(modifier = modifier.background(colors.background)) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.header)
                 .padding(horizontal = spacing.md, vertical = spacing.xs),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(spacing.xs)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

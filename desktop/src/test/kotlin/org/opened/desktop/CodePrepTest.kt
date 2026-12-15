@@ -647,12 +647,16 @@ class CodePrepTest {
             pumpUntil { texts ->
                 texts.any { it.contains("Complete K8s Replicas") } &&
                     texts.contains("Validate Answer") &&
+                    texts.contains("Next Question") &&
                     texts.contains("Local Runtime Sandbox (Opt-in)")
             }
 
             // Can jump directly to Q2 without validating Q1 first (no question locking)
             runOnSwingEdt { clickSemanticsNode(host) { it == "Next Question" } }
-            pumpUntil { texts -> texts.any { it.contains("List Pod Services") } }
+            pumpUntil { texts ->
+                texts.any { it.contains("List Pod Services") } &&
+                    texts.contains("Validate Answer")
+            }
 
             // Validate Q2 -> SQLite sandbox + AI passes and shows Short Explanation
             runOnSwingEdt { clickSemanticsNode(host) { it == "Validate Answer" } }
@@ -662,7 +666,10 @@ class CodePrepTest {
 
             // Jump back to Q1 via Navigator palette, reveal solution, load into editor, validate, then finish
             runOnSwingEdt { clickSemanticsNode(host) { it == "1" } }
-            pumpUntil { texts -> texts.any { it.contains("Complete K8s Replicas") } }
+            pumpUntil { texts ->
+                texts.any { it.contains("Complete K8s Replicas") } &&
+                    texts.contains("Reveal Solution")
+            }
             runOnSwingEdt { clickSemanticsNode(host) { it == "Reveal Solution" } }
             pumpUntil { texts -> texts.contains("Load into Editor") }
             runOnSwingEdt {
@@ -691,8 +698,9 @@ class CodePrepTest {
                 selectedSolutionText.trimStart().startsWith("1\n")
             )
             runOnSwingEdt { clickSemanticsNode(host) { it == "Load into Editor" } }
+            pumpUntil { texts -> texts.contains("Validate Answer") }
             runOnSwingEdt { clickSemanticsNode(host) { it == "Validate Answer" } }
-            pumpUntil { texts -> texts.contains("Passed") }
+            pumpUntil { texts -> texts.contains("Passed") && texts.contains("Finish Session") }
 
             runOnSwingEdt { clickSemanticsNode(host) { it == "Finish Session" } }
             pumpUntil { texts ->
