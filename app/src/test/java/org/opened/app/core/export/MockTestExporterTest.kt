@@ -223,4 +223,23 @@ class MockTestExporterTest {
         assertFalse(html.contains("canAccessQuestion"))
         assertFalse(html.contains("ICONS.lock"))
     }
+
+    @Test
+    fun generateInteractiveHtmlIncludesPauseAndResumeControlsWithPersistence() {
+        val test = sampleTest()
+        val questions = sampleQuestions(4)
+
+        val html = MockTestExporter.generateInteractiveHtml(test, questions)
+
+        assertTrue(html.contains("id=\"pause-btn\""))
+        assertTrue(html.contains("function togglePause()"))
+        assertTrue(html.contains("paused: state.paused"))
+        assertTrue(html.contains("if (typeof p.paused === 'boolean' && !state.submitted) state.paused = p.paused;"))
+        assertTrue(html.contains("Exam Paused"))
+        assertTrue(html.contains("id=\"resume-overlay-btn\""))
+        assertTrue(html.contains("id=\"paused-submit-btn\""))
+        assertTrue(html.contains("if (state.submitted || state.paused) return;"))
+        assertTrue(html.contains("if (state.paused && !state.submitted) return;"))
+        assertTrue(html.contains(".timer-pill.paused"))
+    }
 }

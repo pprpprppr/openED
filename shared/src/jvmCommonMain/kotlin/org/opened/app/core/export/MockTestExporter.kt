@@ -16,7 +16,7 @@ import java.util.Locale
 /**
  * Shared cross-platform Mock Exam exporter generating:
  * 1. Printable multi-page PDF-1.4 document (Question Paper + trailing Answer Key & Explanations pages).
- * 2. Self-contained offline-ready Interactive HTML5 Exam Web App (timer, negative marking, section tabs,
+ * 2. Self-contained offline-ready Interactive HTML5 Exam Web App (timer, pause/resume, negative marking, section tabs,
  *    NTA 5-state palette, instant grading & explanations, and @media print support).
  */
 object MockTestExporter {
@@ -409,7 +409,7 @@ object MockTestExporter {
 
     /**
      * Generates a single-file offline-ready interactive HTML5 CBT exam simulator with:
-     * - Countdown timer & free cross-section question navigation
+     * - Countdown timer with pause/resume & free cross-section question navigation
      * - Negative marking & sectional cutoff scoring
      * - NTA 5-state palette
      * - Single & multi-select question handling
@@ -532,6 +532,22 @@ object MockTestExporter {
   }
   .timer-pill.low { color: var(--red); border-color: var(--red); background: var(--red-bg); }
   .timer-pill.muted { color: var(--muted); border-color: var(--border); background: var(--surface-2); }
+  .timer-pill.paused { color: var(--amber); border-color: var(--amber); background: var(--amber-bg); }
+  .layout.paused-layout { grid-template-columns: minmax(0, 1fr); }
+  .pause-card {
+    max-width: 440px; margin: 24px auto; padding: 28px 24px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .pause-icon-ring {
+    width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber);
+  }
+  .pause-icon-ring .svg-ic { width: 26px; height: 26px; }
+  .pause-card h2 { margin: 0; font-size: 20px; }
+  .pause-card p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+  .pause-badges { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .pause-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 6px; }
+  .pause-actions button { width: 100%; }
 
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 16px; max-width: 1320px; width: 100%; margin: 16px auto; padding: 0 18px 40px; }
   .layout > div { min-width: 0; }
@@ -674,6 +690,7 @@ object MockTestExporter {
   </div>
   <div class="header-actions">
     <button id="global-timer-pill" type="button" class="timer-pill" title="Click to show or hide timer"></button>
+    <button id="pause-btn" type="button" title="Pause exam" aria-label="Pause exam" aria-pressed="false"></button>
     <span id="section-timer-pill" class="timer-pill" style="display:none;"></span>
     <button id="font-btn" type="button" aria-expanded="false" aria-controls="font-menu" title="Adjust text size">Aa 100%</button>
     <button id="theme-btn" type="button" class="icon-btn" title="Switch Light / Dark theme" aria-label="Switch theme"></button>
@@ -712,6 +729,8 @@ object MockTestExporter {
 
   const ICONS = {
     clock: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>',
+    pause: '<svg class="svg-ic" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+    play: '<svg class="svg-ic" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
     eyeOff: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.8 21.8 0 0 1 5.06-5.94"/><path d="M1 1l22 22"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/></svg>',
     flag: '<svg class="svg-ic" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
     sun: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
@@ -722,6 +741,7 @@ object MockTestExporter {
   const state = {
     current: 0,
     submitted: false,
+    paused: false,
     answers: {},
     flagged: new Set(),
     visited: new Set([0]),
@@ -755,6 +775,7 @@ object MockTestExporter {
         if (typeof p.sectionIndex === 'number' && p.sectionIndex >= 0) state.sectionIndex = p.sectionIndex;
         if (typeof p.sectionRemaining === 'number' && p.sectionRemaining > 0) state.sectionRemaining = p.sectionRemaining;
         if (typeof p.submitted === 'boolean') state.submitted = p.submitted;
+        if (typeof p.paused === 'boolean' && !state.submitted) state.paused = p.paused;
         if (typeof p.fontScaleIndex === 'number' && fontScales[p.fontScaleIndex]) state.fontScaleIndex = p.fontScaleIndex;
       }
     }
@@ -765,6 +786,7 @@ object MockTestExporter {
       localStorage.setItem(examStorageKey, JSON.stringify({
         current: state.current,
         submitted: state.submitted,
+        paused: state.paused,
         answers: state.answers,
         flagged: Array.from(state.flagged),
         visited: Array.from(state.visited),
@@ -778,12 +800,14 @@ object MockTestExporter {
 
   const titleEl = document.getElementById('exam-title');
   const subEl = document.getElementById('exam-subtitle');
+  const layoutEl = document.querySelector('.layout');
   const qCard = document.getElementById('question-card');
   const palEl = document.getElementById('palette-sidebar');
   const backdropEl = document.getElementById('drawer-backdrop');
   const mobileDockEl = document.getElementById('mobile-dock');
   const resCard = document.getElementById('results-card');
   const timerPill = document.getElementById('global-timer-pill');
+  const pauseBtn = document.getElementById('pause-btn');
   const secTimerPill = document.getElementById('section-timer-pill');
   const themeBtn = document.getElementById('theme-btn');
   const fontBtn = document.getElementById('font-btn');
@@ -897,13 +921,40 @@ object MockTestExporter {
   function updateTimersUi() {
     const critical = state.timeRemaining <= 120;
     const visible = critical || !state.hideTimer;
-    timerPill.innerHTML = (visible ? ICONS.clock + '<span>' + fmt(state.timeRemaining) + '</span>' : ICONS.eyeOff + '<span>Hidden</span>');
-    timerPill.className = 'timer-pill' + (critical ? ' low' : (state.hideTimer ? ' muted' : ''));
+    if (state.paused && !state.submitted) {
+      timerPill.innerHTML = ICONS.pause + '<span>' + (visible ? 'Paused • ' + fmt(state.timeRemaining) : 'Paused') + '</span>';
+      timerPill.className = 'timer-pill paused';
+    } else {
+      timerPill.innerHTML = (visible ? ICONS.clock + '<span>' + fmt(state.timeRemaining) + '</span>' : ICONS.eyeOff + '<span>Hidden</span>');
+      timerPill.className = 'timer-pill' + (critical ? ' low' : (state.hideTimer ? ' muted' : ''));
+    }
+    if (pauseBtn) {
+      if (state.submitted) {
+        pauseBtn.style.display = 'none';
+      } else {
+        pauseBtn.style.display = '';
+        pauseBtn.innerHTML = state.paused ? (ICONS.play + '<span>Resume</span>') : (ICONS.pause + '<span>Pause</span>');
+        pauseBtn.className = state.paused ? 'primary' : '';
+        pauseBtn.title = state.paused ? 'Resume exam' : 'Pause exam';
+        pauseBtn.setAttribute('aria-label', state.paused ? 'Resume exam' : 'Pause exam');
+        pauseBtn.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
+      }
+    }
     secTimerPill.style.display = 'none';
     const mobileTimer = document.getElementById('mobile-timer-text');
     if (mobileTimer) {
       mobileTimer.textContent = visible ? fmt(state.timeRemaining) : 'Q' + (state.current + 1) + '/' + data.questions.length;
     }
+  }
+
+  function togglePause() {
+    if (state.submitted) return;
+    state.paused = !state.paused;
+    if (state.paused) {
+      setPaletteOpen(false);
+      setFontMenuOpen(false);
+    }
+    render();
   }
 
   function setPaletteOpen(open) {
@@ -982,6 +1033,7 @@ object MockTestExporter {
     if (!confirm('Reset answers and restart this practice exam?')) return;
     state.current = 0;
     state.submitted = false;
+    state.paused = false;
     state.answers = {};
     state.flagged = new Set();
     state.visited = new Set([0]);
@@ -996,7 +1048,7 @@ object MockTestExporter {
   }
 
   function render() {
-    state.visited.add(state.current);
+    if (!state.submitted && !state.paused) state.visited.add(state.current);
     syncThemeControls();
     updateTimersUi();
 
@@ -1010,6 +1062,43 @@ object MockTestExporter {
     const sel = new Set(state.answers[state.current] || []);
     const cor = new Set(q.correctIndices || []);
     const answeredCount = Object.keys(state.answers).filter(k => (state.answers[k] || []).length > 0).length;
+
+    if (state.paused && !state.submitted) {
+      setPaletteOpen(false);
+      setFontMenuOpen(false);
+      if (layoutEl) layoutEl.classList.add('paused-layout');
+      palEl.style.display = 'none';
+      mobileDockEl.style.display = 'none';
+      const critical = state.timeRemaining <= 120;
+      const visible = critical || !state.hideTimer;
+      const pausedMsg = visible
+        ? ('Timer paused at ' + fmt(state.timeRemaining) + '. Questions are hidden until you resume.')
+        : 'Your timer is paused. Questions are hidden until you resume.';
+      let pauseHtml = '<div class="pause-card">';
+      pauseHtml += '<div class="pause-icon-ring">' + ICONS.pause + '</div>';
+      pauseHtml += '<h2>Exam Paused</h2>';
+      pauseHtml += '<p>' + esc(pausedMsg) + '</p>';
+      pauseHtml += '<div class="pause-badges">';
+      pauseHtml += '<span class="badge accent">Answered ' + answeredCount + ' / ' + data.questions.length + '</span>';
+      if (state.flagged.size > 0) pauseHtml += '<span class="badge amber">' + state.flagged.size + ' Flagged</span>';
+      pauseHtml += '</div>';
+      pauseHtml += '<div class="pause-actions">';
+      pauseHtml += '<button type="button" class="primary" id="resume-overlay-btn">' + ICONS.play + '<span>Resume Exam</span></button>';
+      pauseHtml += '<button type="button" class="ghost" id="paused-submit-btn">Submit Exam</button>';
+      pauseHtml += '</div></div>';
+      qCard.innerHTML = pauseHtml;
+      const resumeOverlayBtn = document.getElementById('resume-overlay-btn');
+      if (resumeOverlayBtn) resumeOverlayBtn.onclick = togglePause;
+      const pausedSubmitBtn = document.getElementById('paused-submit-btn');
+      if (pausedSubmitBtn) pausedSubmitBtn.onclick = () => { if (confirm('Submit mock exam now?')) finishExam(); };
+      updateTimersUi();
+      saveState();
+      return;
+    }
+
+    if (layoutEl) layoutEl.classList.remove('paused-layout');
+    palEl.style.display = '';
+    mobileDockEl.style.display = '';
 
     let html = '';
     if (ranges.length) {
@@ -1195,6 +1284,7 @@ object MockTestExporter {
 
   function finishExam() {
     if (state.submitted) return;
+    state.paused = false;
     state.submitted = true;
     render();
   }
@@ -1233,7 +1323,9 @@ object MockTestExporter {
     if (state.timeRemaining <= 120) return;
     state.hideTimer = !state.hideTimer;
     updateTimersUi();
+    if (state.paused && !state.submitted) render();
   };
+  if (pauseBtn) pauseBtn.onclick = togglePause;
   backdropEl.onclick = () => setPaletteOpen(false);
   document.getElementById('print-btn').onclick = () => { buildPrintSheet(); window.print(); };
   submitBtn.onclick = () => { if (confirm('Submit mock exam now?')) finishExam(); };
@@ -1252,6 +1344,7 @@ object MockTestExporter {
       state.fontScaleIndex = defaultFontScaleIndex;
       syncThemeControls(); saveState(); return;
     }
+    if (state.paused && !state.submitted) return;
     if (e.key === 'ArrowRight' || e.key === 'n' || e.key === 'N') {
       if (state.current < data.questions.length - 1) { state.current++; render(); }
     } else if (e.key === 'ArrowLeft' || e.key === 'p' || e.key === 'P') {
@@ -1275,7 +1368,7 @@ object MockTestExporter {
   });
 
   setInterval(() => {
-    if (state.submitted) return;
+    if (state.submitted || state.paused) return;
     state.timeRemaining = Math.max(0, state.timeRemaining - 1);
     if (state.timeRemaining === 0) finishExam();
     else {
