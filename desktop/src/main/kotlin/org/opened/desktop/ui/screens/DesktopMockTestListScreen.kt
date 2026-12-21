@@ -2,9 +2,14 @@ package org.opened.desktop.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,6 +93,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -158,11 +164,20 @@ import org.opened.app.ui.platform.rememberPlatformFileExporter
 import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.theme.ExamWidthPreset
 import org.opened.desktop.ui.LocalDesktopLayoutController
+import org.opened.desktop.ui.components.DesktopContentHorizontalPadding
+import org.opened.desktop.ui.components.DesktopContentMaxWidth
+import org.opened.desktop.ui.components.DesktopContentVerticalPadding
+import org.opened.desktop.ui.components.DesktopCourseFilterOption
+import org.opened.desktop.ui.components.DesktopHoverIconButton
+import org.opened.desktop.ui.components.DesktopSearchableCourseDropdown
 import org.opened.desktop.ui.components.DesktopTextSizeMenuButton
 import org.opened.desktop.ui.components.DesktopTextSizeSection
+import org.opened.desktop.ui.components.DesktopTooltipBox
 import org.opened.desktop.ui.components.formatRemainingClock
 import org.opened.desktop.ui.components.handleDesktopFontZoomKeyEvent
+import org.opened.desktop.ui.components.pluralize
 import org.opened.desktop.ui.components.sanitizeDisplayExamText
+import org.opened.desktop.ui.components.shortenDisplayTitle
 import org.opened.desktop.ui.formatTextScalePercent
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -243,16 +258,23 @@ fun DesktopMockTestListScreen(
     val categoryOptions = remember(uiState.allMockTests) {
         val total = uiState.allMockTests.size
         val allLabel = if (total > 0) "All ($total)" else "All"
-        listOf(SelectionChipOption<ExamCategory?>(null, allLabel)) +
+        listOf(Triple<ExamCategory?, String, Int>(null, allLabel, total)) +
             ExamCategory.entries.map { cat ->
                 val count = uiState.allMockTests.count { it.examCategory == cat }
                 val base = cat.displayName.split(" ")[0]
-                SelectionChipOption<ExamCategory?>(cat, if (count > 0) "$base ($count)" else base)
+                Triple(cat, if (count > 0) "$base ($count)" else base, count)
             }
     }
-    val courseOptions = remember(uiState.groupingPaths) {
-        listOf(SelectionChipOption<String?>(null, "All Courses")) +
-            uiState.groupingPaths.map { SelectionChipOption<String?>(it.studyPath.id, it.studyPath.topic.ifBlank { it.studyPath.title }) }
+    val courseDropdownOptions = remember(uiState.groupingPaths) {
+        listOf(DesktopCourseFilterOption(id = null, displayLabel = "All Courses", fullLabel = "All Courses")) +
+            uiState.groupingPaths.map { path ->
+                val raw = path.studyPath.topic.ifBlank { path.studyPath.title }
+                DesktopCourseFilterOption(
+                    id = path.studyPath.id,
+                    displayLabel = shortenDisplayTitle(raw, 44),
+                    fullLabel = sanitizeDisplayExamText(raw)
+                )
+            }
     }
 
     Scaffold(
@@ -267,10 +289,11 @@ fun DesktopMockTestListScreen(
         ) {
             AppTopBar(
                 title = "Exam Prep",
-                subtitle = uiState.course?.studyPath?.title ?: if (uiState.allMockTests.isNotEmpty()) {
-                    "${uiState.allMockTests.size} exams • ${completedTests.size} completed" +
-                        if (completedTests.isNotEmpty()) " • Avg $avgScore%" else ""
-                } else null,
+                subtitle = uiState.course?.studyPath?.title?.let { shortenDisplayTitle(it, 60) }
+                    ?: if (uiState.allMockTests.isNotEmpty()) {
+                        "${pluralize(uiState.allMockTests.size, "exam")} • ${completedTests.size} completed" +
+                            if (completedTests.isNotEmpty()) " • Avg $avgScore%" else ""
+                    } else null,
                 onNavigateBack = onNavigateBack,
                 actions = {
                     if (uiState.allMockTests.isNotEmpty()) {
@@ -284,122 +307,181 @@ fun DesktopMockTestListScreen(
                 }
             )
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(horizontal = spacing.xl),
-                contentPadding = PaddingValues(top = spacing.md, bottom = spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(spacing.md)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = DesktopContentHorizontalPadding),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (uiState.scoreTrend.isNotEmpty() || uiState.topicTrends.isNotEmpty()) {
-                    item(key = "dt_analytics") {
-                        ExamHubAnalyticsSection(
-                            scoreTrend = uiState.scoreTrend,
-                            topicTrends = uiState.topicTrends,
-                            totalFastGuesses = uiState.totalFastGuesses,
-                            avgSecondsPerQuestion = uiState.avgSecondsPerQuestion
-                        )
-                    }
-                }
-
-                if (uiState.allMockTests.isNotEmpty()) {
-                    item(key = "dt_filters") {
-                        AppCard(
-                            subtle = true,
-                            contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            SelectionChips(
-                                options = categoryOptions,
-                                isSelected = { it == uiState.selectedCategory },
-                                onSelect = viewModel::filterByCategory,
-                                scrollable = true
-                            )
-                            if (pathId.isBlank() && uiState.groupingPaths.size > 1) {
-                                SelectionChips(
-                                    options = courseOptions,
-                                    isSelected = { it == uiState.selectedCourseFilter },
-                                    onSelect = viewModel::filterByCourse,
-                                    scrollable = true
-                                )
-                            }
-                        }
-                    }
-                }
-
-                when {
-                    uiState.isLoading && uiState.mockTests.isEmpty() -> {
-                        item(key = "dt_loading") {
-                            Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    }
-                    groupedMockTests.isEmpty() -> {
-                        item(key = "dt_empty") {
-                            EmptyState(
-                                icon = Icons.AutoMirrored.Filled.Assignment,
-                                title = if (uiState.allMockTests.isEmpty()) "No Mock Exams Yet" else "No Matching Exams",
-                                description = if (uiState.allMockTests.isEmpty()) {
-                                    "Generate timed practice exams with 1 to ${MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST} questions tailored to any course or standard."
-                                } else {
-                                    "Try another category or course filter, or generate a new mock exam."
-                                },
-                                actionLabel = "New Mock Exam",
-                                actionIcon = Icons.Default.Add,
-                                onAction = { viewModel.openCreateDialog() }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = DesktopContentMaxWidth),
+                    contentPadding = PaddingValues(top = DesktopContentVerticalPadding, bottom = spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md)
+                ) {
+                    if (uiState.scoreTrend.isNotEmpty() || uiState.topicTrends.isNotEmpty()) {
+                        item(key = "dt_analytics") {
+                            ExamHubAnalyticsSection(
+                                scoreTrend = uiState.scoreTrend,
+                                topicTrends = uiState.topicTrends,
+                                totalFastGuesses = uiState.totalFastGuesses,
+                                avgSecondsPerQuestion = uiState.avgSecondsPerQuestion
                             )
                         }
                     }
-                    else -> {
-                        groupedMockTests.forEach { group ->
-                            val groupCompleted = group.tests.count { it.status == MockTestStatus.COMPLETED }
-                            val groupAvg = if (groupCompleted > 0) {
-                                group.tests.filter { it.status == MockTestStatus.COMPLETED }.map { it.score }.average().toInt()
-                            } else 0
-                            val isExpanded = expandedTopics[group.topicName] == true
 
-                            item(key = "grp_${group.topicName}") {
-                                DesktopTopicHeader(
-                                    group = group,
-                                    completedTests = groupCompleted,
-                                    avgScore = groupAvg,
-                                    isExpanded = isExpanded,
-                                    onToggle = { expandedTopics[group.topicName] = !isExpanded },
-                                    onNewTest = { viewModel.openCreateDialog(preselectedCourseId = group.pathId) }
-                                )
-                            }
-
-                            if (isExpanded) {
-                                val rows = group.tests.chunked(2)
-                                items(rows.size, key = { idx -> "row_${group.topicName}_$idx" }) { rowIndex ->
-                                    val rowItems = rows[rowIndex]
+                    if (uiState.allMockTests.isNotEmpty()) {
+                        item(key = "dt_filters") {
+                            AppCard(
+                                subtle = true,
+                                contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.xs),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(spacing.md)
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        rowItems.forEach { test ->
-                                            val course = uiState.groupingPaths.find { it.studyPath.id == test.pathId }
-                                            val savedCount = uiState.savedQuestionCounts[test.id] ?: test.totalQuestions
-                                            DesktopMockTestCard(
-                                                test = test,
-                                                savedCount = savedCount,
-                                                courseName = course?.studyPath?.topic,
-                                                testCost = uiState.testCosts[test.id],
-                                                onTakeTest = { onTakeTest(test.id) },
-                                                onViewResult = { onViewResult(test.id) },
-                                                onResumeGeneration = { viewModel.resumeMockTest(test.id) },
-                                                onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
-                                                onExportPdf = {
-                                                    viewModel.prepareExport(test.id, MockTestExportFormat.PDF, launchFileExport)
-                                                },
-                                                onExportHtml = {
-                                                    viewModel.prepareExport(test.id, MockTestExportFormat.HTML, launchFileExport)
-                                                },
-                                                onDelete = { testPendingDelete = test },
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                        categoryOptions.forEach { (cat, label, count) ->
+                                            val isSelected = cat == uiState.selectedCategory
+                                            val isEmpty = cat != null && count == 0 && !isSelected
+                                            Surface(
+                                                onClick = { viewModel.filterByCategory(cat) },
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isSelected) colors.primarySoft else colors.surface,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isSelected) colors.primary.copy(alpha = 0.55f)
+                                                    else colors.borderStrong.copy(alpha = 0.35f)
+                                                ),
+                                                modifier = Modifier
+                                                    .height(30.dp)
+                                                    .alpha(if (isEmpty) 0.45f else 1f)
+                                            ) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        color = if (isSelected) colors.primary else colors.textPrimary,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
                                         }
-                                        if (rowItems.size == 1) {
-                                            Spacer(modifier = Modifier.weight(1f))
+                                    }
+
+                                    if (pathId.isBlank() && uiState.groupingPaths.size > 1) {
+                                        Spacer(modifier = Modifier.width(spacing.md))
+                                        DesktopSearchableCourseDropdown(
+                                            options = courseDropdownOptions,
+                                            selectedId = uiState.selectedCourseFilter,
+                                            onSelect = viewModel::filterByCourse
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    when {
+                        uiState.isLoading && uiState.mockTests.isEmpty() -> {
+                            item(key = "dt_loading") {
+                                Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator()
+                                }
+                            }
+                        }
+                        groupedMockTests.isEmpty() -> {
+                            item(key = "dt_empty") {
+                                EmptyState(
+                                    icon = Icons.AutoMirrored.Filled.Assignment,
+                                    title = if (uiState.allMockTests.isEmpty()) "No Mock Exams Yet" else "No Matching Exams",
+                                    description = if (uiState.allMockTests.isEmpty()) {
+                                        "Generate timed practice exams with 1 to ${MockTestBatchPlanner.MAX_QUESTIONS_PER_TEST} questions tailored to any course or standard."
+                                    } else {
+                                        "Try another category or course filter, or generate a new mock exam."
+                                    },
+                                    actionLabel = "New Mock Exam",
+                                    actionIcon = Icons.Default.Add,
+                                    onAction = { viewModel.openCreateDialog() }
+                                )
+                            }
+                        }
+                        else -> {
+                            groupedMockTests.forEach { group ->
+                                val groupCompleted = group.tests.count { it.status == MockTestStatus.COMPLETED }
+                                val groupAvg = if (groupCompleted > 0) {
+                                    group.tests.filter { it.status == MockTestStatus.COMPLETED }.map { it.score }.average().toInt()
+                                } else 0
+                                val isExpanded = expandedTopics[group.topicName] == true
+
+                                item(key = "grp_${group.topicName}") {
+                                    DesktopTopicHeader(
+                                        group = group,
+                                        completedTests = groupCompleted,
+                                        avgScore = groupAvg,
+                                        isExpanded = isExpanded,
+                                        onToggle = { expandedTopics[group.topicName] = !isExpanded },
+                                        onNewTest = { viewModel.openCreateDialog(preselectedCourseId = group.pathId) }
+                                    )
+                                }
+
+                                if (isExpanded) {
+                                    val titleCounts = group.tests.groupingBy { it.title.trim().lowercase() }.eachCount()
+                                    val titleSeen = mutableMapOf<String, Int>()
+                                    val labeledTests = group.tests.map { test ->
+                                        val key = test.title.trim().lowercase()
+                                        val occurrence = (titleSeen[key] ?: 0) + 1
+                                        titleSeen[key] = occurrence
+                                        val totalWithSameTitle = titleCounts[key] ?: 1
+                                        val displayTitle = if (totalWithSameTitle > 1) {
+                                            "${shortenDisplayTitle(test.title, 58)} • Mock #$occurrence"
+                                        } else {
+                                            shortenDisplayTitle(test.title, 64)
+                                        }
+                                        test to displayTitle
+                                    }
+                                    val rows = labeledTests.chunked(2)
+                                    items(rows.size, key = { idx -> "row_${group.topicName}_$idx" }) { rowIndex ->
+                                        val rowItems = rows[rowIndex]
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(spacing.md)
+                                        ) {
+                                            rowItems.forEach { (test, displayTitle) ->
+                                                val savedCount = uiState.savedQuestionCounts[test.id] ?: test.totalQuestions
+                                                DesktopMockTestCard(
+                                                    test = test,
+                                                    displayTitle = displayTitle,
+                                                    savedCount = savedCount,
+                                                    testCost = uiState.testCosts[test.id],
+                                                    onTakeTest = { onTakeTest(test.id) },
+                                                    onViewResult = { onViewResult(test.id) },
+                                                    onResumeGeneration = { viewModel.resumeMockTest(test.id) },
+                                                    onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
+                                                    onExportPdf = {
+                                                        viewModel.prepareExport(test.id, MockTestExportFormat.PDF, launchFileExport)
+                                                    },
+                                                    onExportHtml = {
+                                                        viewModel.prepareExport(test.id, MockTestExportFormat.HTML, launchFileExport)
+                                                    },
+                                                    onDelete = { testPendingDelete = test },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            if (rowItems.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }
@@ -476,6 +558,11 @@ private fun DesktopTopicHeader(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val displayGroupTitle = remember(group.topicName) { shortenDisplayTitle(group.topicName, 84) }
+    val fullGroupTooltip = remember(group.topicName) { sanitizeDisplayExamText(group.topicName) }
+    val newTestInteraction = remember { MutableInteractionSource() }
+    val newTestHovered by newTestInteraction.collectIsHoveredAsState()
+
     AppCard(
         onClick = onToggle,
         subtle = true,
@@ -494,28 +581,56 @@ private fun DesktopTopicHeader(
                     tint = colors.primary
                 )
                 Spacer(modifier = Modifier.width(spacing.xs))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    DesktopTooltipBox(tooltip = if (fullGroupTooltip != displayGroupTitle || fullGroupTooltip.length > 60) fullGroupTooltip else "") {
+                        Text(
+                            text = displayGroupTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        text = group.topicName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                    Text(
-                        text = "${group.tests.size} test(s)" +
+                        text = pluralize(group.tests.size, "test") +
                             (if (completedTests > 0) " • $completedTests done • Avg $avgScore%" else ""),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textMuted
                     )
                 }
             }
-            AppButton(
-                text = "New Test",
+            Spacer(modifier = Modifier.width(spacing.sm))
+            Surface(
                 onClick = onNewTest,
-                variant = AppButtonVariant.TONAL,
-                leadingIcon = Icons.Default.Add,
-                compactHeight = true
-            )
+                shape = RoundedCornerShape(8.dp),
+                color = if (newTestHovered) colors.primarySoft else Color.Transparent,
+                border = BorderStroke(
+                    1.dp,
+                    if (newTestHovered) colors.primary.copy(alpha = 0.55f) else colors.borderStrong.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.height(30.dp).hoverable(newTestInteraction)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = if (newTestHovered) colors.primary else colors.textMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "New Test",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (newTestHovered) colors.primary else colors.textPrimary,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -523,8 +638,8 @@ private fun DesktopTopicHeader(
 @Composable
 private fun DesktopMockTestCard(
     test: MockTestEntity,
+    displayTitle: String = shortenDisplayTitle(test.title, 64),
     savedCount: Int = test.totalQuestions,
-    courseName: String?,
     testCost: TestCostBreakdown? = null,
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
@@ -555,121 +670,148 @@ private fun DesktopMockTestCard(
         MockTestStatus.PARTIAL -> "Partial ($savedCount/${test.totalQuestions})"
         MockTestStatus.NOT_STARTED -> if (test.totalQuestions == 0) "Needs setup" else "Ready"
     }
+    val primaryLabel = when (test.status) {
+        MockTestStatus.COMPLETED -> "View Solutions"
+        MockTestStatus.GENERATING, MockTestStatus.PARTIAL -> "Resume Generation"
+        MockTestStatus.IN_PROGRESS -> "Resume Exam"
+        MockTestStatus.NOT_STARTED -> "Start Exam"
+    }
+    val primaryAction = when (test.status) {
+        MockTestStatus.COMPLETED -> onViewResult
+        MockTestStatus.GENERATING, MockTestStatus.PARTIAL -> onResumeGeneration
+        else -> onTakeTest
+    }
 
-    AppCard(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppBadge(text = test.examCategory.displayName.split(" ")[0])
-                AppBadge(text = statusLabel, color = statusColor)
-                val decodedPattern = remember(test.examPatternJson) {
-                    ExamPatternCatalog.decodePattern(test.examPatternJson)
-                }
-                if (decodedPattern != null && (decodedPattern.hasNegativeMarking() || kotlin.math.abs(decodedPattern.defaultPositiveMarks - 1.0f) >= 0.005f)) {
-                    val negPart = if (decodedPattern.defaultNegativeMarks > 0f) {
-                        "-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}"
-                    } else "-0"
-                    AppBadge(
-                        text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/$negPart",
-                        color = colors.secondary
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    ContextMenuArea(
+        items = {
+            buildList {
+                add(ContextMenuItem(primaryLabel, primaryAction))
+                add(ContextMenuItem("Regen Questions", onRegenerate))
                 if (savedCount > 0) {
-                    AppIconButton(
-                        icon = Icons.Default.PictureAsPdf,
-                        contentDescription = "Export Printable PDF",
-                        onClick = onExportPdf,
-                        tint = colors.primary
-                    )
-                    AppIconButton(
-                        icon = Icons.Default.OpenInBrowser,
-                        contentDescription = "Export Browser Exam",
-                        onClick = onExportHtml,
-                        tint = colors.secondary
-                    )
+                    add(ContextMenuItem("Export PDF", onExportPdf))
+                    add(ContextMenuItem("Export HTML", onExportHtml))
                 }
-                AppIconButton(
-                    icon = Icons.Default.DeleteOutline,
-                    contentDescription = "Delete Exam",
-                    onClick = onDelete,
-                    tint = colors.textMuted
-                )
+                add(ContextMenuItem("Delete", onDelete))
             }
         }
+    ) {
+        AppCard(modifier = modifier) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppBadge(text = test.examCategory.displayName.split(" ")[0])
+                    AppBadge(text = statusLabel, color = statusColor)
+                    val decodedPattern = remember(test.examPatternJson) {
+                        ExamPatternCatalog.decodePattern(test.examPatternJson)
+                    }
+                    if (decodedPattern != null && (decodedPattern.hasNegativeMarking() || kotlin.math.abs(decodedPattern.defaultPositiveMarks - 1.0f) >= 0.005f)) {
+                        val negPart = if (decodedPattern.defaultNegativeMarks > 0f) {
+                            "-${formatExamMarksShort(decodedPattern.defaultNegativeMarks)}"
+                        } else "-0"
+                        AppBadge(
+                            text = "+${formatExamMarksShort(decodedPattern.defaultPositiveMarks)}/$negPart",
+                            color = colors.secondary
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (savedCount > 0) {
+                        DesktopHoverIconButton(
+                            icon = Icons.Default.PictureAsPdf,
+                            contentDescription = "Export Printable PDF",
+                            onClick = onExportPdf
+                        )
+                        DesktopHoverIconButton(
+                            icon = Icons.Default.OpenInBrowser,
+                            contentDescription = "Export Browser Exam",
+                            onClick = onExportHtml
+                        )
+                    }
+                    DesktopHoverIconButton(
+                        icon = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete Exam",
+                        hoverTint = colors.danger,
+                        onClick = onDelete
+                    )
+                }
+            }
 
-        Text(
-            text = test.title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+            DesktopTooltipBox(tooltip = if (test.title.length > 52) sanitizeDisplayExamText(test.title) else "") {
+                Text(
+                    text = displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-        Spacer(modifier = Modifier.height(spacing.xxs))
+            Spacer(modifier = Modifier.height(spacing.xxs))
 
-        val costSuffix = if (testCost != null && testCost.totalTokens > 0L) {
-            " • ${AiCostAggregator.formatTokens(testCost.totalTokens)} tok (${AiCostAggregator.formatUsd(testCost.estimatedCostUsd)})"
-        } else ""
-        Text(
-            text = "${test.totalQuestions} Qs • ${test.timeLimitMinutes}m" +
-                (if (!courseName.isNullOrBlank()) " • $courseName" else "") +
-                " • ${sdf.format(Date(test.createdAt))}$costSuffix",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(spacing.sm))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm)
-        ) {
-            AppButton(
-                text = "Regen",
-                onClick = onRegenerate,
-                variant = AppButtonVariant.OUTLINED,
-                leadingIcon = Icons.Default.Refresh,
-                compactHeight = true
+            val costSuffix = if (testCost != null && testCost.totalTokens > 0L) {
+                " • ${AiCostAggregator.formatTokens(testCost.totalTokens)} tok (${AiCostAggregator.formatUsd(testCost.estimatedCostUsd)})"
+            } else ""
+            // Parent group title intentionally omitted so dates never clip
+            Text(
+                text = "${test.totalQuestions} Qs • ${test.timeLimitMinutes}m • ${sdf.format(Date(test.createdAt))}$costSuffix",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            when (test.status) {
-                MockTestStatus.COMPLETED -> {
-                    AppButton(
-                        text = "View Solutions",
-                        onClick = onViewResult,
-                        variant = AppButtonVariant.TONAL,
-                        compactHeight = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                MockTestStatus.GENERATING, MockTestStatus.PARTIAL -> {
-                    AppButton(
-                        text = "Resume Generation",
-                        onClick = onResumeGeneration,
-                        leadingIcon = Icons.Default.AutoAwesome,
-                        compactHeight = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                else -> {
-                    AppButton(
-                        text = if (test.status == MockTestStatus.IN_PROGRESS) "Resume Exam" else "Start Exam",
-                        onClick = onTakeTest,
-                        leadingIcon = Icons.Default.PlayArrow,
-                        compactHeight = true,
-                        modifier = Modifier.weight(1f)
-                    )
+
+            Spacer(modifier = Modifier.height(spacing.sm))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppButton(
+                    text = "Regen",
+                    onClick = onRegenerate,
+                    variant = AppButtonVariant.OUTLINED,
+                    leadingIcon = Icons.Default.Refresh,
+                    compactHeight = true
+                )
+                when (test.status) {
+                    MockTestStatus.COMPLETED -> {
+                        AppButton(
+                            text = "View Solutions",
+                            onClick = onViewResult,
+                            variant = AppButtonVariant.PRIMARY,
+                            compactHeight = true
+                        )
+                    }
+                    MockTestStatus.GENERATING, MockTestStatus.PARTIAL -> {
+                        AppButton(
+                            text = "Resume Generation",
+                            onClick = onResumeGeneration,
+                            leadingIcon = Icons.Default.AutoAwesome,
+                            variant = AppButtonVariant.PRIMARY,
+                            compactHeight = true
+                        )
+                    }
+                    else -> {
+                        AppButton(
+                            text = if (test.status == MockTestStatus.IN_PROGRESS) "Resume Exam" else "Start Exam",
+                            onClick = onTakeTest,
+                            leadingIcon = Icons.Default.PlayArrow,
+                            variant = AppButtonVariant.PRIMARY,
+                            compactHeight = true
+                        )
+                    }
                 }
             }
         }

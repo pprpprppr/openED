@@ -2,11 +2,13 @@ package org.opened.desktop.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,7 +30,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,13 +43,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +60,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,9 +68,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,7 +139,9 @@ import org.opened.app.ui.theme.CodeTextDark
 import org.opened.app.ui.theme.CodeBackgroundDark
 import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.components.DesktopPageHeader
+import org.opened.desktop.ui.components.DesktopSplitPaneDivider
 import org.opened.desktop.ui.components.DesktopTextSizeMenuButton
+import org.opened.desktop.ui.components.DesktopTooltipBox
 import org.opened.desktop.ui.components.formatRemainingClock
 import org.opened.desktop.ui.components.handleDesktopFontZoomKeyEvent
 
@@ -606,7 +617,8 @@ fun DesktopCodePrepPlaygroundScreen(
     val layoutController = LocalDesktopLayoutController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showNavigator by remember { mutableStateOf(true) }
+    var showNavigator by remember { mutableStateOf(false) }
+    var leftPaneFraction by remember { mutableFloatStateOf(0.40f) }
     val editorFocusRequester = remember { FocusRequester() }
     val baseDensity = LocalDensity.current
     val codePrepDensity = remember(baseDensity, layoutController.codePrepFontScale) {
@@ -667,6 +679,55 @@ fun DesktopCodePrepPlaygroundScreen(
                 },
                 actions = {
                     if (activeQuestion != null) {
+                        // Compact numbered challenge status pills directly in the header bar
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = spacing.xs)
+                        ) {
+                            uiState.questions.take(12).forEachIndexed { idx, q ->
+                                val isCurrent = idx == uiState.currentQuestionIndex
+                                val bg = when (q.validationStatus) {
+                                    CodePrepValidationStatus.PASSED -> colors.successSoft
+                                    CodePrepValidationStatus.ASSISTED -> colors.infoSoft
+                                    CodePrepValidationStatus.FAILED -> colors.dangerSoft
+                                    CodePrepValidationStatus.UNANSWERED -> colors.surfaceSubtle
+                                }
+                                val fg = when (q.validationStatus) {
+                                    CodePrepValidationStatus.PASSED -> colors.success
+                                    CodePrepValidationStatus.ASSISTED -> colors.info
+                                    CodePrepValidationStatus.FAILED -> colors.danger
+                                    CodePrepValidationStatus.UNANSWERED -> colors.textPrimary
+                                }
+                                val statusName = when (q.validationStatus) {
+                                    CodePrepValidationStatus.PASSED -> "Passed"
+                                    CodePrepValidationStatus.ASSISTED -> "Assisted Pass"
+                                    CodePrepValidationStatus.FAILED -> "Retry"
+                                    CodePrepValidationStatus.UNANSWERED -> "Open"
+                                }
+                                DesktopTooltipBox(tooltip = "Q${idx + 1}: ${q.title} ($statusName)") {
+                                    Surface(
+                                        onClick = { viewModel.selectQuestion(idx) },
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = bg,
+                                        border = BorderStroke(
+                                            width = if (isCurrent) 1.5.dp else 1.dp,
+                                            color = if (isCurrent) colors.primary else fg.copy(alpha = 0.35f)
+                                        ),
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "${idx + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = fg
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         AppButton(
                             text = if (uiState.isPaused) "Resume" else "Pause",
                             onClick = viewModel::togglePause,
@@ -692,6 +753,7 @@ fun DesktopCodePrepPlaygroundScreen(
                         AppButton(
                             text = if (uiState.isFinishing) "Finishing..." else "Finish Session",
                             onClick = { viewModel.finishSession(onSessionFinished) },
+                            variant = AppButtonVariant.OUTLINED,
                             loading = uiState.isFinishing,
                             compactHeight = true
                         )
@@ -731,59 +793,70 @@ fun DesktopCodePrepPlaygroundScreen(
                     )
                 }
                 else -> {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        CompositionLocalProvider(LocalDensity provides codePrepDensity) {
-                            CodePrepPromptAndFeedbackPane(
+                    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        val totalWidthPx = with(baseDensity) { maxWidth.toPx() }.coerceAtLeast(1f)
+                        val minLeftDp = 320.dp
+                        val maxLeftDp = (maxWidth * 0.55f).coerceAtLeast(minLeftDp)
+                        val leftPaneWidth = (maxWidth * leftPaneFraction).coerceIn(minLeftDp, maxLeftDp)
+
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(LocalDensity provides codePrepDensity) {
+                                CodePrepPromptAndFeedbackPane(
+                                    question = activeQuestion,
+                                    feedback = activeFeedback,
+                                    showHint = activeQuestion.id in uiState.showHintForQuestionIds,
+                                    hasNext = uiState.hasNext,
+                                    onToggleHint = viewModel::toggleHintForCurrentQuestion,
+                                    onRetryFocus = { runCatching { editorFocusRequester.requestFocus() } },
+                                    onNextQuestion = viewModel::nextQuestion,
+                                    onRevealSolution = viewModel::revealSolution,
+                                    onLoadSolutionToEditor = viewModel::loadSolutionIntoEditor,
+                                    userCode = uiState.currentEditorCode,
+                                    modifier = Modifier
+                                        .width(leftPaneWidth)
+                                        .fillMaxHeight()
+                                )
+                            }
+
+                            DesktopSplitPaneDivider(
+                                onDragDeltaPx = { deltaPx ->
+                                    val next = leftPaneFraction + (deltaPx / totalWidthPx)
+                                    leftPaneFraction = next.coerceIn(
+                                        (with(baseDensity) { 320.dp.toPx() } / totalWidthPx).coerceAtMost(0.55f),
+                                        0.55f
+                                    )
+                                }
+                            )
+
+                            CodePrepEditorPane(
+                                uiState = uiState,
                                 question = activeQuestion,
                                 feedback = activeFeedback,
-                                showHint = activeQuestion.id in uiState.showHintForQuestionIds,
-                                hasNext = uiState.hasNext,
-                                onToggleHint = viewModel::toggleHintForCurrentQuestion,
-                                onRetryFocus = { runCatching { editorFocusRequester.requestFocus() } },
-                                onNextQuestion = viewModel::nextQuestion,
+                                editorDensity = codePrepDensity,
+                                editorFocusRequester = editorFocusRequester,
+                                onCodeChange = viewModel::updateEditorCode,
+                                onResetStarter = viewModel::resetCurrentStarterCode,
+                                onToggleLocalSandbox = viewModel::setUseLocalSandbox,
                                 onRevealSolution = viewModel::revealSolution,
-                                onLoadSolutionToEditor = viewModel::loadSolutionIntoEditor,
-                                userCode = uiState.currentEditorCode,
+                                onRegenerateQuestion = viewModel::regenerateCurrentQuestion,
+                                onValidate = viewModel::validateCurrentQuestion,
+                                onPrev = viewModel::prevQuestion,
+                                onNext = viewModel::nextQuestion,
+                                onFinish = { viewModel.finishSession(onSessionFinished) },
                                 modifier = Modifier
-                                    .weight(0.42f)
+                                    .weight(1f)
                                     .fillMaxHeight()
                             )
-                        }
 
-                        if (!colors.isBorderless) {
-                            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
-                        }
-
-                        CodePrepEditorPane(
-                            uiState = uiState,
-                            question = activeQuestion,
-                            editorDensity = codePrepDensity,
-                            editorFocusRequester = editorFocusRequester,
-                            onCodeChange = viewModel::updateEditorCode,
-                            onResetStarter = viewModel::resetCurrentStarterCode,
-                            onToggleLocalSandbox = viewModel::setUseLocalSandbox,
-                            onRevealSolution = viewModel::revealSolution,
-                            onRegenerateQuestion = viewModel::regenerateCurrentQuestion,
-                            onValidate = viewModel::validateCurrentQuestion,
-                            onPrev = viewModel::prevQuestion,
-                            onNext = viewModel::nextQuestion,
-                            onFinish = { viewModel.finishSession(onSessionFinished) },
-                            modifier = Modifier
-                                .weight(0.58f)
-                                .fillMaxHeight()
-                        )
-
-                        AnimatedVisibility(visible = showNavigator) {
-                            Row(modifier = Modifier.fillMaxHeight()) {
-                                if (!colors.isBorderless) {
-                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
+                            AnimatedVisibility(visible = showNavigator) {
+                                Row(modifier = Modifier.fillMaxHeight()) {
+                                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border.copy(alpha = 0.65f)))
+                                    CodePrepNavigatorSidebar(
+                                        questions = uiState.questions,
+                                        currentIndex = uiState.currentQuestionIndex,
+                                        onSelectQuestion = viewModel::selectQuestion
+                                    )
                                 }
-                                CodePrepNavigatorSidebar(
-                                    questions = uiState.questions,
-                                    currentIndex = uiState.currentQuestionIndex,
-                                    onSelectQuestion = viewModel::selectQuestion,
-                                    onFinish = { viewModel.finishSession(onSessionFinished) }
-                                )
                             }
                         }
                     }
@@ -791,6 +864,12 @@ fun DesktopCodePrepPlaygroundScreen(
             }
         }
     }
+}
+
+private enum class CodePrepLeftTab(val label: String) {
+    PROBLEM("Problem"),
+    FEEDBACK("Feedback"),
+    SOLUTION("Solution")
 }
 
 @Composable
@@ -809,6 +888,24 @@ private fun CodePrepPromptAndFeedbackPane(
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    var selectedTab by remember(question.id) { mutableStateOf(CodePrepLeftTab.PROBLEM) }
+    var wasSolutionRevealed by remember(question.id) { mutableStateOf(question.solutionRevealed) }
+    val problemScroll = rememberScrollState()
+    val feedbackScroll = rememberScrollState()
+    val solutionScroll = rememberScrollState()
+
+    LaunchedEffect(feedback) {
+        if (feedback != null) {
+            selectedTab = CodePrepLeftTab.FEEDBACK
+        }
+    }
+    LaunchedEffect(question.solutionRevealed) {
+        if (!wasSolutionRevealed && question.solutionRevealed) {
+            selectedTab = CodePrepLeftTab.SOLUTION
+        }
+        wasSolutionRevealed = question.solutionRevealed
+    }
+
     val statusBadgeColor = when (question.validationStatus) {
         CodePrepValidationStatus.PASSED -> colors.success
         CodePrepValidationStatus.ASSISTED -> colors.info
@@ -821,86 +918,221 @@ private fun CodePrepPromptAndFeedbackPane(
         CodePrepValidationStatus.FAILED -> "Needs Work"
         CodePrepValidationStatus.UNANSWERED -> "Not Validated"
     }
+    val solutionEnabled = question.solutionRevealed ||
+        question.validationStatus == CodePrepValidationStatus.PASSED ||
+        question.validationStatus == CodePrepValidationStatus.ASSISTED
 
     Column(
-        modifier = modifier
-            .background(colors.surface)
-            .verticalScroll(rememberScrollState())
-            .padding(spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(spacing.md)
+        modifier = modifier.background(colors.surface)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-            verticalAlignment = Alignment.CenterVertically
+        // Pinned question header
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg, vertical = spacing.md),
+            verticalArrangement = Arrangement.spacedBy(spacing.xs)
         ) {
-            AppBadge(text = question.language.uppercase(), color = colors.primary)
-            AppBadge(text = question.challengeMode.label, color = colors.secondary)
-            AppBadge(text = statusLabel, color = statusBadgeColor)
-        }
-
-        Text(
-            text = "Q${question.questionIndex + 1}. ${question.title}",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary
-        )
-
-        if (question.topic.isNotBlank()) {
-            Text(
-                text = "Topic: ${question.topic}",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted
-            )
-        }
-
-        AppCard(subtle = true) {
-            RichMarkdownRenderer(
-                markdown = question.promptMarkdown,
-                onChapterClick = {}
-            )
-        }
-
-        if (question.hintText.isNotBlank()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onToggleHint) {
-                    Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (showHint) "Hide Hint" else "Show Hint")
-                }
+                AppBadge(text = question.language.uppercase(), color = colors.primary)
+                AppBadge(text = question.challengeMode.label, color = colors.secondary)
+                AppBadge(text = statusLabel, color = statusBadgeColor)
             }
-            AnimatedVisibility(visible = showHint) {
-                AppCard(borderColor = colors.warning.copy(alpha = 0.5f)) {
-                    SectionHeader(title = "Hint")
-                    Text(
-                        text = question.hintText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textPrimary
-                    )
-                }
-            }
-        }
 
-        if (feedback != null) {
-            CodePrepValidationFeedbackCard(
-                question = question,
-                feedback = feedback,
-                hasNext = hasNext,
-                onRetryFocus = onRetryFocus,
-                onRevealSolution = onRevealSolution,
-                onNextQuestion = onNextQuestion
+            Text(
+                text = "Q${question.questionIndex + 1}. ${question.title}",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
             )
+
+            if (question.topic.isNotBlank()) {
+                Text(
+                    text = "Topic: ${question.topic}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textMuted
+                )
+            }
         }
 
-        if (question.solutionRevealed) {
-            CodePrepReferenceSolutionCard(
-                question = question,
-                showFallbackExplanation = feedback == null,
-                onLoadSolutionToEditor = onLoadSolutionToEditor,
-                userCode = userCode
+        // 3-Tab Selector: Problem | Feedback | Solution
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.lg)
+                .padding(bottom = spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CodePrepLeftTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                val showGradedDot = tab == CodePrepLeftTab.FEEDBACK && feedback != null
+                val tabColor = when {
+                    isSelected -> colors.primary
+                    tab == CodePrepLeftTab.SOLUTION && !solutionEnabled -> colors.textMuted
+                    else -> colors.textPrimary
+                }
+                Surface(
+                    onClick = { selectedTab = tab },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) colors.primarySoft else colors.surfaceSubtle.copy(alpha = 0.6f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) colors.primary.copy(alpha = 0.55f) else colors.border.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.weight(1f).height(34.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = tabColor,
+                            maxLines = 1
+                        )
+                        if (showGradedDot) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (feedback!!.isPassed) colors.success else colors.danger)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+
+        // Scrollable tab content with visible desktop VerticalScrollbar
+        val activeScroll = when (selectedTab) {
+            CodePrepLeftTab.PROBLEM -> problemScroll
+            CodePrepLeftTab.FEEDBACK -> feedbackScroll
+            CodePrepLeftTab.SOLUTION -> solutionScroll
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(activeScroll)
+                    .padding(start = spacing.lg, end = spacing.lg + 10.dp, top = spacing.md, bottom = spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(spacing.md)
+            ) {
+                when (selectedTab) {
+                    CodePrepLeftTab.PROBLEM -> {
+                        AppCard(subtle = true) {
+                            RichMarkdownRenderer(
+                                markdown = question.promptMarkdown,
+                                onChapterClick = {}
+                            )
+                        }
+
+                        if (question.hintText.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Start
+                            ) {
+                                TextButton(onClick = onToggleHint) {
+                                    Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (showHint) "Hide Hint" else "Show Hint")
+                                }
+                            }
+                            AnimatedVisibility(visible = showHint) {
+                                AppCard(borderColor = colors.warning.copy(alpha = 0.5f)) {
+                                    SectionHeader(title = "Hint")
+                                    Text(
+                                        text = question.hintText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    CodePrepLeftTab.FEEDBACK -> {
+                        if (feedback != null) {
+                            CodePrepValidationFeedbackCard(
+                                question = question,
+                                feedback = feedback,
+                                hasNext = hasNext,
+                                onRetryFocus = onRetryFocus,
+                                onRevealSolution = {
+                                    onRevealSolution()
+                                    selectedTab = CodePrepLeftTab.SOLUTION
+                                },
+                                onNextQuestion = onNextQuestion,
+                                showNextButton = false
+                            )
+                        } else {
+                            AppCard(subtle = true) {
+                                Text(
+                                    text = "No validation feedback yet.",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(spacing.xxs))
+                                Text(
+                                    text = "Run Validate Answer (or press Ctrl+Enter in the editor) to grade your solution and inspect diagnostics here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted
+                                )
+                            }
+                        }
+                    }
+                    CodePrepLeftTab.SOLUTION -> {
+                        if (question.solutionRevealed) {
+                            CodePrepReferenceSolutionCard(
+                                question = question,
+                                showFallbackExplanation = feedback == null,
+                                onLoadSolutionToEditor = onLoadSolutionToEditor,
+                                userCode = userCode
+                            )
+                        } else {
+                            AppCard(subtle = true) {
+                                Text(
+                                    text = "Reference Solution Hidden",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(spacing.xxs))
+                                Text(
+                                    text = "Pass this challenge or reveal the reference solution explicitly to compare diffs and load it into the editor.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted
+                                )
+                                Spacer(modifier = Modifier.height(spacing.sm))
+                                AppButton(
+                                    text = "Reveal Solution",
+                                    onClick = onRevealSolution,
+                                    leadingIcon = Icons.Default.Visibility,
+                                    variant = AppButtonVariant.TONAL,
+                                    compactHeight = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(activeScroll),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
             )
         }
     }
@@ -911,6 +1143,7 @@ private fun CodePrepPromptAndFeedbackPane(
 private fun CodePrepEditorPane(
     uiState: CodePrepPlaygroundUiState,
     question: CodePrepQuestionEntity,
+    feedback: CodePrepValidationFeedback?,
     editorDensity: Density,
     editorFocusRequester: FocusRequester,
     onCodeChange: (String) -> Unit,
@@ -928,6 +1161,9 @@ private fun CodePrepEditorPane(
     val spacing = AppTheme.spacing
     val indentSize = remember(question.language) { CodePrepCatalog.defaultIndentSize(question.language) }
     val vmCode = uiState.currentEditorCode
+    var sandboxDrawerExpanded by remember { mutableStateOf(true) }
+    val isQuestionPassed = question.validationStatus == CodePrepValidationStatus.PASSED ||
+        question.validationStatus == CodePrepValidationStatus.ASSISTED
 
     var fieldValue by remember(question.id) {
         mutableStateOf(TextFieldValue(text = vmCode, selection = TextRange(vmCode.length)))
@@ -965,19 +1201,27 @@ private fun CodePrepEditorPane(
                 AppBadge(text = "Spaces: $indentSize", color = colors.textMuted)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .clip(MaterialTheme.shapes.small)
                         .clickable { onToggleLocalSandbox(!uiState.useLocalSandbox) }
-                        .padding(end = spacing.xs)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
-                    Checkbox(
-                        checked = uiState.useLocalSandbox,
-                        onCheckedChange = onToggleLocalSandbox
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (uiState.useLocalSandbox) colors.success else colors.textMuted.copy(alpha = 0.5f))
                     )
                     Text(
-                        text = "Local Runtime Sandbox (Opt-in)",
+                        text = "Local Runtime Sandbox",
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.textPrimary
+                        color = if (uiState.useLocalSandbox) colors.textPrimary else colors.textMuted
+                    )
+                    Switch(
+                        checked = uiState.useLocalSandbox,
+                        onCheckedChange = onToggleLocalSandbox,
+                        modifier = Modifier.scale(0.72f)
                     )
                 }
             }
@@ -993,6 +1237,7 @@ private fun CodePrepEditorPane(
                     variant = AppButtonVariant.OUTLINED,
                     compactHeight = true
                 )
+                Box(modifier = Modifier.width(1.dp).height(20.dp).background(colors.border.copy(alpha = 0.8f)))
                 if (!question.solutionRevealed) {
                     AppButton(
                         text = "Reveal Solution",
@@ -1116,6 +1361,70 @@ private fun CodePrepEditorPane(
             }
         }
 
+        if (uiState.useLocalSandbox) {
+            HorizontalDivider(color = colors.border)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.sidebar)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { sandboxDrawerExpanded = !sandboxDrawerExpanded }
+                        .padding(horizontal = spacing.md, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Terminal,
+                            contentDescription = null,
+                            tint = colors.success,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Console / Validation Output",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                    }
+                    Icon(
+                        imageVector = if (sandboxDrawerExpanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                        contentDescription = if (sandboxDrawerExpanded) "Collapse console" else "Expand console",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                AnimatedVisibility(visible = sandboxDrawerExpanded) {
+                    val outputScroll = rememberScrollState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(112.dp)
+                            .background(CodeBackgroundDark)
+                            .padding(horizontal = spacing.md, vertical = spacing.xs)
+                    ) {
+                        Text(
+                            text = feedback?.runtimeOutput?.takeIf { it.isNotBlank() }
+                                ?: "Sandbox enabled. Click Validate Answer (Ctrl+Enter) to view runtime output and validation logs.",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = if (feedback?.runtimeOutput.isNullOrBlank()) CodeLineNumberDark else CodeTextDark,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(outputScroll)
+                        )
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = colors.border)
 
         Row(
@@ -1142,9 +1451,14 @@ private fun CodePrepEditorPane(
                     color = colors.textMuted
                 )
                 AppButton(
-                    text = if (uiState.isValidating) "Validating..." else "Validate Answer",
+                    text = when {
+                        uiState.isValidating -> "Validating..."
+                        isQuestionPassed -> "Re-validate"
+                        else -> "Validate Answer"
+                    },
                     onClick = onValidate,
                     leadingIcon = Icons.Default.CheckCircle,
+                    variant = if (isQuestionPassed) AppButtonVariant.OUTLINED else AppButtonVariant.PRIMARY,
                     loading = uiState.isValidating,
                     enabled = !uiState.isValidating && !uiState.isRegeneratingQuestion,
                     compactHeight = true
@@ -1156,13 +1470,14 @@ private fun CodePrepEditorPane(
                     text = "Next Question",
                     onClick = onNext,
                     trailingIcon = Icons.AutoMirrored.Filled.ArrowForward,
-                    variant = AppButtonVariant.TONAL,
+                    variant = if (isQuestionPassed) AppButtonVariant.PRIMARY else AppButtonVariant.TONAL,
                     compactHeight = true
                 )
             } else {
                 AppButton(
                     text = "Finish & Summary",
                     onClick = onFinish,
+                    variant = if (isQuestionPassed) AppButtonVariant.PRIMARY else AppButtonVariant.TONAL,
                     loading = uiState.isFinishing,
                     compactHeight = true
                 )
@@ -1175,14 +1490,13 @@ private fun CodePrepEditorPane(
 private fun CodePrepNavigatorSidebar(
     questions: List<CodePrepQuestionEntity>,
     currentIndex: Int,
-    onSelectQuestion: (Int) -> Unit,
-    onFinish: () -> Unit
+    onSelectQuestion: (Int) -> Unit
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
     Column(
         modifier = Modifier
-            .width(250.dp)
+            .width(220.dp)
             .fillMaxHeight()
             .background(colors.sidebar)
             .padding(spacing.md),
@@ -1195,9 +1509,7 @@ private fun CodePrepNavigatorSidebar(
             Text("Red: Retry • Neutral: Open", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
         }
 
-        if (!colors.isBorderless) {
-            HorizontalDivider(color = colors.border)
-        }
+        HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -1240,12 +1552,6 @@ private fun CodePrepNavigatorSidebar(
                 }
             }
         }
-
-        AppButton(
-            text = "Finish Session",
-            onClick = onFinish,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 

@@ -151,7 +151,16 @@ fun DesktopExamPlanScreen(
                 }
                 else -> {
                     val activePlan = uiState.activePlan ?: uiState.plans.first()
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth()
+                                .widthIn(max = org.opened.desktop.ui.components.DesktopContentMaxWidth)
+                        ) {
                         Column(
                             modifier = Modifier
                                 .width(348.dp)
@@ -510,6 +519,7 @@ fun DesktopExamPlanScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

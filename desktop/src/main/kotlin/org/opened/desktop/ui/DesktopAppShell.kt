@@ -31,10 +31,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -45,6 +47,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -82,7 +85,10 @@ import org.opened.app.ui.theme.LocalReducedMotion
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopCommandPaletteDialog
+import org.opened.desktop.ui.components.DesktopHoverIconButton
+import org.opened.desktop.ui.components.DesktopSidebarPrefs
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
+import org.opened.desktop.ui.components.DesktopTooltipBox
 import org.opened.desktop.ui.components.buildBaseCommandPaletteActions
 import org.opened.desktop.ui.screens.DesktopCodePrepHubScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
@@ -121,9 +127,16 @@ fun DesktopAppShell(
     val isCodePrepPlayground = currentRoute.startsWith("code_prep_session")
     val showAppRail = !isExamRoute && !isCodePrepPlayground && !layoutController.isWindowFullscreen && !(isWorkspaceRoute && layoutController.isReaderZenMode)
     var showCommandPalette by remember { mutableStateOf(false) }
+    var isSidebarCollapsed by remember { mutableStateOf(DesktopSidebarPrefs.loadCollapsed()) }
     val allPaths by container.repository.getAllStudyPathsFlow().collectAsState(initial = emptyList())
     val allTests by container.repository.getAllMockTestsFlow().collectAsState(initial = emptyList())
     val allCodePrepSets by container.repository.getAllCodePrepSetsFlow().collectAsState(initial = emptyList())
+
+    fun toggleSidebar() {
+        val next = !isSidebarCollapsed
+        isSidebarCollapsed = next
+        DesktopSidebarPrefs.saveCollapsed(next)
+    }
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -137,15 +150,20 @@ fun DesktopAppShell(
             .fillMaxSize()
             .background(colors.background)
             .onPreviewKeyEvent { event ->
-                if (
-                    event.type == KeyEventType.KeyDown &&
-                    (event.isCtrlPressed || event.isMetaPressed) &&
-                    event.key == Key.K
-                ) {
-                    showCommandPalette = !showCommandPalette
-                    true
-                } else {
-                    false
+                val mod = event.isCtrlPressed || event.isMetaPressed
+                when {
+                    event.type == KeyEventType.KeyDown && mod && event.key == Key.K -> {
+                        showCommandPalette = !showCommandPalette
+                        true
+                    }
+                    // Safe desktop sidebar toggle: Ctrl+\ or Ctrl+Shift+B (never intercepts Ctrl+B in editors)
+                    event.type == KeyEventType.KeyDown && mod && (
+                        event.key == Key.Backslash || (event.isShiftPressed && event.key == Key.B)
+                    ) -> {
+                        toggleSidebar()
+                        true
+                    }
+                    else -> false
                 }
             }
     ) {
@@ -154,144 +172,219 @@ fun DesktopAppShell(
             enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(150)) + expandHorizontally(tween(150)),
             exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(120)) + shrinkHorizontally(tween(120))
         ) {
+            val targetSidebarWidth = if (isSidebarCollapsed) 64.dp else 220.dp
             Row(modifier = Modifier.fillMaxHeight()) {
                 Column(
                     modifier = Modifier
-                        .width(sizes.sidebarWidth)
+                        .width(targetSidebarWidth)
                         .fillMaxHeight()
                         .background(colors.sidebar)
-                        .padding(spacing.md)
+                        .padding(horizontal = if (isSidebarCollapsed) spacing.xs else spacing.md, vertical = spacing.md),
+                    horizontalAlignment = if (isSidebarCollapsed) Alignment.CenterHorizontally else Alignment.Start
                 ) {
-            val brandInteraction = remember { MutableInteractionSource() }
-            val brandHovered by brandInteraction.collectIsHoveredAsState()
-            val brandFocused by brandInteraction.collectIsFocusedAsState()
+                    val brandInteraction = remember { MutableInteractionSource() }
+                    val brandHovered by brandInteraction.collectIsHoveredAsState()
+                    val brandFocused by brandInteraction.collectIsFocusedAsState()
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = sizes.minTouchTarget)
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable(
-                        interactionSource = brandInteraction,
-                        indication = androidx.compose.material3.ripple(),
-                        onClick = { navigateTopLevel(Screen.Home.route) }
-                    ),
-                shape = MaterialTheme.shapes.small,
-                color = if (brandHovered) colors.surfaceHover else Color.Transparent,
-                border = if (brandFocused) BorderStroke(1.5.dp, colors.primary) else null
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        painter = appIcon,
-                        contentDescription = "openED",
-                        modifier = Modifier.size(32.dp).clip(MaterialTheme.shapes.small)
-                    )
-                    Spacer(modifier = Modifier.width(spacing.sm))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "openED",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
+                    if (isSidebarCollapsed) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs)
+                        ) {
+                            DesktopTooltipBox(tooltip = "openED Home") {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable(
+                                            interactionSource = brandInteraction,
+                                            indication = androidx.compose.material3.ripple(),
+                                            onClick = { navigateTopLevel(Screen.Home.route) }
+                                        ),
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (brandHovered) colors.surfaceHover else Color.Transparent,
+                                    border = if (brandFocused) BorderStroke(1.5.dp, colors.primary) else null
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Image(
+                                            painter = appIcon,
+                                            contentDescription = "openED",
+                                            modifier = Modifier.size(30.dp).clip(MaterialTheme.shapes.small)
+                                        )
+                                    }
+                                }
+                            }
+                            DesktopHoverIconButton(
+                                icon = Icons.Default.Menu,
+                                contentDescription = "Expand sidebar (Ctrl+\\)",
+                                onClick = ::toggleSidebar,
+                                size = 32.dp
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable(
+                                        interactionSource = brandInteraction,
+                                        indication = androidx.compose.material3.ripple(),
+                                        onClick = { navigateTopLevel(Screen.Home.route) }
+                                    ),
+                                shape = MaterialTheme.shapes.small,
+                                color = if (brandHovered) colors.surfaceHover else Color.Transparent,
+                                border = if (brandFocused) BorderStroke(1.5.dp, colors.primary) else null
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = spacing.xs, vertical = spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Image(
+                                        painter = appIcon,
+                                        contentDescription = "openED",
+                                        modifier = Modifier.size(30.dp).clip(MaterialTheme.shapes.small)
+                                    )
+                                    Spacer(modifier = Modifier.width(spacing.sm))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "openED",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "Desktop Studio",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            DesktopHoverIconButton(
+                                icon = Icons.AutoMirrored.Filled.MenuOpen,
+                                contentDescription = "Collapse sidebar (Ctrl+\\)",
+                                onClick = ::toggleSidebar,
+                                size = 28.dp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(spacing.md))
+
+                    if (isSidebarCollapsed) {
+                        DesktopHoverIconButton(
+                            icon = Icons.Default.Search,
+                            contentDescription = "Quick Jump (Ctrl+K)",
+                            onClick = { showCommandPalette = true },
+                            size = 40.dp,
+                            iconSize = 20.dp
                         )
-                        Text(
-                            text = "Desktop Studio",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textMuted
+                    } else {
+                        AppButton(
+                            text = "Quick Jump (Ctrl+K)",
+                            onClick = { showCommandPalette = true },
+                            leadingIcon = Icons.Default.Search,
+                            variant = AppButtonVariant.OUTLINED,
+                            compactHeight = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(spacing.md))
+                    Spacer(modifier = Modifier.height(spacing.lg))
 
-            AppButton(
-                text = "New Course",
-                onClick = { navigateTopLevel(Screen.Wizard.route) },
-                leadingIcon = Icons.Default.Add,
-                variant = AppButtonVariant.PRIMARY,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            AppButton(
-                text = "Quick Jump (Ctrl+K)",
-                onClick = { showCommandPalette = true },
-                leadingIcon = Icons.Default.Search,
-                variant = AppButtonVariant.OUTLINED,
-                compactHeight = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                    if (!isSidebarCollapsed) {
+                        SectionHeader(
+                            title = "Workspace",
+                            modifier = Modifier.padding(horizontal = spacing.xs)
+                        )
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                    }
 
-            Spacer(modifier = Modifier.height(spacing.lg))
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                        horizontalAlignment = if (isSidebarCollapsed) Alignment.CenterHorizontally else Alignment.Start
+                    ) {
+                        SidebarNavItem(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            label = "Courses",
+                            selected = currentRoute == Screen.Home.route || currentRoute.startsWith("workspace/"),
+                            collapsed = isSidebarCollapsed,
+                            onClick = { navigateTopLevel(Screen.Home.route) }
+                        )
+                        SidebarNavItem(
+                            icon = Icons.AutoMirrored.Filled.Assignment,
+                            label = "Exam Prep",
+                            selected = currentRoute.startsWith("mock_tests") ||
+                                currentRoute.startsWith("take_mock_test") ||
+                                currentRoute.startsWith("mock_test_result"),
+                            collapsed = isSidebarCollapsed,
+                            onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
+                        )
+                        SidebarNavItem(
+                            icon = Icons.Default.Code,
+                            label = "Code Prep",
+                            selected = currentRoute.startsWith("code_prep"),
+                            collapsed = isSidebarCollapsed,
+                            onClick = { navigateTopLevel(ROUTE_CODE_PREP_HUB) }
+                        )
+                        SidebarNavItem(
+                            icon = Icons.Default.CalendarMonth,
+                            label = "Study Plan",
+                            selected = currentRoute == Screen.ExamPlan.route,
+                            collapsed = isSidebarCollapsed,
+                            onClick = { navigateTopLevel(Screen.ExamPlan.route) }
+                        )
+                    }
 
-            SectionHeader(
-                title = "Workspace",
-                modifier = Modifier.padding(horizontal = spacing.xs)
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
+                    Spacer(modifier = Modifier.weight(1f))
 
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                SidebarNavItem(
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    label = "Courses",
-                    selected = currentRoute == Screen.Home.route || currentRoute.startsWith("workspace/"),
-                    onClick = { navigateTopLevel(Screen.Home.route) }
-                )
-                SidebarNavItem(
-                    icon = Icons.AutoMirrored.Filled.Assignment,
-                    label = "Exam Prep",
-                    selected = currentRoute.startsWith("mock_tests") ||
-                        currentRoute.startsWith("take_mock_test") ||
-                        currentRoute.startsWith("mock_test_result"),
-                    onClick = { navigateTopLevel(Screen.MockTestList.createRoute("")) }
-                )
-                SidebarNavItem(
-                    icon = Icons.Default.Code,
-                    label = "Code Prep",
-                    selected = currentRoute.startsWith("code_prep"),
-                    onClick = { navigateTopLevel(ROUTE_CODE_PREP_HUB) }
-                )
-                SidebarNavItem(
-                    icon = Icons.Default.CalendarMonth,
-                    label = "Study Plan",
-                    selected = currentRoute == Screen.ExamPlan.route,
-                    onClick = { navigateTopLevel(Screen.ExamPlan.route) }
-                )
-            }
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.6f))
+                    Spacer(modifier = Modifier.height(spacing.sm))
 
-            Spacer(modifier = Modifier.weight(1f))
+                    if (isSidebarCollapsed) {
+                        DesktopHoverIconButton(
+                            icon = Icons.Default.Contrast,
+                            contentDescription = "Cycle Appearance (${themeMode.name.lowercase().replace('_', ' ')})",
+                            onClick = {
+                                val allModes = DesktopThemeMode.entries
+                                val nextIdx = (allModes.indexOf(themeMode) + 1) % allModes.size
+                                onSelectThemeMode(allModes[nextIdx])
+                            },
+                            size = 40.dp,
+                            iconSize = 20.dp
+                        )
+                    } else {
+                        SectionHeader(
+                            title = "Appearance",
+                            modifier = Modifier.padding(horizontal = spacing.xs)
+                        )
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        DesktopThemeSwitcher(
+                            currentMode = themeMode,
+                            onSelectMode = onSelectThemeMode
+                        )
+                    }
 
-            if (!colors.isBorderless) {
-                HorizontalDivider(color = colors.border)
-            }
-            Spacer(modifier = Modifier.height(spacing.sm))
-
-            SectionHeader(
-                title = "Appearance",
-                modifier = Modifier.padding(horizontal = spacing.xs)
-            )
-            Spacer(modifier = Modifier.height(spacing.xs))
-            DesktopThemeSwitcher(
-                currentMode = themeMode,
-                onSelectMode = onSelectThemeMode
-            )
-
-            Spacer(modifier = Modifier.height(spacing.sm))
+                    Spacer(modifier = Modifier.height(spacing.sm))
 
                     SidebarNavItem(
                         icon = Icons.Default.Settings,
                         label = "Settings",
                         selected = currentRoute == Screen.Settings.route,
+                        collapsed = isSidebarCollapsed,
                         onClick = { navigateTopLevel(Screen.Settings.route) }
                     )
                 }
 
-                if (!colors.isBorderless) {
-                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border))
-                }
+                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(colors.border.copy(alpha = 0.65f)))
             }
         }
 
@@ -315,7 +408,16 @@ fun DesktopAppShell(
                         onNavigateToMockTests = { pathId ->
                             navController.navigate(Screen.MockTestList.createRoute(pathId))
                         },
-                        onNavigateToStudyPlan = { navigateTopLevel(Screen.ExamPlan.route) }
+                        onNavigateToStudyPlan = { navigateTopLevel(Screen.ExamPlan.route) },
+                        onResumeMockTest = { testId ->
+                            navController.navigate(Screen.TakeMockTest.createRoute(testId))
+                        },
+                        onResumeCodePrep = { setId ->
+                            navController.navigate("code_prep_session/$setId")
+                        },
+                        recentPaths = allPaths,
+                        recentMockTests = allTests,
+                        recentCodePrepSets = allCodePrepSets
                     )
                 }
 
@@ -578,6 +680,7 @@ private fun SidebarNavItem(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    collapsed: Boolean = false,
     badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
@@ -596,6 +699,34 @@ private fun SidebarNavItem(
         isFocused -> BorderStroke(1.5.dp, colors.primary)
         selected -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f))
         else -> null
+    }
+
+    if (collapsed) {
+        DesktopTooltipBox(tooltip = label) {
+            Surface(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = onClick
+                    ),
+                shape = MaterialTheme.shapes.small,
+                color = bg,
+                border = border
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (selected) colors.primary else colors.textMuted,
+                        modifier = Modifier.size(AppTheme.sizes.iconMd)
+                    )
+                }
+            }
+        }
+        return
     }
 
     Surface(

@@ -551,8 +551,9 @@ fun ExamHubAnalyticsSection(
                         )
                         val pacePart = if (avgSecondsPerQuestion > 0) "${avgSecondsPerQuestion}s/Q pace" else "Score history"
                         val guessPart = if (totalFastGuesses > 0) " • $totalFastGuesses fast guesses" else ""
+                        val attemptWord = if (scoreTrend.size == 1) "attempt" else "attempts"
                         Text(
-                            text = "${scoreTrend.size} completed attempt(s) • $pacePart$guessPart",
+                            text = "${scoreTrend.size} completed $attemptWord • $pacePart$guessPart",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = colors.textMuted
                         )

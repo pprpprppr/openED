@@ -978,7 +978,8 @@ fun CodePrepValidationFeedbackCard(
     hasNext: Boolean,
     onRetryFocus: () -> Unit,
     onRevealSolution: () -> Unit,
-    onNextQuestion: () -> Unit
+    onNextQuestion: () -> Unit,
+    showNextButton: Boolean = true
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
@@ -1083,7 +1084,7 @@ fun CodePrepValidationFeedbackCard(
                     compactHeight = true
                 )
             }
-            if (hasNext) {
+            if (hasNext && showNextButton) {
                 AppButton(
                     text = "Next Question",
                     onClick = onNextQuestion,

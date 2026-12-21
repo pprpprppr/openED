@@ -648,7 +648,7 @@ class CodePrepTest {
                 texts.any { it.contains("Complete K8s Replicas") } &&
                     texts.contains("Validate Answer") &&
                     texts.contains("Next Question") &&
-                    texts.contains("Local Runtime Sandbox (Opt-in)")
+                    texts.contains("Local Runtime Sandbox")
             }
 
             // Can jump directly to Q2 without validating Q1 first (no question locking)
