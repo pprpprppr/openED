@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,7 +33,11 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.Pause
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,16 +59,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,12 +92,14 @@ import org.opened.app.ui.designsystem.AppButton
 import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppCard
 import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
 import org.opened.app.ui.designsystem.AppTopBar
 import org.opened.app.ui.designsystem.EmptyState
 import org.opened.app.ui.designsystem.StatusBanner
 import org.opened.app.ui.designsystem.StatusSeverity
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
+import org.opened.app.ui.platform.rememberPlatformCopyFeedback
 import org.opened.app.ui.theme.AppTheme
 import java.util.Locale
 
@@ -114,6 +127,11 @@ fun TakeMockTestScreen(
     val generationProgress by viewModel.generationProgress.collectAsStateWithLifecycle()
     var showExitDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showScratchpadSheet by remember { mutableStateOf(false) }
+    var showTextSizeMenu by remember { mutableStateOf(false) }
+    var examFontScale by rememberSaveable { mutableFloatStateOf(1.0f) }
+    var scratchpadText by rememberSaveable(testId) { mutableStateOf("") }
+    val copyFeedback = rememberPlatformCopyFeedback()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
@@ -188,6 +206,54 @@ fun TakeMockTestScreen(
                             contentDescription = "Question Palette",
                             enabled = !uiState.isPaused,
                             onClick = { viewModel.openPalette() }
+                        )
+                        Box {
+                            AppIconButton(
+                                icon = Icons.Default.FormatSize,
+                                contentDescription = "Text Size",
+                                onClick = { showTextSizeMenu = true }
+                            )
+                            DropdownMenu(
+                                expanded = showTextSizeMenu,
+                                onDismissRequest = { showTextSizeMenu = false }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+                                ) {
+                                    AppButton(
+                                        text = "A−",
+                                        onClick = { examFontScale = (examFontScale - 0.15f).coerceAtLeast(0.85f) },
+                                        variant = AppButtonVariant.OUTLINED,
+                                        compactHeight = true
+                                    )
+                                    Text(
+                                        text = "${(examFontScale * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.primary
+                                    )
+                                    AppButton(
+                                        text = "A+",
+                                        onClick = { examFontScale = (examFontScale + 0.15f).coerceAtMost(1.50f) },
+                                        variant = AppButtonVariant.OUTLINED,
+                                        compactHeight = true
+                                    )
+                                    AppButton(
+                                        text = "Reset",
+                                        onClick = { examFontScale = 1.0f },
+                                        variant = AppButtonVariant.GHOST,
+                                        compactHeight = true
+                                    )
+                                }
+                            }
+                        }
+                        AppIconButton(
+                            icon = Icons.Default.EditNote,
+                            contentDescription = "Scratchpad",
+                            enabled = !uiState.isPaused,
+                            onClick = { showScratchpadSheet = true }
                         )
                     }
                 }
@@ -304,14 +370,19 @@ fun TakeMockTestScreen(
                             onSelectSection = { viewModel.selectSection(it) }
                         )
 
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(horizontal = spacing.screenHorizontal),
-                            contentPadding = PaddingValues(top = spacing.sm, bottom = spacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(spacing.sm)
-                        ) {
+                        val baseDensity = LocalDensity.current
+                        val scaledDensity = remember(baseDensity, examFontScale) {
+                            Density(baseDensity.density, baseDensity.fontScale * examFontScale)
+                        }
+                        CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .padding(horizontal = spacing.screenHorizontal),
+                                contentPadding = PaddingValues(top = spacing.sm, bottom = spacing.lg),
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm)
+                            ) {
                             // Compact Question Metadata & Quick Actions
                             item(key = "q_meta_${question.id}") {
                                 Row(
@@ -425,8 +496,19 @@ fun TakeMockTestScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
+            }
+
+            if (showScratchpadSheet) {
+                MobileExamScratchpadSheet(
+                    text = scratchpadText,
+                    onTextChange = { scratchpadText = it },
+                    onCopy = { copyFeedback("Exam Scratchpad", scratchpadText, "Scratchpad copied") },
+                    onClear = { scratchpadText = "" },
+                    onDismiss = { showScratchpadSheet = false }
+                )
             }
 
             if (uiState.showPalette) {
@@ -509,6 +591,70 @@ fun TakeMockTestScreen(
                     }
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MobileExamScratchpadSheet(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onCopy: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Scratchpad",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Row {
+                    AppIconButton(
+                        icon = Icons.Default.ContentCopy,
+                        contentDescription = "Copy Scratchpad",
+                        enabled = text.isNotBlank(),
+                        onClick = onCopy
+                    )
+                    AppIconButton(
+                        icon = Icons.Default.DeleteOutline,
+                        contentDescription = "Clear Scratchpad",
+                        enabled = text.isNotBlank(),
+                        onClick = onClear
+                    )
+                }
+            }
+            AppTextField(
+                value = text,
+                onValueChange = onTextChange,
+                placeholder = "Rough work, formulas, or eliminations (kept for this attempt)...",
+                singleLine = false,
+                minLines = 6,
+                maxLines = 12,
+                showClearButton = false,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

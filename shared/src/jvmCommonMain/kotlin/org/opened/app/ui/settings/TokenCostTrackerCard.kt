@@ -25,12 +25,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.opened.app.core.ai.provider.AiCostAggregator
+import org.opened.app.core.ai.provider.ApiBudgetEvaluator
+import org.opened.app.core.ai.provider.ApiBudgetStatus
 import org.opened.app.core.ai.provider.TokenCostSummary
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
 import org.opened.app.ui.designsystem.AppCard
 import org.opened.app.ui.designsystem.AppIconButton
+import org.opened.app.ui.designsystem.AppTextField
 import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.designsystem.SelectionChipOption
 import org.opened.app.ui.designsystem.SelectionChips
+import org.opened.app.ui.designsystem.StatusBanner
+import org.opened.app.ui.designsystem.StatusSeverity
 import org.opened.app.ui.theme.AppTheme
 
 private enum class CostBreakdownTab(val label: String) {
@@ -43,11 +50,20 @@ private enum class CostBreakdownTab(val label: String) {
 fun TokenCostTrackerSection(
     summary: TokenCostSummary,
     onClearHistory: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    monthlySpendUsd: Double = summary.totalEstimatedCostUsd,
+    monthlyBudgetUsd: Double = 0.0,
+    onUpdateMonthlyBudget: ((Double) -> Unit)? = null
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
     var selectedTab by remember { mutableStateOf(CostBreakdownTab.PROVIDER) }
+    var budgetDraft by remember(monthlyBudgetUsd) {
+        mutableStateOf(if (monthlyBudgetUsd > 0.0) monthlyBudgetUsd.toString() else "")
+    }
+    val budgetEval = remember(monthlySpendUsd, monthlyBudgetUsd) {
+        ApiBudgetEvaluator.evaluate(monthlySpendUsd, monthlyBudgetUsd)
+    }
 
     val tabOptions = remember {
         CostBreakdownTab.entries.map { SelectionChipOption(it, it.label) }
@@ -71,6 +87,46 @@ fun TokenCostTrackerSection(
         )
 
         Spacer(modifier = Modifier.height(spacing.sm))
+
+        if (budgetEval.status != ApiBudgetStatus.DISABLED) {
+            StatusBanner(
+                message = budgetEval.message,
+                severity = when (budgetEval.status) {
+                    ApiBudgetStatus.EXCEEDED -> StatusSeverity.ERROR
+                    ApiBudgetStatus.APPROACHING -> StatusSeverity.WARNING
+                    else -> StatusSeverity.INFO
+                }
+            )
+            Spacer(modifier = Modifier.height(spacing.xs))
+        }
+
+        if (onUpdateMonthlyBudget != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs)
+            ) {
+                AppTextField(
+                    value = budgetDraft,
+                    onValueChange = { raw ->
+                        if (raw.all { it.isDigit() || it == '.' }) budgetDraft = raw
+                    },
+                    label = "Monthly Budget Alert (USD)",
+                    placeholder = "0 = disabled (e.g. 10.00)",
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                AppButton(
+                    text = "Save",
+                    onClick = {
+                        onUpdateMonthlyBudget(budgetDraft.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0)
+                    },
+                    variant = AppButtonVariant.TONAL,
+                    compactHeight = true
+                )
+            }
+            Spacer(modifier = Modifier.height(spacing.sm))
+        }
 
         AppCard(
             subtle = true,

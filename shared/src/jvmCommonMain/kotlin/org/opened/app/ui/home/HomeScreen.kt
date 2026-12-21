@@ -101,6 +101,7 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showMistakeReview by remember { mutableStateOf(false) }
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
     val reducedMotion = LocalReducedMotion.current
@@ -244,6 +245,12 @@ fun HomeScreen(
                                 onOpenStudyPlan = { selectedTab = 3 }
                             )
 
+                            DailyMistakeReviewBanner(
+                                dueCount = uiState.dueMistakeCards.size,
+                                totalCount = uiState.mistakeReviewCards.size,
+                                onStartReview = { showMistakeReview = true }
+                            )
+
                             if (uiState.isLoading && uiState.studyPaths.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     CircularProgressIndicator(color = colors.primary)
@@ -300,6 +307,15 @@ fun HomeScreen(
                 }
             }
         }
+    }
+    if (showMistakeReview) {
+        val reviewPool = uiState.dueMistakeCards.ifEmpty { uiState.mistakeReviewCards }
+        MistakeReviewDialog(
+            cards = reviewPool,
+            cardStates = uiState.sm2CardStates,
+            onRateCard = viewModel::rateMistakeCard,
+            onDismiss = { showMistakeReview = false }
+        )
     }
 }
 

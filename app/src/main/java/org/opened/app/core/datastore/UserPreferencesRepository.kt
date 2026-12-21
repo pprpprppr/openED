@@ -59,6 +59,8 @@ class UserPreferencesRepository @Inject constructor(
         val EXAM_FONT_SCALE = floatPreferencesKey("exam_font_scale")
         val EXAM_DEFAULT_FULLSCREEN = booleanPreferencesKey("exam_default_fullscreen")
         val CODE_PREP_FONT_SCALE = floatPreferencesKey("code_prep_font_scale")
+        val MONTHLY_BUDGET_USD = androidx.datastore.preferences.core.doublePreferencesKey("monthly_budget_usd")
+        val SM2_REVIEW_STATE_JSON = stringPreferencesKey("sm2_review_state_json")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -100,7 +102,9 @@ class UserPreferencesRepository @Inject constructor(
                 examWidthPreset = preferences[PreferencesKeys.EXAM_WIDTH_PRESET] ?: UserPreferences.DEFAULT_EXAM_WIDTH,
                 examFontScale = preferences[PreferencesKeys.EXAM_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
                 examDefaultFullscreen = preferences[PreferencesKeys.EXAM_DEFAULT_FULLSCREEN] ?: false,
-                codePrepFontScale = preferences[PreferencesKeys.CODE_PREP_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE
+                codePrepFontScale = preferences[PreferencesKeys.CODE_PREP_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
+                monthlyBudgetUsd = preferences[PreferencesKeys.MONTHLY_BUDGET_USD] ?: 0.0,
+                sm2ReviewStateJson = preferences[PreferencesKeys.SM2_REVIEW_STATE_JSON] ?: "{}"
             )
         }
 
@@ -274,6 +278,19 @@ class UserPreferencesRepository @Inject constructor(
     override suspend fun setCodePrepFontScale(scale: Float) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.CODE_PREP_FONT_SCALE] = scale
+        }
+    }
+
+    override suspend fun setMonthlyBudgetUsd(budgetUsd: Double) {
+        context.dataStore.edit { preferences ->
+            if (budgetUsd <= 0.0) preferences.remove(PreferencesKeys.MONTHLY_BUDGET_USD)
+            else preferences[PreferencesKeys.MONTHLY_BUDGET_USD] = budgetUsd
+        }
+    }
+
+    override suspend fun setSm2ReviewStateJson(json: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SM2_REVIEW_STATE_JSON] = json
         }
     }
 }

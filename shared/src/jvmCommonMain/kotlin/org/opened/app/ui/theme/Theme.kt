@@ -239,17 +239,20 @@ fun OpenEDTheme(
     }
 
     PlatformThemeSideEffect(colorScheme = colorScheme, darkTheme = effectiveDark)
+    val openEdTypography = rememberOpenEDTypography()
+    val openEdMonoFamily = rememberOpenEDMonoFontFamily()
 
     CompositionLocalProvider(
         LocalReducedMotion provides reducedMotion,
         LocalAppDensity provides density,
         LocalAppSpacing provides spacing,
         LocalAppSizes provides sizes,
-        LocalAppColors provides appColors
+        LocalAppColors provides appColors,
+        LocalOpenEDMonoFontFamily provides openEdMonoFamily
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = openEdTypography,
             shapes = OpenEDShapes,
             content = content
         )

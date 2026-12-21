@@ -74,6 +74,7 @@ import org.opened.app.ui.settings.AiProviderSettingsSection
 import org.opened.app.ui.settings.AppearanceAccessibilitySettingsSection
 import org.opened.app.ui.settings.GeneratePromptDialog
 import org.opened.app.ui.settings.SettingsViewModel
+import org.opened.app.ui.settings.CheckForUpdatesCard
 import org.opened.app.ui.settings.TokenCostTrackerSection
 import org.opened.app.ui.settings.TutorPersonaSettingsSection
 import org.opened.app.ui.theme.AppTheme
@@ -219,7 +220,10 @@ fun DesktopSettingsScreen(
                             DesktopSettingsCategory.TOKEN_USAGE -> {
                                 TokenCostTrackerSection(
                                     summary = uiState.tokenCostSummary,
-                                    onClearHistory = viewModel::clearTokenUsageLogs
+                                    onClearHistory = viewModel::clearTokenUsageLogs,
+                                    monthlySpendUsd = uiState.monthlySpendUsd,
+                                    monthlyBudgetUsd = uiState.monthlyBudgetUsd,
+                                    onUpdateMonthlyBudget = viewModel::setMonthlyBudgetUsd
                                 )
                             }
                             DesktopSettingsCategory.PERSONA -> {
@@ -227,6 +231,7 @@ fun DesktopSettingsScreen(
                             }
                             DesktopSettingsCategory.SYNC_BACKUP -> {
                                 LocalPlatformBackupSection.current(uiState, viewModel)
+                                CheckForUpdatesCard()
                             }
                         }
                     }

@@ -163,7 +163,10 @@ fun SettingsScreen(
             item(key = "sec_token_usage") {
                 TokenCostTrackerSection(
                     summary = uiState.tokenCostSummary,
-                    onClearHistory = viewModel::clearTokenUsageLogs
+                    onClearHistory = viewModel::clearTokenUsageLogs,
+                    monthlySpendUsd = uiState.monthlySpendUsd,
+                    monthlyBudgetUsd = uiState.monthlyBudgetUsd,
+                    onUpdateMonthlyBudget = viewModel::setMonthlyBudgetUsd
                 )
             }
             item(key = "sec_tutor_persona") {
@@ -174,6 +177,9 @@ fun SettingsScreen(
             }
             item(key = "sec_backup_sync") {
                 LocalPlatformBackupSection.current(uiState, viewModel)
+            }
+            item(key = "sec_updates") {
+                CheckForUpdatesCard()
             }
         }
     }

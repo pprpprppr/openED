@@ -56,6 +56,7 @@ kotlin {
                 api(compose.material3)
                 api(compose.ui)
                 api(compose.materialIconsExtended)
+                api(compose.components.resources)
                 api(compose.components.uiToolingPreview)
                 api(libs.kotlinx.serialization.json)
                 api(libs.kotlinx.coroutines.core)
@@ -109,4 +110,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "org.opened.shared.resources"
 }

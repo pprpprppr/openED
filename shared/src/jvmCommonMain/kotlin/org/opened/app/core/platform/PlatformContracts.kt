@@ -99,6 +99,8 @@ interface UserPreferencesStore {
     suspend fun setExamFontScale(scale: Float) {}
     suspend fun setExamDefaultFullscreen(enabled: Boolean) {}
     suspend fun setCodePrepFontScale(scale: Float) {}
+    suspend fun setMonthlyBudgetUsd(budgetUsd: Double) {}
+    suspend fun setSm2ReviewStateJson(json: String) {}
 }
 
 /**

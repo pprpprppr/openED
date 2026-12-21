@@ -36,7 +36,18 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Minimize
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +81,9 @@ import org.opened.app.ui.theme.AppTheme
 import org.opened.app.ui.theme.LocalReducedMotion
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
+import org.opened.desktop.ui.components.DesktopCommandPaletteDialog
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
+import org.opened.desktop.ui.components.buildBaseCommandPaletteActions
 import org.opened.desktop.ui.screens.DesktopCodePrepHubScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepPlaygroundScreen
 import org.opened.desktop.ui.screens.DesktopCodePrepResultScreen
@@ -107,6 +120,10 @@ fun DesktopAppShell(
     val isExamRoute = currentRoute.startsWith("take_mock_test")
     val isCodePrepPlayground = currentRoute.startsWith("code_prep_session")
     val showAppRail = !isExamRoute && !isCodePrepPlayground && !layoutController.isWindowFullscreen && !(isWorkspaceRoute && layoutController.isReaderZenMode)
+    var showCommandPalette by remember { mutableStateOf(false) }
+    val allPaths by container.repository.getAllStudyPathsFlow().collectAsState(initial = emptyList())
+    val allTests by container.repository.getAllMockTestsFlow().collectAsState(initial = emptyList())
+    val allCodePrepSets by container.repository.getAllCodePrepSetsFlow().collectAsState(initial = emptyList())
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -115,7 +132,23 @@ fun DesktopAppShell(
         }
     }
 
-    Row(modifier = Modifier.fillMaxSize().background(colors.background)) {
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .onPreviewKeyEvent { event ->
+                if (
+                    event.type == KeyEventType.KeyDown &&
+                    (event.isCtrlPressed || event.isMetaPressed) &&
+                    event.key == Key.K
+                ) {
+                    showCommandPalette = !showCommandPalette
+                    true
+                } else {
+                    false
+                }
+            }
+    ) {
         AnimatedVisibility(
             visible = showAppRail,
             enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(150)) + expandHorizontally(tween(150)),
@@ -180,6 +213,15 @@ fun DesktopAppShell(
                 onClick = { navigateTopLevel(Screen.Wizard.route) },
                 leadingIcon = Icons.Default.Add,
                 variant = AppButtonVariant.PRIMARY,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(spacing.xs))
+            AppButton(
+                text = "Quick Jump (Ctrl+K)",
+                onClick = { showCommandPalette = true },
+                leadingIcon = Icons.Default.Search,
+                variant = AppButtonVariant.OUTLINED,
+                compactHeight = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -467,6 +509,65 @@ fun DesktopAppShell(
                         )
                     }
                 }
+            }
+            if (showCommandPalette) {
+                val baseActions = buildBaseCommandPaletteActions(
+                    onNewCourse = { navigateTopLevel(Screen.Wizard.route) },
+                    onOpenCourses = { navigateTopLevel(Screen.Home.route) },
+                    onOpenExams = { navigateTopLevel(Screen.MockTestList.createRoute("")) },
+                    onOpenCodePrep = { navigateTopLevel(ROUTE_CODE_PREP_HUB) },
+                    onOpenStudyPlan = { navigateTopLevel(Screen.ExamPlan.route) },
+                    onOpenSettings = { navigateTopLevel(Screen.Settings.route) },
+                    onCycleTheme = {
+                        val allModes = DesktopThemeMode.entries
+                        val nextIdx = (allModes.indexOf(themeMode) + 1) % allModes.size
+                        onSelectThemeMode(allModes[nextIdx])
+                    }
+                )
+                val dynamicEntries = remember(allPaths, allTests, allCodePrepSets, baseActions) {
+                    baseActions +
+                        allPaths.map { path ->
+                            val sp = path.studyPath
+                            org.opened.desktop.ui.components.CommandPaletteEntry(
+                                id = "path_${sp.id}",
+                                title = sp.title,
+                                subtitle = sp.topic,
+                                badge = "Course",
+                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                onExecute = { navController.navigate(Screen.Workspace.createRoute(sp.id, null)) }
+                            )
+                        } +
+                        allTests.map { test ->
+                            org.opened.desktop.ui.components.CommandPaletteEntry(
+                                id = "test_${test.id}",
+                                title = test.title,
+                                subtitle = test.targetExamName.ifBlank { test.examCategory.name },
+                                badge = if (test.status == org.opened.app.core.database.entity.MockTestStatus.COMPLETED) "Results" else "Exam",
+                                icon = Icons.AutoMirrored.Filled.Assignment,
+                                onExecute = {
+                                    if (test.status == org.opened.app.core.database.entity.MockTestStatus.COMPLETED) {
+                                        navController.navigate(Screen.MockTestResult.createRoute(test.id))
+                                    } else {
+                                        navController.navigate(Screen.TakeMockTest.createRoute(test.id))
+                                    }
+                                }
+                            )
+                        } +
+                        allCodePrepSets.map { set ->
+                            org.opened.desktop.ui.components.CommandPaletteEntry(
+                                id = "cp_${set.id}",
+                                title = set.title,
+                                subtitle = "${set.language} • ${set.totalQuestions} Qs",
+                                badge = "Code Prep",
+                                icon = Icons.Default.Code,
+                                onExecute = { navController.navigate("code_prep_session/${set.id}") }
+                            )
+                        }
+                }
+                DesktopCommandPaletteDialog(
+                    entries = dynamicEntries,
+                    onDismiss = { showCommandPalette = false }
+                )
             }
         }
     }

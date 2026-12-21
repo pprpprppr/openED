@@ -548,6 +548,15 @@ object MockTestExporter {
   .pause-badges { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
   .pause-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 6px; }
   .pause-actions button { width: 100%; }
+  .scratchpad-panel { margin-top: 12px; display: none; }
+  .scratchpad-panel.open { display: block; }
+  .scratchpad-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 6px; }
+  .scratchpad-area {
+    width: 100%; min-height: 110px; max-height: 260px; resize: vertical;
+    padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.45;
+  }
 
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 316px; gap: 16px; max-width: 1320px; width: 100%; margin: 16px auto; padding: 0 18px 40px; }
   .layout > div { min-width: 0; }
@@ -691,6 +700,7 @@ object MockTestExporter {
   <div class="header-actions">
     <button id="global-timer-pill" type="button" class="timer-pill" title="Click to show or hide timer"></button>
     <button id="pause-btn" type="button" title="Pause exam (Shift+P)" aria-label="Pause exam" aria-pressed="false"></button>
+    <button id="scratchpad-btn" type="button" title="Toggle scratchpad">Notes</button>
     <span id="section-timer-pill" class="timer-pill" style="display:none;"></span>
     <button id="font-btn" type="button" aria-expanded="false" aria-controls="font-menu" title="Adjust text size">Aa 100%</button>
     <button id="theme-btn" type="button" class="icon-btn" title="Switch Light / Dark theme" aria-label="Switch theme"></button>
@@ -708,6 +718,17 @@ object MockTestExporter {
   <div>
     <div id="results-card" class="card results-banner" style="display:none;"></div>
     <div id="question-card" class="card"></div>
+    <div id="scratchpad-panel" class="card scratchpad-panel">
+      <div class="scratchpad-head">
+        <strong>Scratchpad</strong>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="ghost" id="scratchpad-copy-btn">Copy</button>
+          <button type="button" class="ghost" id="scratchpad-clear-btn">Clear</button>
+          <button type="button" class="ghost" id="scratchpad-close-btn">Hide</button>
+        </div>
+      </div>
+      <textarea id="scratchpad-area" class="scratchpad-area" placeholder="Rough work, formulas, or eliminations (saved locally)..."></textarea>
+    </div>
   </div>
   <aside class="card" id="palette-sidebar"></aside>
 </main>
@@ -743,6 +764,9 @@ object MockTestExporter {
     submitted: false,
     paused: false,
     answers: {},
+    questionTimes: {},
+    scratchpad: '',
+    scratchpadOpen: false,
     flagged: new Set(),
     visited: new Set([0]),
     timeRemaining: data.timeLimitMinutes * 60,
@@ -769,6 +793,8 @@ object MockTestExporter {
       if (p && typeof p === 'object') {
         if (typeof p.current === 'number' && p.current >= 0 && p.current < data.questions.length) state.current = p.current;
         if (p.answers && typeof p.answers === 'object') state.answers = p.answers;
+        if (p.questionTimes && typeof p.questionTimes === 'object') state.questionTimes = p.questionTimes;
+        if (typeof p.scratchpad === 'string') state.scratchpad = p.scratchpad;
         if (Array.isArray(p.flagged)) state.flagged = new Set(p.flagged);
         if (Array.isArray(p.visited)) state.visited = new Set(p.visited);
         if (typeof p.timeRemaining === 'number' && p.timeRemaining > 0) state.timeRemaining = p.timeRemaining;
@@ -788,6 +814,8 @@ object MockTestExporter {
         submitted: state.submitted,
         paused: state.paused,
         answers: state.answers,
+        questionTimes: state.questionTimes,
+        scratchpad: state.scratchpad,
         flagged: Array.from(state.flagged),
         visited: Array.from(state.visited),
         timeRemaining: state.timeRemaining,
@@ -808,7 +836,22 @@ object MockTestExporter {
   const resCard = document.getElementById('results-card');
   const timerPill = document.getElementById('global-timer-pill');
   const pauseBtn = document.getElementById('pause-btn');
+  const scratchpadBtn = document.getElementById('scratchpad-btn');
+  const scratchpadPanel = document.getElementById('scratchpad-panel');
+  const scratchpadArea = document.getElementById('scratchpad-area');
   const secTimerPill = document.getElementById('section-timer-pill');
+  if (scratchpadArea) {
+    scratchpadArea.value = state.scratchpad || '';
+    scratchpadArea.oninput = () => {
+      state.scratchpad = scratchpadArea.value;
+      saveState();
+    };
+  }
+  const setScratchpadOpen = (open) => {
+    state.scratchpadOpen = open;
+    if (scratchpadPanel) scratchpadPanel.classList.toggle('open', open);
+    if (scratchpadBtn) scratchpadBtn.className = open ? 'primary' : '';
+  };
   const themeBtn = document.getElementById('theme-btn');
   const fontBtn = document.getElementById('font-btn');
   const fontMenuEl = document.getElementById('font-menu');
@@ -1035,6 +1078,7 @@ object MockTestExporter {
     state.submitted = false;
     state.paused = false;
     state.answers = {};
+    state.questionTimes = {};
     state.flagged = new Set();
     state.visited = new Set([0]);
     state.timeRemaining = data.timeLimitMinutes * 60;
@@ -1066,6 +1110,7 @@ object MockTestExporter {
     if (state.paused && !state.submitted) {
       setPaletteOpen(false);
       setFontMenuOpen(false);
+      if (scratchpadPanel) scratchpadPanel.classList.remove('open');
       if (layoutEl) layoutEl.classList.add('paused-layout');
       palEl.style.display = 'none';
       mobileDockEl.style.display = 'none';
@@ -1097,6 +1142,7 @@ object MockTestExporter {
     }
 
     if (layoutEl) layoutEl.classList.remove('paused-layout');
+    if (scratchpadPanel) scratchpadPanel.classList.toggle('open', state.scratchpadOpen);
     palEl.style.display = '';
     mobileDockEl.style.display = '';
 
@@ -1124,6 +1170,10 @@ object MockTestExporter {
     if (q.isMultiSelect) html += '<span class="badge amber">Multi-Select</span>';
     if (q.positiveMarks !== 1 || q.negativeMarks > 0) {
       html += '<span class="badge">+' + fmtMark(q.positiveMarks) + ' / -' + fmtMark(q.negativeMarks) + '</span>';
+    }
+    const qTimeSec = Number(state.questionTimes[state.current] || 0);
+    if (state.submitted && qTimeSec > 0) {
+      html += '<span class="badge">' + fmt(qTimeSec) + ' spent</span>';
     }
     html += '</div>';
     if (!state.submitted) {
@@ -1256,7 +1306,9 @@ object MockTestExporter {
       ];
       let rHtml = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">';
       rHtml += '<h2 style="margin:0;font-size:18px;">Score: ' + ev.pct + '%</h2>';
-      rHtml += '<button type="button" id="res-retake-btn">Retake Exam</button></div>';
+      rHtml += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
+      rHtml += '<button type="button" id="res-print-mistakes-btn">Print Mistakes</button>';
+      rHtml += '<button type="button" id="res-retake-btn">Retake Exam</button></div></div>';
       rHtml += '<div class="metrics">' +
         '<div class="metric-box"><div class="val">' + fmtMark(ev.raw) + ' / ' + fmtMark(ev.max) + '</div><div class="lbl">Net Marks</div></div>' +
         '<div class="metric-box"><div class="val">' + ev.correct + '</div><div class="lbl">Correct</div></div>' +
@@ -1276,6 +1328,7 @@ object MockTestExporter {
         render();
       });
       bindNav('res-retake-btn', resetExamAttempt);
+      bindNav('res-print-mistakes-btn', () => { buildPrintSheet(true); window.print(); });
     }
 
     updateTimersUi();
@@ -1289,19 +1342,36 @@ object MockTestExporter {
     render();
   }
 
-  function buildPrintSheet() {
-    let p = '<h1>' + esc(data.title) + '</h1><p>' + esc(subEl.textContent) + '</p><hr>';
-    data.questions.forEach((q, idx) => {
-      p += '<div class="print-q"><strong>Q' + (idx + 1) + '.</strong> ' + renderRichText(q.questionText) + '<ul>';
-      q.options.forEach((o, oi) => p += '<li>' + String.fromCharCode(65 + oi) + '. ' + renderInline(esc(o)) + '</li>');
-      p += '</ul></div>';
+  function buildPrintSheet(mistakesOnly) {
+    const items = data.questions.map((q, idx) => ({ q, idx })).filter(item => {
+      if (!mistakesOnly) return true;
+      const ans = state.answers[item.idx] || [];
+      return ans.length === 0 || !isCorrect(item.idx);
     });
-    p += '<div class="print-key"><h2>Answer Key &amp; Explanations</h2>';
-    data.questions.forEach((q, idx) => {
-      const key = (q.correctIndices || []).map(i => String.fromCharCode(65 + i)).join(', ');
-      p += '<div style="margin-bottom:10px;"><strong>Q' + (idx + 1) + (q.topic ? ' (' + esc(q.topic) + ')' : '') + ': ' + key + '</strong><div>' + renderRichText(q.explanation) + '</div></div>';
-    });
-    p += '</div>';
+    const heading = mistakesOnly ? (data.title + ' — Mistakes & Unanswered Review') : data.title;
+    let p = '<h1>' + esc(heading) + '</h1><p>' + esc(subEl.textContent) + ' • ' + items.length + ' item(s)</p><hr>';
+    if (items.length === 0) {
+      p += '<p>No missed or unanswered questions — great work!</p>';
+    } else {
+      items.forEach(({ q, idx }) => {
+        p += '<div class="print-q"><strong>Q' + (idx + 1) + '.</strong> ' + renderRichText(q.questionText) + '<ul>';
+        q.options.forEach((o, oi) => p += '<li>' + String.fromCharCode(65 + oi) + '. ' + renderInline(esc(o)) + '</li>');
+        p += '</ul>';
+        if (mistakesOnly) {
+          const key = (q.correctIndices || []).map(i => String.fromCharCode(65 + i)).join(', ');
+          p += '<p><strong>Correct: ' + key + '</strong></p><div>' + renderRichText(q.explanation) + '</div>';
+        }
+        p += '</div>';
+      });
+      if (!mistakesOnly) {
+        p += '<div class="print-key"><h2>Answer Key &amp; Explanations</h2>';
+        data.questions.forEach((q, idx) => {
+          const key = (q.correctIndices || []).map(i => String.fromCharCode(65 + i)).join(', ');
+          p += '<div style="margin-bottom:10px;"><strong>Q' + (idx + 1) + (q.topic ? ' (' + esc(q.topic) + ')' : '') + ': ' + key + '</strong><div>' + renderRichText(q.explanation) + '</div></div>';
+        });
+        p += '</div>';
+      }
+    }
     document.getElementById('print-sheet').innerHTML = p;
   }
 
@@ -1326,12 +1396,20 @@ object MockTestExporter {
     if (state.paused && !state.submitted) render();
   };
   if (pauseBtn) pauseBtn.onclick = togglePause;
+  if (scratchpadBtn) scratchpadBtn.onclick = () => { if (!state.paused || state.submitted) setScratchpadOpen(!state.scratchpadOpen); };
+  const scCopy = document.getElementById('scratchpad-copy-btn');
+  if (scCopy) scCopy.onclick = () => { try { navigator.clipboard && navigator.clipboard.writeText(state.scratchpad || ''); } catch (_) {} };
+  const scClear = document.getElementById('scratchpad-clear-btn');
+  if (scClear) scClear.onclick = () => { state.scratchpad = ''; if (scratchpadArea) scratchpadArea.value = ''; saveState(); };
+  const scClose = document.getElementById('scratchpad-close-btn');
+  if (scClose) scClose.onclick = () => setScratchpadOpen(false);
   backdropEl.onclick = () => setPaletteOpen(false);
-  document.getElementById('print-btn').onclick = () => { buildPrintSheet(); window.print(); };
+  document.getElementById('print-btn').onclick = () => { buildPrintSheet(false); window.print(); };
   submitBtn.onclick = () => { if (confirm('Submit mock exam now?')) finishExam(); };
 
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
     if (e.key === 'Escape' && state.fontMenuOpen) { setFontMenuOpen(false); return; }
     if (e.key === 'Escape' && state.paletteOpen) { setPaletteOpen(false); return; }
     if (e.key === '+' || e.key === '=') {
@@ -1374,6 +1452,7 @@ object MockTestExporter {
 
   setInterval(() => {
     if (state.submitted || state.paused) return;
+    state.questionTimes[state.current] = Number(state.questionTimes[state.current] || 0) + 1;
     state.timeRemaining = Math.max(0, state.timeRemaining - 1);
     if (state.timeRemaining === 0) finishExam();
     else {
@@ -1388,6 +1467,53 @@ object MockTestExporter {
 </body>
 </html>
         """.trimIndent()
+    }
+
+    /**
+     * Generates an RFC-4180 CSV deck ready for direct Anki import (Front, Back, Tags).
+     */
+    fun generateAnkiCsv(
+        test: MockTestEntity,
+        questions: List<MockTestQuestionEntity>,
+        missedOnly: Boolean = false
+    ): String {
+        val pool = if (missedOnly) {
+            questions.filter { !it.isCorrect }.sortedBy { it.questionIndex }
+        } else {
+            questions.sortedBy { it.questionIndex }
+        }
+        val sb = StringBuilder()
+        sb.appendLine("Front,Back,Tags")
+        val examTag = sanitizeFileBase(test.targetExamName.ifBlank { test.examCategory.name })
+        pool.forEach { q ->
+            val optionsBlock = q.optionsList.mapIndexed { idx, opt ->
+                val letter = ('A' + idx)
+                "$letter) ${formatTextForHtmlSource(opt)}"
+            }.joinToString("\n")
+            val front = "${formatTextForHtmlSource(q.questionText)}\n\n$optionsBlock"
+            val correctLabels = q.effectiveCorrectIndices.map { idx ->
+                val letter = ('A' + idx)
+                val optText = q.optionsList.getOrNull(idx).orEmpty()
+                "$letter) ${formatTextForHtmlSource(optText)}"
+            }.joinToString("; ")
+            val explanation = formatTextForHtmlSource(q.explanation)
+            val back = buildString {
+                append("Correct: ").append(correctLabels)
+                if (explanation.isNotBlank()) {
+                    append("\n\n").append(explanation)
+                }
+            }
+            val tags = listOf("openED", examTag, sanitizeFileBase(q.topic.ifBlank { "general" }))
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            sb.appendLine("${escapeCsvField(front)},${escapeCsvField(back)},${escapeCsvField(tags)}")
+        }
+        return sb.toString()
+    }
+
+    private fun escapeCsvField(raw: String): String {
+        val escaped = raw.replace("\"", "\"\"")
+        return "\"$escaped\""
     }
 
     private fun formatTextForHtmlSource(raw: String): String {

@@ -88,6 +88,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.codeprep.AvailableToolchainInfo
 import org.opened.app.core.codeprep.CodePrepCatalog
@@ -619,7 +621,10 @@ fun DesktopCodePrepPlaygroundScreen(
     }
 
     DisposableEffect(setId) {
-        onDispose { viewModel.flushDraftSynchronouslyOnExit() }
+        onDispose {
+            viewModel.checkpointProgress()
+            viewModel.flushDraftSynchronouslyOnExit()
+        }
     }
 
     LaunchedEffect(uiState.actionMessage, uiState.errorMessage) {
@@ -662,6 +667,14 @@ fun DesktopCodePrepPlaygroundScreen(
                 },
                 actions = {
                     if (activeQuestion != null) {
+                        AppButton(
+                            text = if (uiState.isPaused) "Resume" else "Pause",
+                            onClick = viewModel::togglePause,
+                            leadingIcon = if (uiState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            variant = if (uiState.isPaused) AppButtonVariant.PRIMARY else AppButtonVariant.OUTLINED,
+                            compactHeight = true
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
                         DesktopTextSizeMenuButton(
                             selectedFontScale = layoutController.codePrepFontScale,
                             onSelectFontScale = layoutController.onSetCodePrepFontScale,
@@ -702,6 +715,21 @@ fun DesktopCodePrepPlaygroundScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                uiState.isPaused -> {
+                    org.opened.app.ui.mocktest.ExamPausedOverlay(
+                        remainingSeconds = uiState.elapsedSeconds,
+                        answeredCount = uiState.passedCount,
+                        totalQuestions = uiState.totalQuestions,
+                        flaggedCount = 0,
+                        onResume = viewModel::resumeSession,
+                        onSaveAndExit = {
+                            viewModel.flushDraftSynchronouslyOnExit()
+                            onNavigateBack()
+                        },
+                        onSubmit = { viewModel.finishSession(onSessionFinished) },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                }
                 else -> {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         CompositionLocalProvider(LocalDensity provides codePrepDensity) {
@@ -715,6 +743,7 @@ fun DesktopCodePrepPlaygroundScreen(
                                 onNextQuestion = viewModel::nextQuestion,
                                 onRevealSolution = viewModel::revealSolution,
                                 onLoadSolutionToEditor = viewModel::loadSolutionIntoEditor,
+                                userCode = uiState.currentEditorCode,
                                 modifier = Modifier
                                     .weight(0.42f)
                                     .fillMaxHeight()
@@ -775,6 +804,7 @@ private fun CodePrepPromptAndFeedbackPane(
     onNextQuestion: () -> Unit,
     onRevealSolution: () -> Unit,
     onLoadSolutionToEditor: () -> Unit,
+    userCode: String? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
@@ -869,7 +899,8 @@ private fun CodePrepPromptAndFeedbackPane(
             CodePrepReferenceSolutionCard(
                 question = question,
                 showFallbackExplanation = feedback == null,
-                onLoadSolutionToEditor = onLoadSolutionToEditor
+                onLoadSolutionToEditor = onLoadSolutionToEditor,
+                userCode = userCode
             )
         }
     }

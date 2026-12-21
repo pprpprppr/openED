@@ -46,9 +46,12 @@ import org.opened.app.ui.theme.CodeCommentColor
 import org.opened.app.ui.theme.CodeHeaderDark
 import org.opened.app.ui.theme.CodeKeywordColor
 import org.opened.app.ui.theme.CodeNumberColor
+import org.opened.app.ui.theme.CodePlainDark
 import org.opened.app.ui.theme.CodeStringColor
 import org.opened.app.ui.theme.CodeSuccessColor
+import org.opened.app.ui.theme.CodeTextDark
 import org.opened.app.ui.theme.CodeTypeColor
+import org.opened.app.ui.theme.LocalOpenEDMonoFontFamily
 
 @Composable
 fun CodeBlockView(
@@ -58,6 +61,7 @@ fun CodeBlockView(
     wrapInSelectionContainer: Boolean = true
 ) {
     val copyWithFeedback = rememberPlatformCopyFeedback()
+    val monoFont = LocalOpenEDMonoFontFamily.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
 
@@ -87,7 +91,7 @@ fun CodeBlockView(
                     color = CodeCommentColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = monoFont,
                     letterSpacing = 1.sp
                 )
 
@@ -130,7 +134,7 @@ fun CodeBlockView(
                                 lines.indices.forEach { idx ->
                                     Text(
                                         text = "${idx + 1}",
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = monoFont,
                                         fontSize = 12.sp,
                                         lineHeight = 22.sp,
                                         color = CodeCommentColor.copy(alpha = 0.5f)
@@ -142,7 +146,7 @@ fun CodeBlockView(
                     val codeContent: @Composable () -> Unit = {
                         Text(
                             text = highlightedText,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = monoFont,
                             fontSize = 13.sp,
                             lineHeight = 22.sp,
                             softWrap = false
@@ -240,7 +244,7 @@ private fun highlightSyntax(code: String, language: String): AnnotatedString {
                                 pop()
                             }
                             else -> {
-                                pushStyle(SpanStyle(color = Color(0xFFE6EDF3)))
+                                pushStyle(SpanStyle(color = CodeTextDark))
                                 append(word)
                                 pop()
                             }
@@ -261,7 +265,7 @@ private fun highlightSyntax(code: String, language: String): AnnotatedString {
                     }
 
                     // Other characters
-                    pushStyle(SpanStyle(color = Color(0xFFC9D1D9)))
+                    pushStyle(SpanStyle(color = CodePlainDark))
                     append(c.toString())
                     pop()
                     i++

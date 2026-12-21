@@ -35,7 +35,9 @@ data class UserPreferences(
     val examWidthPreset: String = DEFAULT_EXAM_WIDTH,
     val examFontScale: Float = DEFAULT_FONT_SCALE,
     val examDefaultFullscreen: Boolean = false,
-    val codePrepFontScale: Float = DEFAULT_FONT_SCALE
+    val codePrepFontScale: Float = DEFAULT_FONT_SCALE,
+    val monthlyBudgetUsd: Double = 0.0,
+    val sm2ReviewStateJson: String = "{}"
 ) {
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"

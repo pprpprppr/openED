@@ -75,6 +75,8 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
         val EXAM_FONT_SCALE = floatPreferencesKey("exam_font_scale")
         val EXAM_DEFAULT_FULLSCREEN = booleanPreferencesKey("exam_default_fullscreen")
         val CODE_PREP_FONT_SCALE = floatPreferencesKey("code_prep_font_scale")
+        val MONTHLY_BUDGET_USD = androidx.datastore.preferences.core.doublePreferencesKey("monthly_budget_usd")
+        val SM2_REVIEW_STATE_JSON = stringPreferencesKey("sm2_review_state_json")
     }
 
     override val userPreferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -112,7 +114,9 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
                 examWidthPreset = p[Keys.EXAM_WIDTH_PRESET] ?: UserPreferences.DEFAULT_EXAM_WIDTH,
                 examFontScale = p[Keys.EXAM_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
                 examDefaultFullscreen = p[Keys.EXAM_DEFAULT_FULLSCREEN] ?: false,
-                codePrepFontScale = p[Keys.CODE_PREP_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE
+                codePrepFontScale = p[Keys.CODE_PREP_FONT_SCALE] ?: UserPreferences.DEFAULT_FONT_SCALE,
+                monthlyBudgetUsd = p[Keys.MONTHLY_BUDGET_USD] ?: 0.0,
+                sm2ReviewStateJson = p[Keys.SM2_REVIEW_STATE_JSON] ?: "{}"
             )
         }
 
@@ -195,5 +199,16 @@ class DesktopUserPreferencesRepository : UserPreferencesStore {
 
     override suspend fun setCodePrepFontScale(scale: Float) {
         dataStore.edit { it[Keys.CODE_PREP_FONT_SCALE] = scale }
+    }
+
+    override suspend fun setMonthlyBudgetUsd(budgetUsd: Double) {
+        dataStore.edit {
+            if (budgetUsd <= 0.0) it.remove(Keys.MONTHLY_BUDGET_USD)
+            else it[Keys.MONTHLY_BUDGET_USD] = budgetUsd
+        }
+    }
+
+    override suspend fun setSm2ReviewStateJson(json: String) {
+        dataStore.edit { it[Keys.SM2_REVIEW_STATE_JSON] = json }
     }
 }

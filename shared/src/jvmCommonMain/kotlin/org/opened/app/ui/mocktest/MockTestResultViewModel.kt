@@ -16,7 +16,14 @@ import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.model.MockTestWithQuestions
 import org.opened.app.domain.repository.OpenEDRepository
+import java.util.UUID
 import javax.inject.Inject
+
+enum class FocusedDrillMode(val label: String) {
+    MISSED("Missed"),
+    FLAGGED("Flagged"),
+    MISSED_OR_FLAGGED("Missed & Flagged")
+}
 
 enum class ResultFilter(val label: String) {
     ALL("All Questions"),
@@ -162,6 +169,90 @@ class MockTestResultViewModel @Inject constructor(
             repository.updateMockTest(resetTest)
             repository.resetMockTestQuestions(twq.test.id)
             onRetakeReady(twq.test.id)
+        }
+    }
+
+    fun createFocusedDrillTest(
+        mode: FocusedDrillMode,
+        onReady: (String) -> Unit
+    ) {
+        val twq = _uiState.value.testWithQuestions ?: return
+        val selected = when (mode) {
+            FocusedDrillMode.MISSED -> twq.questions.filter { !it.isCorrect }
+            FocusedDrillMode.FLAGGED -> twq.questions.filter { it.isFlagged }
+            FocusedDrillMode.MISSED_OR_FLAGGED -> twq.questions.filter { !it.isCorrect || it.isFlagged }
+        }.sortedBy { it.questionIndex }
+
+        if (selected.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "No ${mode.label.lowercase()} questions available for a drill.") }
+            return
+        }
+
+        viewModelScope.launch {
+            val drillId = UUID.randomUUID().toString()
+            val estimatedMinutes = (selected.size * 1.5f).toInt().coerceAtLeast(5)
+            val drillTest = twq.test.copy(
+                id = drillId,
+                title = "${twq.test.title} — ${mode.label} Drill",
+                totalQuestions = selected.size,
+                timeLimitMinutes = estimatedMinutes,
+                status = MockTestStatus.NOT_STARTED,
+                score = 0,
+                totalCorrect = 0,
+                totalAnswered = 0,
+                timeSpentSeconds = 0,
+                completedAt = 0L,
+                createdAt = System.currentTimeMillis(),
+                rawMarks = 0f,
+                maxMarks = selected.sumOf { it.positiveMarks.toDouble() }.toFloat(),
+                passedCutoffs = true
+            )
+            val clonedQuestions = selected.mapIndexed { idx, q ->
+                q.copy(
+                    id = UUID.randomUUID().toString(),
+                    testId = drillId,
+                    questionIndex = idx,
+                    userSelectedOption = -1,
+                    userSelectedAnswers = emptyList(),
+                    isFlagged = false,
+                    timeSpentSeconds = 0,
+                    isVisited = false
+                )
+            }
+            repository.saveMockTestWithQuestions(drillTest, clonedQuestions)
+            onReady(drillId)
+        }
+    }
+
+    fun prepareMissedAnkiExport(
+        onReady: (org.opened.app.ui.platform.PlatformExportFileRequest) -> Unit
+    ) {
+        val twq = _uiState.value.testWithQuestions
+        val questions = twq?.questions?.sortedBy { it.questionIndex }.orEmpty()
+        if (twq == null || questions.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "No questions available to export.") }
+            return
+        }
+        val missed = questions.filter { !it.isCorrect }
+        val exportPool = missed.ifEmpty { questions }
+        viewModelScope.launch {
+            val request = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val fileBase = org.opened.app.core.export.MockTestExporter.sanitizeFileBase(twq.test.title)
+                val suffix = if (missed.isNotEmpty()) "_missed_anki.csv" else "_anki_cards.csv"
+                org.opened.app.ui.platform.PlatformExportFileRequest(
+                    suggestedFileName = "${fileBase}${suffix}",
+                    mimeType = "text/csv",
+                    extension = "csv",
+                    filterDescription = "Anki CSV Deck (*.csv)",
+                    bytes = org.opened.app.core.export.MockTestExporter.generateAnkiCsv(
+                        twq.test,
+                        exportPool,
+                        missedOnly = false
+                    ).toByteArray(Charsets.UTF_8),
+                    openAfterSave = false
+                )
+            }
+            onReady(request)
         }
     }
 

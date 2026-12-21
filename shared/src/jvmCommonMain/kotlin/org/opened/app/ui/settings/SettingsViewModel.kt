@@ -74,12 +74,19 @@ class SettingsViewModel @Inject constructor(
                 repository.getAllAiUsageLogsFlow(),
                 repository.getAllMockTestsFlow()
             ) { logs, tests ->
-                AiCostAggregator.aggregate(logs, tests.associateBy { it.id }) to multiAiClient.getDiagnostics()
-            }.catch { _ -> }.collectLatest { (summary, diag) ->
+                val thirtyDaysAgo = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+                val monthlySpend = logs.filter { it.timestamp >= thirtyDaysAgo }.sumOf { it.estimatedCostUsd }
+                Triple(
+                    AiCostAggregator.aggregate(logs, tests.associateBy { it.id }),
+                    multiAiClient.getDiagnostics(),
+                    monthlySpend
+                )
+            }.catch { _ -> }.collectLatest { (summary, diag, monthlySpend) ->
                 _uiState.update {
                     it.copy(
                         tokenCostSummary = summary,
-                        providerDiagnostics = diag
+                        providerDiagnostics = diag,
+                        monthlySpendUsd = monthlySpend
                     )
                 }
             }
@@ -93,8 +100,22 @@ class SettingsViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     tokenCostSummary = AiCostAggregator.aggregate(emptyList()),
+                    monthlySpendUsd = 0.0,
                     providerDiagnostics = multiAiClient.getDiagnostics(),
                     statusMessage = "Cleared token & cost history."
+                )
+            }
+        }
+    }
+
+    fun setMonthlyBudgetUsd(budgetUsd: Double) {
+        val sanitized = budgetUsd.coerceAtLeast(0.0)
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            preferencesRepository.setMonthlyBudgetUsd(sanitized)
+            _uiState.update {
+                it.copy(
+                    monthlyBudgetUsd = sanitized,
+                    statusMessage = if (sanitized > 0.0) "Monthly API budget set to $${String.format(java.util.Locale.US, "%.2f", sanitized)}." else "Monthly API budget alert disabled."
                 )
             }
         }
@@ -185,7 +206,8 @@ class SettingsViewModel @Inject constructor(
                             webDavUsername = prefs.webDavUsername,
                             linkedBackupUri = prefs.linkedBackupUri,
                             maxOutputTokensOverride = prefs.maxOutputTokensOverride,
-                            effectiveModelMaxOutputTokens = effectiveMaxTokens
+                            effectiveModelMaxOutputTokens = effectiveMaxTokens,
+                            monthlyBudgetUsd = prefs.monthlyBudgetUsd
                         )
                     }
                 }

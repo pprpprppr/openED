@@ -261,6 +261,7 @@ data class CodePrepPlaygroundUiState(
     val isValidating: Boolean = false,
     val isRegeneratingQuestion: Boolean = false,
     val isFinishing: Boolean = false,
+    val isPaused: Boolean = false,
     val elapsedSeconds: Int = 0,
     val actionMessage: String? = null,
     val errorMessage: String? = null
@@ -377,13 +378,55 @@ class CodePrepPlaygroundViewModel(
     }
 
     private fun startTimerIfNeeded() {
-        if (timerJob?.isActive == true) return
+        if (_uiState.value.isPaused || timerJob?.isActive == true) return
         timerJob = viewModelScope.launch {
-            while (true) {
+            var ticks = 0
+            while (!_uiState.value.isPaused) {
                 delay(1000L)
+                if (_uiState.value.isPaused) break
                 _uiState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+                ticks++
+                if (ticks >= 10) {
+                    ticks = 0
+                    checkpointProgress()
+                }
             }
         }
+    }
+
+    fun checkpointProgress() {
+        val state = _uiState.value
+        val swq = state.setWithQuestions ?: return
+        val updatedSet = swq.set.copy(
+            timeSpentSeconds = state.elapsedSeconds,
+            updatedAt = System.currentTimeMillis()
+        )
+        flushActiveDraftAsync()
+        flushScope.launch {
+            runCatching {
+                codePrepRepository.updateCodePrepSet(updatedSet)
+            }
+        }
+    }
+
+    fun pauseSession() {
+        val state = _uiState.value
+        if (state.isPaused || state.setWithQuestions == null) return
+        timerJob?.cancel()
+        timerJob = null
+        _uiState.update { it.copy(isPaused = true) }
+        checkpointProgress()
+    }
+
+    fun resumeSession() {
+        val state = _uiState.value
+        if (!state.isPaused || state.setWithQuestions == null) return
+        _uiState.update { it.copy(isPaused = false) }
+        startTimerIfNeeded()
+    }
+
+    fun togglePause() {
+        if (_uiState.value.isPaused) resumeSession() else pauseSession()
     }
 
     fun updateEditorCode(newCode: String) {

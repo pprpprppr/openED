@@ -266,6 +266,42 @@ fun MockTestResultScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                    Spacer(modifier = Modifier.height(spacing.xs))
+                                    val missedCount = uiState.questions.count { !it.isCorrect }
+                                    val flaggedCount = uiState.questions.count { it.isFlagged }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                                    ) {
+                                        AppButton(
+                                            text = if (missedCount > 0) "Anki CSV (Missed $missedCount)" else "Anki CSV",
+                                            onClick = { viewModel.prepareMissedAnkiExport(launchFileExport) },
+                                            variant = AppButtonVariant.OUTLINED,
+                                            compactHeight = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (missedCount > 0) {
+                                            AppButton(
+                                                text = "Drill Missed ($missedCount)",
+                                                onClick = {
+                                                    viewModel.createFocusedDrillTest(FocusedDrillMode.MISSED, onRetakeTest)
+                                                },
+                                                variant = AppButtonVariant.PRIMARY,
+                                                compactHeight = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        } else if (flaggedCount > 0) {
+                                            AppButton(
+                                                text = "Drill Flagged ($flaggedCount)",
+                                                onClick = {
+                                                    viewModel.createFocusedDrillTest(FocusedDrillMode.FLAGGED, onRetakeTest)
+                                                },
+                                                variant = AppButtonVariant.PRIMARY,
+                                                compactHeight = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

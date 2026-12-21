@@ -1099,28 +1099,49 @@ fun CodePrepValidationFeedbackCard(
 fun CodePrepReferenceSolutionCard(
     question: CodePrepQuestionEntity,
     showFallbackExplanation: Boolean,
-    onLoadSolutionToEditor: () -> Unit
+    onLoadSolutionToEditor: () -> Unit,
+    userCode: String? = null
 ) {
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    var showDiff by remember(question.id) { mutableStateOf(false) }
+    val canDiff = !userCode.isNullOrBlank() && userCode.trim() != question.referenceSolution.trim()
     AppCard(borderColor = colors.info.copy(alpha = 0.55f)) {
         SectionHeader(
-            title = "Reference Solution",
+            title = if (showDiff && canDiff) "Solution Diff (Yours vs Reference)" else "Reference Solution",
             action = {
-                AppButton(
-                    text = "Load into Editor",
-                    onClick = onLoadSolutionToEditor,
-                    variant = AppButtonVariant.OUTLINED,
-                    compactHeight = true
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    if (canDiff) {
+                        AppButton(
+                            text = if (showDiff) "Solution" else "Diff",
+                            onClick = { showDiff = !showDiff },
+                            variant = if (showDiff) AppButtonVariant.TONAL else AppButtonVariant.GHOST,
+                            compactHeight = true
+                        )
+                    }
+                    AppButton(
+                        text = "Load into Editor",
+                        onClick = onLoadSolutionToEditor,
+                        variant = AppButtonVariant.OUTLINED,
+                        compactHeight = true
+                    )
+                }
             }
         )
         Spacer(modifier = Modifier.height(spacing.xs))
-        CodeBlockView(
-            code = question.referenceSolution,
-            language = question.language,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (showDiff && canDiff && userCode != null) {
+            CodeDiffView(
+                userCode = userCode,
+                referenceCode = question.referenceSolution,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            CodeBlockView(
+                code = question.referenceSolution,
+                language = question.language,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         if (showFallbackExplanation && question.shortExplanation.isNotBlank()) {
             Spacer(modifier = Modifier.height(spacing.xs))
             SectionHeader(title = "Short Explanation")

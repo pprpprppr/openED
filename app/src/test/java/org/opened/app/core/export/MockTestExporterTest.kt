@@ -242,6 +242,37 @@ class MockTestExporterTest {
         assertTrue(html.contains("if (state.paused && !state.submitted) return;"))
         assertTrue(html.contains("e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'P' || e.key === 'p')"))
         assertTrue(html.contains("Shift+P"))
+        assertTrue(html.contains("id=\"scratchpad-panel\""))
+        assertTrue(html.contains("questionTimes"))
+        assertTrue(html.contains("Print Mistakes"))
         assertTrue(html.contains(".timer-pill.paused"))
+    }
+
+    @Test
+    fun generateAnkiCsvEscapesQuotesAndSupportsMissedOnly() {
+        val test = sampleTest()
+        val qs = sampleQuestions(2).mapIndexed { idx, q ->
+            if (idx == 0) {
+                q.copy(
+                    questionText = "What does \"conservation\" mean?",
+                    userSelectedOption = 0,
+                    userSelectedAnswers = listOf(q.optionsList[0])
+                )
+            } else {
+                q.copy(
+                    userSelectedOption = 0,
+                    userSelectedAnswers = q.correctAnswers
+                )
+            }
+        }
+        val allCsv = MockTestExporter.generateAnkiCsv(test, qs, missedOnly = false)
+        assertTrue(allCsv.startsWith("Front,Back,Tags"))
+        assertTrue(allCsv.contains("\"\"conservation\"\""))
+        val missedCsv = MockTestExporter.generateAnkiCsv(test, qs, missedOnly = true)
+        val missedLines = missedCsv.lines().filter { it.isNotBlank() }
+        // Header + 1 missed question (multi-line content uses quoted fields)
+        assertTrue(missedCsv.contains("conservation"))
+        assertFalse(missedCsv.contains("Question 2:"))
+        assertTrue(missedLines.isNotEmpty())
     }
 }

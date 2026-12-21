@@ -62,7 +62,9 @@ import org.opened.app.ui.designsystem.EmptyState
 import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.designsystem.StatusBanner
 import org.opened.app.ui.designsystem.StatusSeverity
+import org.opened.app.ui.home.DailyMistakeReviewBanner
 import org.opened.app.ui.home.HomeViewModel
+import org.opened.app.ui.home.MistakeReviewDialog
 import org.opened.app.ui.plan.HomeExamCountdownBanner
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppTheme
@@ -85,6 +87,7 @@ fun DesktopHomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var courseToDelete by remember { mutableStateOf<StudyPathSummary?>(null) }
+    var showMistakeReview by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.checkApiKey()
@@ -169,6 +172,11 @@ fun DesktopHomeScreen(
                             onToggleTask = viewModel::toggleTodayPlanTask,
                             onOpenStudyPlan = onNavigateToStudyPlan
                         )
+                        DailyMistakeReviewBanner(
+                            dueCount = uiState.dueMistakeCards.size,
+                            totalCount = uiState.mistakeReviewCards.size,
+                            onStartReview = { showMistakeReview = true }
+                        )
                     }
 
                     when {
@@ -221,6 +229,16 @@ fun DesktopHomeScreen(
                 }
             }
         }
+    }
+
+    if (showMistakeReview) {
+        val reviewPool = uiState.dueMistakeCards.ifEmpty { uiState.mistakeReviewCards }
+        MistakeReviewDialog(
+            cards = reviewPool,
+            cardStates = uiState.sm2CardStates,
+            onRateCard = viewModel::rateMistakeCard,
+            onDismiss = { showMistakeReview = false }
+        )
     }
 
     courseToDelete?.let { pending ->

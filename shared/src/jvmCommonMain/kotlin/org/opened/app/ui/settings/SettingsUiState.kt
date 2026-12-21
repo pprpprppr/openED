@@ -51,6 +51,8 @@ data class SettingsUiState(
     val maxOutputTokensOverride: Int = 0,
     val effectiveModelMaxOutputTokens: Int = org.opened.app.core.ai.MockTestBatchPlanner.DEFAULT_MAX_OUTPUT_TOKENS,
     val tokenCostSummary: TokenCostSummary = TokenCostSummary(),
+    val monthlyBudgetUsd: Double = 0.0,
+    val monthlySpendUsd: Double = 0.0,
     val providerDiagnostics: ProviderDiagnostics? = null,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,

@@ -9,7 +9,8 @@ import java.util.Locale
 
 enum class MockTestExportFormat {
     PDF,
-    HTML
+    HTML,
+    ANKI_CSV
 }
 
 /**
@@ -73,6 +74,15 @@ fun buildMockTestExportRequest(
             filterDescription = "Interactive HTML Exam (*.html)",
             bytes = MockTestExporter.generateInteractiveHtml(test, questions).toByteArray(Charsets.UTF_8),
             openAfterSave = true
+        )
+
+        MockTestExportFormat.ANKI_CSV -> PlatformExportFileRequest(
+            suggestedFileName = "${fileBase}_anki_cards.csv",
+            mimeType = "text/csv",
+            extension = "csv",
+            filterDescription = "Anki CSV Deck (*.csv)",
+            bytes = MockTestExporter.generateAnkiCsv(test, questions, missedOnly = false).toByteArray(Charsets.UTF_8),
+            openAfterSave = false
         )
     }
 }

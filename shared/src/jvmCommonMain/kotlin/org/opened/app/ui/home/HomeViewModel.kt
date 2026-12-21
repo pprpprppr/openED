@@ -13,11 +13,20 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import org.opened.app.core.ai.AiProvider
 import org.opened.app.core.ai.formatUserFriendlyAiError
+import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.StudyPlanTaskEntity
+import org.opened.app.core.learning.Sm2Rating
+import org.opened.app.core.learning.Sm2ReviewCardState
+import org.opened.app.core.learning.Sm2ReviewScheduler
 import org.opened.app.core.plan.StudyPlanScheduler
 import org.opened.app.core.platform.ApiKeyStore
 import org.opened.app.core.platform.UserPreferencesStore
@@ -50,6 +59,66 @@ class HomeViewModel @Inject constructor(
         checkApiKey()
         loadStudyPaths()
         observeActiveExamPlan()
+        observeMistakeReviewQueue()
+    }
+
+    private val sm2Json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val sm2Serializer = MapSerializer(String.serializer(), Sm2ReviewCardState.serializer())
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun observeMistakeReviewQueue() {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            combine(
+                repository.getAllStudyPathsFlow().flatMapLatest { paths ->
+                    if (paths.isEmpty()) flowOf(emptyList())
+                    else combine(paths.map { repository.getMistakesForPathFlow(it.studyPath.id) }) { lists ->
+                        lists.flatMap { it }.sortedWith(
+                            compareByDescending<MistakeRecordEntity> { it.failureCount }
+                                .thenByDescending { it.timestamp }
+                        )
+                    }
+                },
+                preferencesRepository.userPreferencesFlow
+            ) { mistakes, prefs ->
+                val states = runCatching {
+                    sm2Json.decodeFromString(sm2Serializer, prefs.sm2ReviewStateJson.ifBlank { "{}" })
+                }.getOrElse { emptyMap() }
+                mistakes to states
+            }
+                .catch { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                }
+                .collectLatest { (mistakes, states) ->
+                    val now = System.currentTimeMillis()
+                    val due = mistakes.filter { Sm2ReviewScheduler.isDue(states[it.id], now) }
+                    _uiState.update {
+                        it.copy(
+                            mistakeReviewCards = mistakes,
+                            dueMistakeCards = due,
+                            sm2CardStates = states
+                        )
+                    }
+                }
+        }
+    }
+
+    fun rateMistakeCard(card: MistakeRecordEntity, rating: Sm2Rating) {
+        viewModelScope.launch(exceptionHandler + Dispatchers.IO) {
+            val currentStates = _uiState.value.sm2CardStates.toMutableMap()
+            val existing = currentStates[card.id] ?: Sm2ReviewCardState(cardId = card.id)
+            val updated = Sm2ReviewScheduler.applyRating(existing, rating)
+            currentStates[card.id] = updated
+            val encoded = sm2Json.encodeToString(sm2Serializer, currentStates)
+            preferencesRepository.setSm2ReviewStateJson(encoded)
+            val now = System.currentTimeMillis()
+            val due = _uiState.value.mistakeReviewCards.filter { Sm2ReviewScheduler.isDue(currentStates[it.id], now) }
+            _uiState.update {
+                it.copy(
+                    sm2CardStates = currentStates,
+                    dueMistakeCards = due
+                )
+            }
+        }
     }
 
     private fun observeActiveExamPlan() {
