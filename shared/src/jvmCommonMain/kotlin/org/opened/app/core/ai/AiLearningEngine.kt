@@ -105,28 +105,63 @@ class AiLearningEngine @Inject constructor(
         tutorPersonaOverride: String? = null,
         customInstructionsOverride: String? = null
     ): String {
-        val customInstructions = (customInstructionsOverride ?: prefs.customSystemInstructions).trim()
         val baseInstruction = org.opened.app.core.datastore.UserPreferences.DEFAULT_SYSTEM_INSTRUCTIONS
-        val combinedInstruction = if (customInstructions.isNotBlank() &&
-            customInstructions != org.opened.app.core.datastore.UserPreferences.DEFAULT_SYSTEM_INSTRUCTIONS
-        ) {
-            """
-$baseInstruction
+        val personaInstruction = resolveTutorPersonaInstruction(tutorPersonaOverride)
+        val globalCustom = prefs.customSystemInstructions.trim()
+            .takeIf { it.isNotBlank() && it != baseInstruction }
+        val courseCustom = customInstructionsOverride?.trim()
+            ?.takeIf { it.isNotBlank() && it != baseInstruction && it != globalCustom }
+        val allowCode = domain == AcademicDomain.SOFTWARE_AND_CS ||
+            customPromptExplicitlyRequestsCode(courseCustom)
 
-ADDITIONAL COURSE & TUTOR SYSTEM INSTRUCTIONS:
-$customInstructions
-""".trimIndent()
-        } else {
-            baseInstruction
-        }
+        val layeredInstruction = buildList {
+            add(baseInstruction)
+            if (!personaInstruction.isNullOrBlank()) {
+                add("TUTOR PERSONA:\n$personaInstruction")
+            }
+            if (!globalCustom.isNullOrBlank()) {
+                add("GLOBAL CUSTOM INSTRUCTIONS:\n$globalCustom")
+            }
+            if (!courseCustom.isNullOrBlank()) {
+                add(
+                    "COURSE-LEVEL SYSTEM INSTRUCTIONS (takes precedence over global custom instructions if they conflict):\n$courseCustom"
+                )
+            }
+        }.joinToString("\n\n")
 
         return getEffectiveSystemInstruction(
-            baseInstruction = combinedInstruction,
+            baseInstruction = layeredInstruction,
             userLevel = userLevel,
             domain = domain,
             learningLanguage = prefs.learningLanguage,
-            bilingualTerminology = prefs.bilingualTerminologyEnabled
+            bilingualTerminology = prefs.bilingualTerminologyEnabled,
+            allowCodeInNonCs = allowCode && domain != AcademicDomain.SOFTWARE_AND_CS
         )
+    }
+
+    internal fun resolveTutorPersonaInstruction(tutorPersonaOverride: String?): String? {
+        val trimmed = tutorPersonaOverride?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val matched = TutorPersonaRegistry.ALL_PERSONAS.firstOrNull {
+            it.id.equals(trimmed, ignoreCase = true)
+        }
+        return when {
+            matched == null -> trimmed
+            matched.id == TutorPersonaRegistry.CUSTOM.id -> null
+            else -> matched.instruction.trim().ifBlank { null }
+        }
+    }
+
+    fun customPromptExplicitlyRequestsCode(customPrompt: String?): Boolean {
+        if (customPrompt.isNullOrBlank()) return false
+        val negationRegex = Regex("""\b(no|not|don't|never|without|forbid|avoid|ban)\b""")
+        val positiveRegex = Regex("""\b(include|add|show|use|with|allow|generate|write|provide|demonstrate|run)\b[\s\S]{0,40}\b(code|python|javascript|typescript|sql|r\s+script|programming|scripts?|snippets?)\b""")
+        return customPrompt.lowercase()
+            .split(Regex("""[.!?;,\n]+"""))
+            .any { clause ->
+                val trimmed = clause.trim()
+                trimmed.isNotEmpty() && !negationRegex.containsMatchIn(trimmed) && positiveRegex.containsMatchIn(trimmed)
+            }
     }
 
     internal fun getEffectiveSystemInstruction(
@@ -134,7 +169,8 @@ $customInstructions
         userLevel: String,
         domain: AcademicDomain = AcademicDomain.GENERAL_INTERDISCIPLINARY,
         learningLanguage: String = "English",
-        bilingualTerminology: Boolean = false
+        bilingualTerminology: Boolean = false,
+        allowCodeInNonCs: Boolean = false
     ): String {
         val isBeginner = normalizeLevel(userLevel) == LearnerLevel.BEGINNER
 
@@ -152,7 +188,7 @@ TECHNICAL COURSE RULE:
             ""
         }
 
-        val nonCodeRule = if (domain != AcademicDomain.SOFTWARE_AND_CS) {
+        val nonCodeRule = if (domain != AcademicDomain.SOFTWARE_AND_CS && !allowCodeInNonCs) {
             """
 DISCIPLINE INTEGRITY & NON-PROGRAMMING RULE:
 This course is in the discipline of ${domain.displayName}.
@@ -164,8 +200,13 @@ Do not force software engineering or programming paradigms into this academic di
         }
 
         val beginnerRule = if (isBeginner) {
+            val analogyGuidance = if (domain == AcademicDomain.SOFTWARE_AND_CS) {
+                "at most one brief everyday analogy (max 3 sentences) before switching to concrete examples"
+            } else {
+                "relatable analogies"
+            }
             """
-CRITICAL PEDAGOGY RULE: The learner is a COMPLETE BEGINNER. Override any general instructions asking for excessive complexity or deep internals. Use plain, everyday English, zero unexplained jargon, relatable analogies, and gradual step-by-step examples.
+CRITICAL PEDAGOGY RULE: The learner is a COMPLETE BEGINNER. Override any general instructions asking for excessive complexity or deep internals. Use plain, everyday English, zero unexplained jargon, $analogyGuidance, and gradual step-by-step examples.
 """.trimIndent()
         } else {
             ""
@@ -175,13 +216,13 @@ CRITICAL PEDAGOGY RULE: The learner is a COMPLETE BEGINNER. Override any general
             """
 GLOBAL LOCALIZATION RULE:
 Teach and generate all lesson content, explanations, and concepts natively in $learningLanguage.
-${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing key concepts or specialized domain terms, display the $learningLanguage terminology alongside the standard English terminology in parentheses (e.g. 'Termino (\$'English Term')')." else ""}
+${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing key concepts or specialized domain terms, display the $learningLanguage terminology alongside the standard English terminology in parentheses (e.g. 'Termino (English Term)')." else ""}
 """.trimIndent()
         } else {
             ""
         }
 
-        return listOf(languageRule, technicalRule, nonCodeRule, beginnerRule, baseInstruction).filter { it.isNotBlank() }.joinToString("\n\n")
+        return listOf(baseInstruction, languageRule, technicalRule, nonCodeRule, beginnerRule).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
     suspend fun generateDiagnosticQuestions(
@@ -379,7 +420,8 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             val effectiveSystemInstruction = buildSystemInstruction(
                 prefs = prefs,
                 userLevel = studyPath.userLevel,
-                domain = domain
+                domain = domain,
+                customInstructionsOverride = studyPath.customPrompt.ifBlank { null }
             )
             val rawOutput = withAiUsageAttribution(AiUsageFeature.SYLLABUS) {
                 multiAiClient.generateContent(
@@ -435,7 +477,23 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
         val pathWithModules = requireNotNull(repository.getStudyPathWithModules(chapter.pathId)) { "Path not found" }
         val currentModule = pathWithModules.modules.find { it.module.id == chapter.moduleId }?.module
 
-        val allOtherChapterTitles = pathWithModules.allChapters
+        val orderedModules = pathWithModules.sortedModules
+        val orderedChapters = orderedModules.flatMap { it.sortedChapters }
+        val currentIdx = orderedChapters.indexOfFirst { it.id == chapterId }
+        val previousChapterSummary = orderedChapters.getOrNull(currentIdx - 1)?.let { formatAdjacentChapterSummary(it) }
+        val nextChapterSummary = orderedChapters.getOrNull(currentIdx + 1)?.let { formatAdjacentChapterSummary(it) }
+
+        val currentModuleOrder = currentModule?.orderIndex ?: 0
+        val sameModuleChapterTitles = orderedModules
+            .firstOrNull { it.module.id == chapter.moduleId }
+            ?.sortedChapters
+            ?.filter { it.id != chapterId }
+            ?.map { it.title }
+            .orEmpty()
+        val otherModuleChapterTitles = orderedModules
+            .filter { it.module.id != chapter.moduleId }
+            .sortedBy { kotlin.math.abs(it.module.orderIndex - currentModuleOrder) }
+            .flatMap { it.sortedChapters }
             .filter { it.id != chapterId }
             .map { it.title }
 
@@ -451,6 +509,8 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
 
         val domain = domainOverride ?: AcademicDomainClassifier.resolveStudyPathDomain(pathWithModules.studyPath)
         val effectiveUserLevel = userLevelOverride?.takeIf { it.isNotBlank() } ?: pathWithModules.studyPath.userLevel
+        val allowCodeInNonCs = domain != AcademicDomain.SOFTWARE_AND_CS &&
+            customPromptExplicitlyRequestsCode(pathWithModules.studyPath.customPrompt)
         val prefs = preferencesRepository.userPreferencesFlow.first()
         val effectiveSystemInstruction = buildSystemInstruction(
             prefs = prefs,
@@ -458,6 +518,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             domain = domain,
             customInstructionsOverride = pathWithModules.studyPath.customPrompt.ifBlank { null }
         )
+        // ChapterEntity does not persist syllabus keyConcepts yet; Prompts.kt omits the line when empty.
         val prompt = Prompts.chapterContentPrompt(
             courseTitle = pathWithModules.studyPath.title,
             topic = pathWithModules.studyPath.topic,
@@ -466,8 +527,12 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             chapterTitle = chapter.title,
             chapterSummary = chapter.summary,
             keyConcepts = emptyList(),
-            otherChapterTitles = allOtherChapterTitles,
-            domain = domain
+            otherChapterTitles = otherModuleChapterTitles,
+            sameModuleChapterTitles = sameModuleChapterTitles,
+            previousChapterSummary = previousChapterSummary,
+            nextChapterSummary = nextChapterSummary,
+            domain = domain,
+            allowCodeInNonCs = allowCodeInNonCs
         )
 
         val accumulatedText = StringBuilder()
@@ -488,7 +553,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
             kotlinx.coroutines.withContext(NonCancellable) {
                 var markdownToSave = accumulatedText.toString().trim()
                 if (markdownToSave.isNotEmpty()) {
-                    if (domain != AcademicDomain.SOFTWARE_AND_CS) {
+                    if (domain != AcademicDomain.SOFTWARE_AND_CS && !allowCodeInNonCs) {
                         markdownToSave = sanitizeNonCsCodeBlocks(markdownToSave)
                     }
                     markdownToSave = org.opened.app.core.source.EducationalDisclaimerManager.injectDisclaimerIfNeeded(markdownToSave, domain)
@@ -500,18 +565,31 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun sanitizeNonCsCodeBlocks(markdown: String): String {
-        val codeBlockRegex = "```(python|javascript|typescript|c|cpp|java|rust|go|csharp)[\\s\\S]*?```".toRegex(RegexOption.IGNORE_CASE)
-        if (!codeBlockRegex.containsMatchIn(markdown)) return markdown
+    private fun formatAdjacentChapterSummary(chapter: ChapterEntity): String {
+        val cleanSummary = chapter.summary.trim().replace(Regex("\\s+"), " ").take(180)
+        return if (cleanSummary.isNotEmpty()) "${chapter.title} — $cleanSummary" else chapter.title
+    }
 
-        return codeBlockRegex.replace(markdown) { matchResult ->
-            val inner = matchResult.value
-                .lines()
-                .drop(1)
-                .dropLast(1)
-                .joinToString("\n")
-                .trim()
-            "> [!NOTE] Conceptual Model\n> ${inner.replace("\n", "\n> ")}"
+    fun sanitizeNonCsCodeBlocks(markdown: String): String {
+        val fencedBlockRegex = Regex("""```([a-zA-Z0-9_+#-]+)[^\n]*\n[\s\S]*?```""", RegexOption.IGNORE_CASE)
+        if (!fencedBlockRegex.containsMatchIn(markdown)) return markdown
+
+        val preservedFences = setOf("mermaid", "diagram", "chart", "plot", "math", "latex", "tex")
+        val disallowedLangs = setOf("python", "py", "javascript", "js", "typescript", "ts", "c", "cpp", "c++", "java", "rust", "go", "csharp", "cs", "kotlin")
+
+        return fencedBlockRegex.replace(markdown) { matchResult ->
+            val lang = matchResult.groupValues[1].lowercase()
+            if (lang in preservedFences || lang !in disallowedLangs) {
+                matchResult.value
+            } else {
+                val inner = matchResult.value
+                    .lines()
+                    .drop(1)
+                    .dropLast(1)
+                    .joinToString("\n")
+                    .trim()
+                "> [!NOTE] Conceptual Model\n> ${inner.replace("\n", "\n> ")}"
+            }
         }
     }
 
@@ -554,7 +632,9 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
                 )
             }.trim()
 
-            if (domain != AcademicDomain.SOFTWARE_AND_CS) {
+            val allowCodeInNonCs = domain != AcademicDomain.SOFTWARE_AND_CS &&
+                customPromptExplicitlyRequestsCode(studyPath?.customPrompt)
+            if (domain != AcademicDomain.SOFTWARE_AND_CS && !allowCodeInNonCs) {
                 replacement = sanitizeNonCsCodeBlocks(replacement)
             }
 
@@ -598,7 +678,7 @@ ${if (bilingualTerminology) "BILINGUAL TECHNICAL ACCESSIBILITY: When introducing
 
             val effectiveSystemInstruction = buildSystemInstruction(
                 prefs = prefs,
-                userLevel = "INTERMEDIATE",
+                userLevel = studyPath?.userLevel?.takeIf { it.isNotBlank() } ?: "INTERMEDIATE",
                 domain = domain,
                 customInstructionsOverride = studyPath?.customPrompt?.ifBlank { null }
             )

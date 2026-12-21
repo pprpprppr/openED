@@ -486,4 +486,146 @@ class PromptEngineeringTest {
         assertTrue(programmingPrompt.contains("Core Language Mechanics, Data Structures & Standard Algorithms."))
         assertFalse(programmingPrompt.contains("TOOLING, CLOUD & DEVOPS INFRASTRUCTURE"))
     }
+
+    @Test
+    fun testEmptyVsPopulatedKeyConceptsLine() {
+        val levels = listOf("BEGINNER", "INTERMEDIATE", "ADVANCED")
+        for (level in levels) {
+            val emptyCs = Prompts.chapterContentPrompt(
+                courseTitle = "Kotlin Deep Dive",
+                topic = "Kotlin",
+                userLevel = level,
+                moduleTitle = "Module 1",
+                chapterTitle = "Coroutines",
+                chapterSummary = "Structured concurrency basics",
+                keyConcepts = listOf("", "   "),
+                otherChapterTitles = emptyList(),
+                domain = AcademicDomain.SOFTWARE_AND_CS
+            )
+            assertFalse("$level CS must omit blank Key Concepts line", emptyCs.contains("Key Concepts:"))
+
+            val emptyNonCs = Prompts.chapterContentPrompt(
+                courseTitle = "World History",
+                topic = "Roman Empire",
+                userLevel = level,
+                moduleTitle = "Module 1",
+                chapterTitle = "Pax Romana",
+                chapterSummary = "Two centuries of relative stability",
+                keyConcepts = emptyList(),
+                otherChapterTitles = emptyList(),
+                domain = AcademicDomain.HISTORY_GEOPOLITICS_AND_SOCIAL
+            )
+            assertFalse("$level non-CS must omit blank Key Concepts line", emptyNonCs.contains("Key Concepts:"))
+
+            val populated = Prompts.chapterContentPrompt(
+                courseTitle = "Kotlin Deep Dive",
+                topic = "Kotlin",
+                userLevel = level,
+                moduleTitle = "Module 1",
+                chapterTitle = "Coroutines",
+                chapterSummary = "Structured concurrency basics",
+                keyConcepts = listOf("Dispatchers", "SupervisorJob"),
+                otherChapterTitles = emptyList(),
+                domain = AcademicDomain.SOFTWARE_AND_CS
+            )
+            assertTrue("$level CS must include populated Key Concepts", populated.contains("Key Concepts: Dispatchers, SupervisorJob"))
+        }
+    }
+
+    @Test
+    fun testToolingSyllabusRemovesDuplicateConceptualChapterRule() {
+        val target = "do not include a conceptual-background chapter"
+        val intermediate = Prompts.syllabusGenerationPrompt("Terraform Operations", "INTERMEDIATE", "Experienced")
+        val advanced = Prompts.syllabusGenerationPrompt("Kubernetes Operations", "ADVANCED", "SRE")
+        val beginner = Prompts.syllabusGenerationPrompt("Docker Compose", "BEGINNER", "New")
+
+        assertEquals(1, Regex(Regex.escape(target), RegexOption.IGNORE_CASE).findAll(intermediate).count())
+        assertEquals(1, Regex(Regex.escape(target), RegexOption.IGNORE_CASE).findAll(advanced).count())
+        assertEquals(0, Regex(Regex.escape(target), RegexOption.IGNORE_CASE).findAll(beginner).count())
+    }
+
+    @Test
+    fun testAdjacentChapterContinuityClause() {
+        val prompt = Prompts.chapterContentPrompt(
+            courseTitle = "Terraform",
+            topic = "Terraform",
+            userLevel = "INTERMEDIATE",
+            moduleTitle = "Module 2",
+            chapterTitle = "Remote State Locking",
+            chapterSummary = "Prevent concurrent applies",
+            keyConcepts = emptyList(),
+            otherChapterTitles = emptyList(),
+            previousChapterSummary = "Local State Basics — Introduces terraform.tfstate",
+            nextChapterSummary = "Workspaces — Isolates dev/prod environments"
+        )
+        assertTrue(prompt.contains("CHAPTER CONTINUITY:"))
+        assertTrue(prompt.contains("Previous chapter: Local State Basics"))
+        assertTrue(prompt.contains("Do NOT re-introduce or re-teach basics already covered"))
+        assertTrue(prompt.contains("Next chapter: Workspaces"))
+        assertTrue(prompt.contains("Do NOT bleed into or prematurely cover the next chapter"))
+
+        val withoutNeighbors = Prompts.chapterContentPrompt(
+            courseTitle = "Terraform",
+            topic = "Terraform",
+            userLevel = "INTERMEDIATE",
+            moduleTitle = "Module 2",
+            chapterTitle = "Remote State Locking",
+            chapterSummary = "Prevent concurrent applies",
+            keyConcepts = emptyList(),
+            otherChapterTitles = emptyList()
+        )
+        assertFalse(withoutNeighbors.contains("CHAPTER CONTINUITY:"))
+    }
+
+    @Test
+    fun testWikiLinkingPrioritizesSameModuleThenBackfillsUpTo25() {
+        val sameModule = listOf("Same 1", "Same 2", "Same 3")
+        val others = (1..30).map { "Other $it" } + listOf("same 2")
+        val block = Prompts.chapterContentPrompt(
+            courseTitle = "Kubernetes",
+            topic = "Kubernetes",
+            userLevel = "INTERMEDIATE",
+            moduleTitle = "Module 1",
+            chapterTitle = "Deployments",
+            chapterSummary = "Rolling updates",
+            keyConcepts = emptyList(),
+            otherChapterTitles = others,
+            sameModuleChapterTitles = sameModule
+        )
+        val lines = block.substringAfter("same-module chapters listed first):").substringBefore("Always inject").lines().filter { it.startsWith("- ") }
+        assertEquals(25, lines.size)
+        assertEquals(listOf("- Same 1", "- Same 2", "- Same 3"), lines.take(3))
+        assertEquals("- Other 1", lines[3])
+        assertEquals(1, lines.count { it.equals("- Same 2", ignoreCase = true) })
+    }
+
+    @Test
+    fun testMathBlueprintRespectsAllowCodeInNonCsAndPersonaDeduplication() {
+        val defaultMath = Prompts.buildDomainPedagogicalBlueprint(AcademicDomain.MATH_AND_PHYSICAL_SCIENCES, "INTERMEDIATE")
+        assertFalse(defaultMath.contains("unless explicitly requested"))
+        assertTrue(defaultMath.contains("STRICT NON-PROGRAMMING RULE:"))
+
+        val codeAllowedMath = Prompts.buildDomainPedagogicalBlueprint(
+            AcademicDomain.MATH_AND_PHYSICAL_SCIENCES,
+            "INTERMEDIATE",
+            allowCode = true
+        )
+        assertTrue(codeAllowedMath.contains("CODE ALLOWED:"))
+        assertFalse(codeAllowedMath.contains("STRICT NON-PROGRAMMING RULE:"))
+
+        val diag = Prompts.diagnosticInterviewPrompt("Rust")
+        val syll = Prompts.syllabusGenerationPrompt("Rust", "INTERMEDIATE", "Goal")
+        val exp = Prompts.expandCoursePrompt("Rust", "Rust", "INTERMEDIATE", listOf("Module 1: Basics" to listOf("Ownership"), "Module 2: Traits" to listOf("Generics")))
+        val ch = Prompts.buildBeginnerChapterPrompt("Rust", "Rust", "Module 1", "Ownership", "Borrow checker", emptyList(), emptyList(), AcademicDomain.SOFTWARE_AND_CS)
+        assertFalse(diag.contains("You are openED"))
+        assertFalse(syll.contains("You are openED"))
+        assertFalse(exp.contains("You are openED"))
+        assertFalse(ch.contains("You are openED"))
+        assertTrue(ch.contains("Provide 3 progressive, fully runnable"))
+        assertTrue(ch.contains("OUTPUT FORMAT: Stream the full lesson content directly in Markdown."))
+        assertTrue(exp.contains("starting at Module 3 and Module 4"))
+        assertTrue(exp.contains("Do NOT repeat, paraphrase, or overlap"))
+        assertTrue(diag.contains("Return raw JSON only."))
+        assertTrue(syll.contains("Return raw JSON only."))
+    }
 }

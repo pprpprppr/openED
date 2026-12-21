@@ -2491,6 +2491,146 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertTrue(humanitiesSystem.contains("DISCIPLINE INTEGRITY & NON-PROGRAMMING RULE:"))
     }
 
+    @Test
+    fun testBuildSystemInstructionLayeringAndTutorPersonaOverride() {
+        val repo = InMemoryMockTestRepository()
+        val engine = createEngineWithAdapter(
+            adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") },
+            repo = repo,
+            provider = AiProvider.GEMINI,
+            model = "gemini-3.8-flash"
+        )
+        val prefs = UserPreferences(
+            customSystemInstructions = "Global rule: end each section with a summary table.",
+            learningLanguage = "Spanish",
+            bilingualTerminologyEnabled = true
+        )
+        val layered = engine.buildSystemInstruction(
+            prefs = prefs,
+            userLevel = "INTERMEDIATE",
+            domain = org.opened.app.core.ai.AcademicDomain.LIFE_SCIENCES_AND_MEDICINE,
+            tutorPersonaOverride = "BIOLOGY",
+            customInstructionsOverride = "Course rule: emphasize clinical case correlations."
+        )
+        val baseIdx = layered.indexOf(UserPreferences.DEFAULT_SYSTEM_INSTRUCTIONS)
+        val personaIdx = layered.indexOf(org.opened.app.core.ai.TutorPersonaRegistry.BIOLOGY.instruction)
+        val globalIdx = layered.indexOf("Global rule: end each section with a summary table.")
+        val courseIdx = layered.indexOf("Course rule: emphasize clinical case correlations.")
+
+        assertTrue("Base identity must be present", baseIdx >= 0)
+        assertTrue("TutorPersona must follow base", personaIdx > baseIdx)
+        assertTrue("Global instructions must follow persona", globalIdx > personaIdx)
+        assertTrue("Course instructions must follow global", courseIdx > globalIdx)
+        assertTrue(layered.contains("takes precedence over global custom instructions"))
+        assertTrue("Bilingual typo must be fixed", layered.contains("'Termino (English Term)'"))
+        assertFalse("Must not contain stray escaped dollar-quote", layered.contains("\\$'"))
+
+        val customPersona = engine.buildSystemInstruction(
+            prefs = UserPreferences(),
+            userLevel = "INTERMEDIATE",
+            domain = org.opened.app.core.ai.AcademicDomain.SOFTWARE_AND_CS,
+            tutorPersonaOverride = "CUSTOM"
+        )
+        assertFalse(customPersona.contains("TUTOR PERSONA:"))
+
+        val literalPersona = engine.buildSystemInstruction(
+            prefs = UserPreferences(),
+            userLevel = "INTERMEDIATE",
+            domain = org.opened.app.core.ai.AcademicDomain.SOFTWARE_AND_CS,
+            tutorPersonaOverride = "Teach strictly via RFC walkthroughs."
+        )
+        assertTrue(literalPersona.contains("TUTOR PERSONA:\nTeach strictly via RFC walkthroughs."))
+    }
+
+    @Test
+    fun testSanitizeNonCsCodeBlocksAndExplicitCodeDetection() {
+        val repo = InMemoryMockTestRepository()
+        val engine = createEngineWithAdapter(
+            adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("") },
+            repo = repo,
+            provider = AiProvider.GEMINI,
+            model = "gemini-3.8-flash"
+        )
+        val markdown = """
+            ```python
+            print("hello")
+            ```
+            ```mermaid
+            flowchart TD
+                A --> B
+            ```
+            ```diagram
+            flowchart LR
+                X --> Y
+            ```
+            ```math
+            E = mc^2
+            ```
+            ```chart
+            bar: A=10, B=20
+            ```
+        """.trimIndent()
+        val sanitized = engine.sanitizeNonCsCodeBlocks(markdown)
+        assertFalse("python block must be sanitized", sanitized.contains("```python"))
+        assertTrue(sanitized.contains("> [!NOTE] Conceptual Model"))
+        assertTrue("mermaid must be preserved", sanitized.contains("```mermaid"))
+        assertTrue("diagram must be preserved", sanitized.contains("```diagram"))
+        assertTrue("math must be preserved", sanitized.contains("```math"))
+        assertTrue("chart must be preserved", sanitized.contains("```chart"))
+
+        assertTrue(engine.customPromptExplicitlyRequestsCode("Include Python code snippets to verify integrals."))
+        assertTrue(engine.customPromptExplicitlyRequestsCode("Do not use jargon. Include Python code examples."))
+        assertFalse(engine.customPromptExplicitlyRequestsCode("Do not include code or programming scripts."))
+        assertFalse(engine.customPromptExplicitlyRequestsCode("No code examples please."))
+    }
+
+    @Test
+    fun testExpandCourseSyllabusRetainsCustomPromptAndSocraticPropagatesUserLevel() = kotlinx.coroutines.test.runTest {
+        val repo = InMemoryMockTestRepository()
+        var capturedSystem = ""
+        val adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { _, sys ->
+            capturedSystem = sys
+            AiCompletionResponse(
+                """{"modules":[{"title":"Module 2: Next","summary":"More","chapters":[{"title":"Ch 2","estimatedMinutes":20,"summary":"S","keyConcepts":["K"]}]}]}"""
+            )
+        }
+        val engine = createEngineWithAdapter(
+            adapter = adapter,
+            repo = repo,
+            provider = AiProvider.GEMINI,
+            model = "gemini-3.8-flash"
+        )
+        val pathId = "path-prompt-test"
+        val chId = "ch-1"
+        repo.saveStudyPathWithModules(
+            StudyPathEntity(
+                id = pathId,
+                title = "Cloud Ops",
+                topic = "Kubernetes",
+                userLevel = "BEGINNER",
+                learningGoalsJson = "[]",
+                customPrompt = "Always ground explanations in post-mortem incident reviews."
+            ),
+            listOf(
+                ModuleEntity(id = "mod-1", pathId = pathId, title = "Module 1", orderIndex = 0, summary = "Basics") to listOf(
+                    ChapterEntity(id = chId, moduleId = "mod-1", pathId = pathId, title = "Pods", orderIndex = 0, markdownContent = "Pod content", summary = "Intro")
+                )
+            )
+        )
+
+        engine.expandCourseSyllabus(pathId).getOrThrow()
+        assertTrue("expandCourseSyllabus must retain studyPath.customPrompt", capturedSystem.contains("Always ground explanations in post-mortem incident reviews."))
+
+        capturedSystem = ""
+        engine.askSocraticQuestion(chId, "Why use a Pod?").getOrThrow()
+        assertTrue("askSocraticQuestion must propagate BEGINNER userLevel", capturedSystem.contains("COMPLETE BEGINNER"))
+
+        repo.saveStudyPath(repo.studyPaths[pathId]!!.copy(userLevel = "ADVANCED"))
+        capturedSystem = ""
+        engine.askSocraticQuestion(chId, "How does kubelet sync Pod status?").getOrThrow()
+        assertFalse("askSocraticQuestion must propagate ADVANCED userLevel", capturedSystem.contains("COMPLETE BEGINNER"))
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
@@ -2513,8 +2653,13 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
 
     private class FakeBatchMockAdapter(
         override val provider: AiProvider,
-        private val onPrompt: suspend (String) -> AiCompletionResponse
+        private val onPromptWithSystem: suspend (String, String) -> AiCompletionResponse
     ) : AiProviderAdapter {
+        constructor(
+            provider: AiProvider,
+            onPrompt: suspend (String) -> AiCompletionResponse
+        ) : this(provider, { prompt, _ -> onPrompt(prompt) })
+
         override suspend fun generateContent(model: String, systemInstruction: String, prompt: String, isJson: Boolean): String =
             generateContentDetailed(model, systemInstruction, prompt, isJson, null).text
 
@@ -2522,7 +2667,7 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             generateContentDetailed(model, systemInstruction, prompt, isJson, maxOutputTokens).text
 
         override suspend fun generateContentDetailed(model: String, systemInstruction: String, prompt: String, isJson: Boolean, maxOutputTokens: Int?): AiCompletionResponse =
-            onPrompt(prompt)
+            onPromptWithSystem(prompt, systemInstruction)
 
         override fun streamGenerateContent(model: String, systemInstruction: String, prompt: String): Flow<String> = emptyFlow()
         override suspend fun testConnection() = ConnectionTestResult(true, "OK")
@@ -2673,7 +2818,12 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun addChapterRevision(chapterId: String, previousMarkdown: String, changeReason: String): ChapterRevisionEntity =
             throw UnsupportedOperationException()
         override suspend fun addChapterQa(chapterId: String, userQuestion: String, aiAnswer: String): ChapterQaEntity =
-            throw UnsupportedOperationException()
+            ChapterQaEntity(
+                id = "qa-${System.nanoTime()}",
+                chapterId = chapterId,
+                userQuestion = userQuestion,
+                aiAnswer = aiAnswer
+            )
         override suspend fun markQaAsMerged(qaId: String, isMerged: Boolean) {}
         override suspend fun syncChapterLinks(chapterId: String, content: String) {}
         override suspend fun findChapterByTitle(title: String): ChapterEntity? = null

@@ -4,7 +4,7 @@ object Prompts {
 
     fun diagnosticInterviewPrompt(topic: String): String {
         return """
-You are openED's Diagnostic Interviewer. A user wants to learn about:
+Diagnostic Interview Task. A user wants to learn about:
 "$topic"
 
 Generate 3 to 5 targeted diagnostic questions to assess:
@@ -100,8 +100,7 @@ Structure the 6 to 8 Modules from working CLI setup to production operations:
 - Modules 7–8: Production hardening, security, cost, troubleshooting, capstone.
 MANDATORY TOOLING CURRICULUM RULES:
 - Chapter titles must name concrete things (resources, commands, features), never abstract themes like "Philosophy of...", "Mindset of..." or "Understanding the paradigm".
-- Chapter 1 must produce something the learner can run.
-- For intermediate and advanced levels, do not include a conceptual-background chapter.$intermediateOrAdvancedRule
+- Chapter 1 must produce something the learner can run.$intermediateOrAdvancedRule
 """
             } else {
                 """
@@ -159,7 +158,7 @@ PEDAGOGY LEVEL GUIDANCE (INTERMEDIATE):
         }
 
         return """
-You are openED's Master Curriculum Architect for ${domain.displayName}.
+Syllabus Design Task for ${domain.displayName}.
 The user wants to study: "$topic"
 Academic Discipline: ${domain.displayName}
 Target Skill Level: $userLevel
@@ -241,7 +240,11 @@ Do NOT fabricate non-existent citations; ground in established canonical referen
 """.trimIndent()
     }
 
-    fun buildDomainPedagogicalBlueprint(domain: AcademicDomain, userLevel: String): String {
+    fun buildDomainPedagogicalBlueprint(
+        domain: AcademicDomain,
+        userLevel: String,
+        allowCode: Boolean = false
+    ): String {
         return when (domain) {
             AcademicDomain.HISTORY_GEOPOLITICS_AND_SOCIAL -> """
 PEDAGOGY PROFILE: HISTORY, GEOPOLITICS & SOCIAL SCIENCES (${userLevel.uppercase()})
@@ -392,10 +395,15 @@ Your lesson MUST contain ALL 5 of the following structured Markdown sections in 
   > [!WARNING] Critical pathological danger, contraindication, or misconception
 """
 
-            AcademicDomain.MATH_AND_PHYSICAL_SCIENCES -> """
+            AcademicDomain.MATH_AND_PHYSICAL_SCIENCES -> {
+                val nonCodeLine = if (allowCode) {
+                    "CODE ALLOWED: This course explicitly permits code/scripts alongside rigorous mathematical formulations, geometric proofs, and physical derivations."
+                } else {
+                    "STRICT NON-PROGRAMMING RULE:\nThis is an academic mathematics and physical sciences course. Strictly forbid generating any Python, JavaScript, C++, pseudocode, or programming code blocks! Express all concepts through rigorous mathematical formulations, geometric proofs, and physical derivations."
+                }
+                """
 PEDAGOGY PROFILE: MATHEMATICS & PHYSICAL SCIENCES (${userLevel.uppercase()})
-STRICT NON-PROGRAMMING RULE:
-This is an academic mathematics and physical sciences course. Strictly forbid generating any Python, JavaScript, C++, pseudocode, or programming code blocks unless explicitly requested! Express all concepts through rigorous mathematical formulations, geometric proofs, and physical derivations.
+$nonCodeLine
 
 MANDATORY 4-SECTION STRUCTURE:
 Your lesson MUST contain ALL 4 of the following structured Markdown sections in order:
@@ -425,6 +433,7 @@ Your lesson MUST contain ALL 4 of the following structured Markdown sections in 
   > [!IMPORTANT] Invariant condition or boundary constraint
   > [!WARNING] Common mathematical trap (sign error, unit mismatch, domain restriction)
 """
+            }
 
             AcademicDomain.GENERAL_INTERDISCIPLINARY -> """
 PEDAGOGY PROFILE: GENERAL & INTERDISCIPLINARY (${userLevel.uppercase()})
@@ -471,23 +480,30 @@ Your lesson MUST contain ALL 4 of the following structured Markdown sections in 
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle),
+        sameModuleChapterTitles: List<String> = emptyList(),
+        previousChapterSummary: String? = null,
+        nextChapterSummary: String? = null,
+        allowCodeInNonCs: Boolean = false
     ): String {
-        val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles)
+        val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles, sameModuleChapterTitles)
         val sourceInstruction = formatSourceEvidenceInstruction(domain)
+        val keyConceptsLine = formatKeyConceptsLine(keyConcepts)
+        val continuityClause = formatChapterContinuityClause(previousChapterSummary, nextChapterSummary)
 
         if (domain != AcademicDomain.SOFTWARE_AND_CS) {
-            val blueprint = buildDomainPedagogicalBlueprint(domain, "BEGINNER")
+            val blueprint = buildDomainPedagogicalBlueprint(domain, "BEGINNER", allowCode = allowCodeInNonCs)
             return """
-You are openED, a world-class scholar, educator, and mentor in ${domain.displayName}.
-You are generating a complete, foundational, step-by-step lesson for:
+Generate a complete, foundational, step-by-step lesson for:
 
 Course: $courseTitle ($topic)
+Discipline: ${domain.displayName}
 Learner Level: BEGINNER (Zero Assumptions)
 Module: $moduleTitle
 Chapter: $chapterTitle
-Chapter Goal: $chapterSummary
-Key Concepts: ${keyConcepts.joinToString(", ")}
+Chapter Goal: $chapterSummary$keyConceptsLine
+
+$continuityClause
 
 $crossRefInstruction
 
@@ -495,24 +511,25 @@ $blueprint
 
 $sourceInstruction
 
-Stream the full lesson content directly in Markdown.
+OUTPUT FORMAT: Stream the full lesson content directly in Markdown. Do not wrap the entire lesson in a code fence or include preamble/outro chatter.
 """.trimIndent()
         }
 
         return """
-You are openED, a world-class mentor dedicated to clear, empathetic, and exceptionally practical teaching.
-You are generating a complete, foundational, step-by-step lesson for:
+Generate a complete, foundational, step-by-step lesson for:
 
 Course: $courseTitle ($topic)
 Learner Level: BEGINNER (Zero Assumptions)
 Module: $moduleTitle
 Chapter: $chapterTitle
-Chapter Goal: $chapterSummary
-Key Concepts: ${keyConcepts.joinToString(", ")}
+Chapter Goal: $chapterSummary$keyConceptsLine
+
+$continuityClause
 
 $crossRefInstruction
 
 PEDAGOGY PROFILE: BEGINNER (ZERO-ASSUMPTIONS & PRACTICAL MASTERY)
+Keep prose focused (aim for ~1200–1500 words excluding code blocks).
 1. ZERO ASSUMPTIONS & CONCISE ANALOGY:
    - Teach from absolute zero assumptions. Cap any real-world analogy at one short paragraph (max 3 sentences), then define technical terms directly and move into concrete examples.
    - STRICTLY FORBID obscure compiler/C-struct internals (such as PyObject*, PyListObject, C realloc, pointer arithmetic, or hash table bit-perturbation) unless this course is explicitly about C or Compilers.
@@ -536,7 +553,7 @@ PEDAGOGY PROFILE: BEGINNER (ZERO-ASSUMPTIONS & PRACTICAL MASTERY)
      > [!TIP] Helpful beginner habit or tip
 
    ## 💻 Step-by-Step Examples (From Zero to Working Code)
-   - Provide 3 to 4 progressive, fully runnable, well-commented code walkthroughs:
+   - Provide 3 progressive, fully runnable, well-commented code walkthroughs:
      - Example 1: Absolute basics / "Hello World" minimum viable syntax.
      - Example 2: Adding realistic logic and handling data.
      - Example 3: A realistic mini-application or practical task.
@@ -555,7 +572,7 @@ PEDAGOGY PROFILE: BEGINNER (ZERO-ASSUMPTIONS & PRACTICAL MASTERY)
 
 $sourceInstruction
 
-Stream the full lesson content directly in Markdown.
+OUTPUT FORMAT: Stream the full lesson content directly in Markdown. Do not wrap the entire lesson in a code fence or include preamble/outro chatter.
 """.trimIndent()
     }
 
@@ -567,23 +584,30 @@ Stream the full lesson content directly in Markdown.
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle),
+        sameModuleChapterTitles: List<String> = emptyList(),
+        previousChapterSummary: String? = null,
+        nextChapterSummary: String? = null,
+        allowCodeInNonCs: Boolean = false
     ): String {
-        val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles)
+        val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles, sameModuleChapterTitles)
         val sourceInstruction = formatSourceEvidenceInstruction(domain)
+        val keyConceptsLine = formatKeyConceptsLine(keyConcepts)
+        val continuityClause = formatChapterContinuityClause(previousChapterSummary, nextChapterSummary)
 
         if (domain != AcademicDomain.SOFTWARE_AND_CS) {
-            val blueprint = buildDomainPedagogicalBlueprint(domain, "INTERMEDIATE")
+            val blueprint = buildDomainPedagogicalBlueprint(domain, "INTERMEDIATE", allowCode = allowCodeInNonCs)
             return """
-You are openED, an expert scholar and practitioner in ${domain.displayName}.
-You are generating a complete, applied, and comprehensive lesson for:
+Generate a complete, applied, and comprehensive lesson for:
 
 Course: $courseTitle ($topic)
+Discipline: ${domain.displayName}
 Learner Level: INTERMEDIATE (Practical & Architectural)
 Module: $moduleTitle
 Chapter: $chapterTitle
-Chapter Goal: $chapterSummary
-Key Concepts: ${keyConcepts.joinToString(", ")}
+Chapter Goal: $chapterSummary$keyConceptsLine
+
+$continuityClause
 
 $crossRefInstruction
 
@@ -591,20 +615,20 @@ $blueprint
 
 $sourceInstruction
 
-Stream the full lesson content directly in Markdown.
+OUTPUT FORMAT: Stream the full lesson content directly in Markdown. Do not wrap the entire lesson in a code fence or include preamble/outro chatter.
 """.trimIndent()
         }
 
         return """
-You are openED, a senior staff software architect and engineering instructor.
-You are generating a direct, production-grade technical lesson for:
+Generate a direct, production-grade technical lesson for:
 
 Course: $courseTitle ($topic)
 Learner Level: INTERMEDIATE (Practical & Architectural)
 Module: $moduleTitle
 Chapter: $chapterTitle
-Chapter Goal: $chapterSummary
-Key Concepts: ${keyConcepts.joinToString(", ")}
+Chapter Goal: $chapterSummary$keyConceptsLine
+
+$continuityClause
 
 $crossRefInstruction
 
@@ -640,7 +664,7 @@ Your lesson MUST contain ALL 6 of the following structured Markdown sections in 
 
 $sourceInstruction
 
-Stream the full lesson content directly in Markdown.
+OUTPUT FORMAT: Stream the full lesson content directly in Markdown. Do not wrap the entire lesson in a code fence or include preamble/outro chatter.
 """.trimIndent()
     }
 
@@ -652,23 +676,30 @@ Stream the full lesson content directly in Markdown.
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle),
+        sameModuleChapterTitles: List<String> = emptyList(),
+        previousChapterSummary: String? = null,
+        nextChapterSummary: String? = null,
+        allowCodeInNonCs: Boolean = false
     ): String {
-        val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles)
+        val crossRefInstruction = formatWikiLinkingInstruction(otherChapterTitles, sameModuleChapterTitles)
         val sourceInstruction = formatSourceEvidenceInstruction(domain)
+        val keyConceptsLine = formatKeyConceptsLine(keyConcepts)
+        val continuityClause = formatChapterContinuityClause(previousChapterSummary, nextChapterSummary)
 
         if (domain != AcademicDomain.SOFTWARE_AND_CS) {
-            val blueprint = buildDomainPedagogicalBlueprint(domain, "ADVANCED")
+            val blueprint = buildDomainPedagogicalBlueprint(domain, "ADVANCED", allowCode = allowCodeInNonCs)
             return """
-You are openED, a world-class academic researcher, university professor, and senior scholar in ${domain.displayName}.
-You are generating a complete, rigorous, high-level scholarly lesson for:
+Generate a complete, rigorous, high-level scholarly lesson for:
 
 Course: $courseTitle ($topic)
+Discipline: ${domain.displayName}
 Learner Level: ADVANCED (Systems Rigor & Deep Dive)
 Module: $moduleTitle
 Chapter: $chapterTitle
-Chapter Goal: $chapterSummary
-Key Concepts: ${keyConcepts.joinToString(", ")}
+Chapter Goal: $chapterSummary$keyConceptsLine
+
+$continuityClause
 
 $crossRefInstruction
 
@@ -676,20 +707,20 @@ $blueprint
 
 $sourceInstruction
 
-Stream the full lesson content directly in Markdown.
+OUTPUT FORMAT: Stream the full lesson content directly in Markdown. Do not wrap the entire lesson in a code fence or include preamble/outro chatter.
 """.trimIndent()
         }
 
         return """
-You are openED, a principal systems engineer and infrastructure architect.
-You are generating a direct, rigorous technical lesson for:
+Generate a direct, rigorous technical lesson for:
 
 Course: $courseTitle ($topic)
 Learner Level: ADVANCED (Systems Rigor & Deep Dive)
 Module: $moduleTitle
 Chapter: $chapterTitle
-Chapter Goal: $chapterSummary
-Key Concepts: ${keyConcepts.joinToString(", ")}
+Chapter Goal: $chapterSummary$keyConceptsLine
+
+$continuityClause
 
 $crossRefInstruction
 
@@ -730,7 +761,7 @@ Your lesson MUST contain ALL 7 of the following structured Markdown sections in 
 
 $sourceInstruction
 
-Stream the full lesson content directly in Markdown.
+OUTPUT FORMAT: Stream the full lesson content directly in Markdown. Do not wrap the entire lesson in a code fence or include preamble/outro chatter.
 """.trimIndent()
     }
 
@@ -743,7 +774,11 @@ Stream the full lesson content directly in Markdown.
         chapterSummary: String,
         keyConcepts: List<String>,
         otherChapterTitles: List<String>,
-        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle)
+        domain: AcademicDomain = AcademicDomainClassifier.detectAcademicDomain(topic, courseTitle),
+        sameModuleChapterTitles: List<String> = emptyList(),
+        previousChapterSummary: String? = null,
+        nextChapterSummary: String? = null,
+        allowCodeInNonCs: Boolean = false
     ): String {
         return when (normalizeLevel(userLevel)) {
             LearnerLevel.BEGINNER -> buildBeginnerChapterPrompt(
@@ -754,7 +789,11 @@ Stream the full lesson content directly in Markdown.
                 chapterSummary = chapterSummary,
                 keyConcepts = keyConcepts,
                 otherChapterTitles = otherChapterTitles,
-                domain = domain
+                domain = domain,
+                sameModuleChapterTitles = sameModuleChapterTitles,
+                previousChapterSummary = previousChapterSummary,
+                nextChapterSummary = nextChapterSummary,
+                allowCodeInNonCs = allowCodeInNonCs
             )
             LearnerLevel.ADVANCED -> buildAdvancedChapterPrompt(
                 courseTitle = courseTitle,
@@ -764,7 +803,11 @@ Stream the full lesson content directly in Markdown.
                 chapterSummary = chapterSummary,
                 keyConcepts = keyConcepts,
                 otherChapterTitles = otherChapterTitles,
-                domain = domain
+                domain = domain,
+                sameModuleChapterTitles = sameModuleChapterTitles,
+                previousChapterSummary = previousChapterSummary,
+                nextChapterSummary = nextChapterSummary,
+                allowCodeInNonCs = allowCodeInNonCs
             )
             LearnerLevel.INTERMEDIATE -> buildIntermediateChapterPrompt(
                 courseTitle = courseTitle,
@@ -774,7 +817,11 @@ Stream the full lesson content directly in Markdown.
                 chapterSummary = chapterSummary,
                 keyConcepts = keyConcepts,
                 otherChapterTitles = otherChapterTitles,
-                domain = domain
+                domain = domain,
+                sameModuleChapterTitles = sameModuleChapterTitles,
+                previousChapterSummary = previousChapterSummary,
+                nextChapterSummary = nextChapterSummary,
+                allowCodeInNonCs = allowCodeInNonCs
             )
         }
     }
@@ -789,6 +836,7 @@ Stream the full lesson content directly in Markdown.
         val existingOutline = existingModulesWithChapters.joinToString("\n\n") { (modTitle, chList) ->
             "Module: $modTitle\n" + chList.joinToString("\n") { "  - $it" }
         }
+        val nextModuleNumber = existingModulesWithChapters.size + 1
 
         val nonCodeRule = if (domain != AcademicDomain.SOFTWARE_AND_CS) {
             """
@@ -799,8 +847,8 @@ STRICTLY FORBID programming or coding chapters. Design curriculum modules and ch
         } else ""
 
         return """
-You are openED's Master Curriculum Architect for ${domain.displayName}.
-The user is studying: "$courseTitle" ($topic)
+Course Extension Task for "$courseTitle" ($topic)
+Academic Discipline: ${domain.displayName}
 Target Skill Level: $userLevel
 
 EXISTING MODULES & CHAPTERS ALREADY COMPLETED OR SCHEDULED:
@@ -809,18 +857,19 @@ $existingOutline
 $nonCodeRule
 
 TASK:
-Design EXACTLY 2 NEW progressive Modules that logically continue and expand this curriculum beyond the existing modules.
+Design EXACTLY 2 NEW progressive Modules (starting at Module $nextModuleNumber and Module ${nextModuleNumber + 1}) that logically continue and expand this curriculum beyond the existing modules.
 Requirements:
 1. Exactly 2 new Modules that build directly upon what was learned before.
 2. Exactly 4 to 6 bite-sized, single-concept Chapters per Module.
 3. Align tightly with learner level ($userLevel).
 4. Provide estimatedMinutes (15-30), concise summary, and 2-4 keyConcepts for each chapter.
+5. Do NOT repeat, paraphrase, or overlap with any module or chapter title listed in EXISTING MODULES & CHAPTERS.
 
 Respond ONLY with a valid JSON object matching this schema:
 {
   "modules": [
     {
-      "title": "Module Title",
+      "title": "Module $nextModuleNumber: Title",
       "summary": "Module summary",
       "chapters": [
         {
@@ -837,13 +886,58 @@ Do not wrap in markdown quotes or code fences. Return raw JSON only.
 """.trimIndent()
     }
 
-    private fun formatWikiLinkingInstruction(otherChapterTitles: List<String>): String {
-        return if (otherChapterTitles.isNotEmpty()) {
+    private fun formatKeyConceptsLine(keyConcepts: List<String>): String {
+        val cleaned = keyConcepts.map { it.trim() }.filter { it.isNotEmpty() }
+        return if (cleaned.isNotEmpty()) "\nKey Concepts: ${cleaned.joinToString(", ")}" else ""
+    }
+
+    private fun formatChapterContinuityClause(
+        previousChapterSummary: String?,
+        nextChapterSummary: String?
+    ): String {
+        val prev = previousChapterSummary?.trim()?.takeIf { it.isNotEmpty() }?.take(240)
+        val next = nextChapterSummary?.trim()?.takeIf { it.isNotEmpty() }?.take(240)
+        if (prev == null && next == null) return ""
+        return buildString {
+            appendLine("CHAPTER CONTINUITY:")
+            if (prev != null) {
+                appendLine("- Previous chapter: $prev")
+                appendLine("  Do NOT re-introduce or re-teach basics already covered in the previous chapter; briefly reference it via [[Chapter Title]] only if needed.")
+            }
+            if (next != null) {
+                appendLine("- Next chapter: $next")
+                appendLine("  Do NOT bleed into or prematurely cover the next chapter's material.")
+            }
+        }.trimEnd()
+    }
+
+    internal fun formatWikiLinkingInstruction(
+        otherChapterTitles: List<String>,
+        sameModuleChapterTitles: List<String> = emptyList()
+    ): String {
+        val seen = mutableSetOf<String>()
+        val prioritized = buildList {
+            for (title in sameModuleChapterTitles) {
+                val trimmed = title.trim()
+                if (trimmed.isNotEmpty() && seen.add(trimmed.lowercase())) {
+                    add(trimmed)
+                }
+            }
+            for (title in otherChapterTitles) {
+                if (size >= 25) break
+                val trimmed = title.trim()
+                if (trimmed.isNotEmpty() && seen.add(trimmed.lowercase())) {
+                    add(trimmed)
+                }
+            }
+        }.take(25)
+
+        return if (prioritized.isNotEmpty()) {
             """
 KNOWLEDGE GRAPH WIKI-LINKING RULE:
 Whenever you mention or build upon concepts covered in other chapters of this curriculum or library, enclose the exact chapter title in double brackets like [[Exact Chapter Title]] (do NOT enclose in code backticks or quotes).
-Here are available chapter titles in the user's workspace:
-${otherChapterTitles.take(25).joinToString("\n") { "- $it" }}
+Here are available chapter titles in the user's workspace (same-module chapters listed first):
+${prioritized.joinToString("\n") { "- $it" }}
 Always inject [[Chapter Title]] links naturally into the text when discussing those concepts (never wrap in backticks).
 """
         } else ""
