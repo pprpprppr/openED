@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Minimize
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.OutlinedFlag
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -132,6 +133,7 @@ import org.opened.app.ui.designsystem.SelectionChipOption
 import org.opened.app.ui.designsystem.SelectionChips
 import org.opened.app.ui.mocktest.CreateMockTestDialog
 import org.opened.app.ui.mocktest.ExamHubAnalyticsSection
+import org.opened.app.ui.mocktest.ExamPausedOverlay
 import org.opened.app.ui.mocktest.ExamSectionStripBar
 import org.opened.app.ui.mocktest.GenerationProgressDialog
 import org.opened.app.ui.mocktest.MockTestExportFormat
@@ -786,6 +788,7 @@ fun DesktopTakeMockTestScreen(
                         }
                         else -> {
                             val allowExamKeys = activeQuestion != null &&
+                                !uiState.isPaused &&
                                 !uiState.isIncompleteGeneration &&
                                 !uiState.isGeneratingQuestions &&
                                 !isScratchpadFocused &&
@@ -842,6 +845,7 @@ fun DesktopTakeMockTestScreen(
                         val isCriticalTime = uiState.remainingSeconds < 120
                         val timerVisible = isCriticalTime || !hideTimer
                         val timerColor = when {
+                            uiState.isPaused -> colors.warning
                             isCriticalTime -> colors.danger
                             hideTimer -> colors.textMuted
                             else -> colors.primary
@@ -857,7 +861,7 @@ fun DesktopTakeMockTestScreen(
                         ) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
-                                color = timerColor.copy(alpha = if (hideTimer && !isCriticalTime) 0.10f else 0.14f)
+                                color = timerColor.copy(alpha = if (hideTimer && !isCriticalTime && !uiState.isPaused) 0.10f else 0.14f)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -865,13 +869,26 @@ fun DesktopTakeMockTestScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (timerVisible) Icons.Default.Timer else Icons.Default.VisibilityOff,
-                                        contentDescription = if (timerVisible) "Click to hide timer" else "Click to show timer",
+                                        imageVector = when {
+                                            uiState.isPaused -> Icons.Default.Pause
+                                            timerVisible -> Icons.Default.Timer
+                                            else -> Icons.Default.VisibilityOff
+                                        },
+                                        contentDescription = when {
+                                            uiState.isPaused -> "Timer paused"
+                                            timerVisible -> "Click to hide timer"
+                                            else -> "Click to show timer"
+                                        },
                                         tint = timerColor,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = if (timerVisible) formatRemainingClock(uiState.remainingSeconds) else "Timer hidden",
+                                        text = when {
+                                            uiState.isPaused && timerVisible -> "Paused • ${formatRemainingClock(uiState.remainingSeconds)}"
+                                            uiState.isPaused -> "Paused"
+                                            timerVisible -> formatRemainingClock(uiState.remainingSeconds)
+                                            else -> "Timer hidden"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = timerColor
@@ -879,6 +896,14 @@ fun DesktopTakeMockTestScreen(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        AppButton(
+                            text = if (uiState.isPaused) "Resume" else "Pause",
+                            onClick = { viewModel.togglePause() },
+                            leadingIcon = if (uiState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            variant = if (uiState.isPaused) AppButtonVariant.PRIMARY else AppButtonVariant.OUTLINED,
+                            compactHeight = true
+                        )
                         Spacer(modifier = Modifier.width(spacing.xs))
                         Box {
                             AppButton(
@@ -921,6 +946,7 @@ fun DesktopTakeMockTestScreen(
                             onClick = { showScratchpad = !showScratchpad },
                             leadingIcon = Icons.Default.EditNote,
                             variant = if (showScratchpad) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+                            enabled = !uiState.isPaused,
                             compactHeight = true
                         )
                         Spacer(modifier = Modifier.width(spacing.xs))
@@ -929,6 +955,7 @@ fun DesktopTakeMockTestScreen(
                             onClick = { showNavigator = !showNavigator },
                             leadingIcon = Icons.AutoMirrored.Filled.MenuOpen,
                             variant = if (showNavigator) AppButtonVariant.TONAL else AppButtonVariant.OUTLINED,
+                            enabled = !uiState.isPaused,
                             compactHeight = true
                         )
                         AppIconButton(
@@ -1002,6 +1029,19 @@ fun DesktopTakeMockTestScreen(
                         actionIcon = Icons.Default.AutoAwesome,
                         onAction = { viewModel.generateMissingQuestions() },
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+                uiState.isPaused -> {
+                    ExamPausedOverlay(
+                        remainingSeconds = uiState.remainingSeconds,
+                        answeredCount = uiState.answeredCount,
+                        totalQuestions = uiState.totalQuestions,
+                        flaggedCount = uiState.flaggedCount,
+                        hideTimer = hideTimer,
+                        onResume = { viewModel.resumeTest() },
+                        onSaveAndExit = { viewModel.pauseAndExit(onNavigateBack) },
+                        onSubmit = { viewModel.showSubmitConfirmation() },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
                     )
                 }
                 else -> {
@@ -1248,7 +1288,7 @@ fun DesktopTakeMockTestScreen(
             onDismissRequest = { showExitDialog = false },
             title = { Text("Pause & Exit?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
             text = { Text("Your progress is saved. You can resume anytime.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted) },
-            confirmButton = { AppButton(text = "Exit", onClick = { showExitDialog = false; onNavigateBack() }) },
+            confirmButton = { AppButton(text = "Exit", onClick = { showExitDialog = false; viewModel.pauseAndExit(onNavigateBack) }) },
             dismissButton = { AppButton(text = "Stay", onClick = { showExitDialog = false }, variant = AppButtonVariant.GHOST) }
         )
     }

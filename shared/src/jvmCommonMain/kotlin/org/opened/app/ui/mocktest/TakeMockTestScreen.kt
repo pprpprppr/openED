@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OutlinedFlag
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -157,10 +159,20 @@ fun TakeMockTestScreen(
                 },
                 actions = {
                     if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
-                        ExamTimerChip(remainingSeconds = uiState.remainingSeconds)
+                        ExamTimerChip(
+                            remainingSeconds = uiState.remainingSeconds,
+                            isPaused = uiState.isPaused
+                        )
+                        AppIconButton(
+                            icon = if (uiState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            contentDescription = if (uiState.isPaused) "Resume Exam" else "Pause Exam",
+                            onClick = { viewModel.togglePause() },
+                            tint = if (uiState.isPaused) colors.primary else colors.textPrimary
+                        )
                         AppIconButton(
                             icon = Icons.Default.GridView,
                             contentDescription = "Question Palette",
+                            enabled = !uiState.isPaused,
                             onClick = { viewModel.openPalette() }
                         )
                     }
@@ -168,7 +180,7 @@ fun TakeMockTestScreen(
             )
         },
         bottomBar = {
-            if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration) {
+            if (uiState.currentQuestion != null && !uiState.isIncompleteGeneration && !uiState.isPaused) {
                 ExamBottomNavigation(
                     currentIndex = uiState.currentQuestionIndex,
                     totalQuestions = uiState.totalQuestions,
@@ -255,6 +267,18 @@ fun TakeMockTestScreen(
                         actionIcon = Icons.Default.AutoAwesome,
                         onAction = { viewModel.generateMissingQuestions() },
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                uiState.isPaused && question != null -> {
+                    ExamPausedOverlay(
+                        remainingSeconds = uiState.remainingSeconds,
+                        answeredCount = uiState.answeredCount,
+                        totalQuestions = uiState.totalQuestions,
+                        flaggedCount = uiState.flaggedCount,
+                        onResume = { viewModel.resumeTest() },
+                        onSaveAndExit = { viewModel.pauseAndExit(onNavigateBack) },
+                        onSubmit = { viewModel.showSubmitConfirmation() }
                     )
                 }
 
@@ -464,7 +488,7 @@ fun TakeMockTestScreen(
                     title = { Text("Exit Exam?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
                     text = { Text("Your progress is saved offline. You can resume anytime from Exam Prep.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted) },
                     confirmButton = {
-                        AppButton(text = "Exit", onClick = { showExitDialog = false; onNavigateBack() })
+                        AppButton(text = "Exit", onClick = { showExitDialog = false; viewModel.pauseAndExit(onNavigateBack) })
                     },
                     dismissButton = {
                         AppButton(text = "Resume", onClick = { showExitDialog = false }, variant = AppButtonVariant.GHOST)
@@ -476,22 +500,35 @@ fun TakeMockTestScreen(
 }
 
 @Composable
-private fun ExamTimerChip(remainingSeconds: Int) {
+private fun ExamTimerChip(remainingSeconds: Int, isPaused: Boolean = false) {
     val colors = AppTheme.colors
     val isUrgent = remainingSeconds <= 300
-    val hours = remainingSeconds / 3600
-    val minutes = (remainingSeconds % 3600) / 60
-    val seconds = remainingSeconds % 60
-    val timeText = if (hours > 0) {
-        String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
+    val timeText = formatExamClock(remainingSeconds)
+    val bgColor = when {
+        isPaused -> colors.warningSoft
+        isUrgent -> colors.dangerSoft
+        else -> colors.surfaceSubtle
+    }
+    val borderColor = when {
+        isPaused -> colors.warning.copy(alpha = 0.45f)
+        isUrgent -> colors.danger.copy(alpha = 0.4f)
+        else -> colors.border
+    }
+    val contentColor = when {
+        isPaused -> colors.warning
+        isUrgent -> colors.danger
+        else -> colors.textMuted
+    }
+    val textColor = when {
+        isPaused -> colors.warning
+        isUrgent -> colors.danger
+        else -> colors.textPrimary
     }
 
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = if (isUrgent) colors.dangerSoft else colors.surfaceSubtle,
-        border = BorderStroke(1.dp, if (isUrgent) colors.danger.copy(alpha = 0.4f) else colors.border)
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -499,16 +536,16 @@ private fun ExamTimerChip(remainingSeconds: Int) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.Timer,
-                contentDescription = "Remaining time",
+                imageVector = if (isPaused) Icons.Default.Pause else Icons.Default.Timer,
+                contentDescription = if (isPaused) "Timer paused" else "Remaining time",
                 modifier = Modifier.size(14.dp),
-                tint = if (isUrgent) colors.danger else colors.textMuted
+                tint = contentColor
             )
             Text(
                 text = timeText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (isUrgent) colors.danger else colors.textPrimary
+                color = textColor
             )
         }
     }

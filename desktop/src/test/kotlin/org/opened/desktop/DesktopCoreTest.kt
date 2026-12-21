@@ -1676,6 +1676,136 @@ class DesktopCoreTest {
         }
     }
 
+    @Test
+    fun `mock test screen pause button pauses timer hides question and resumes cleanly`() = runBlocking {
+        val dbFile = File(tempFolder.root, "mock_test_pause_ui.db")
+        val repo = DesktopOpenEDRepository(dbFile.absolutePath)
+        val engine = createTestAiEngine(repo)
+
+        val path = StudyPathEntity("path-pause", "Networking", "OSI", "INTERMEDIATE", "[]")
+        repo.saveStudyPath(path)
+
+        val exam = MockTestEntity(
+            id = "test-pause",
+            pathId = "path-pause",
+            title = "OSI Layers Exam",
+            examCategory = ExamCategory.UNIVERSITY,
+            targetExamName = "CS 441",
+            totalQuestions = 1,
+            timeLimitMinutes = 10,
+            status = MockTestStatus.NOT_STARTED
+        )
+        val q = MockTestQuestionEntity(
+            id = "qp-1",
+            testId = "test-pause",
+            questionIndex = 0,
+            topic = "Transport",
+            questionText = "Which protocol operates at Layer 4?",
+            optionsJson = MockTestQuestionEntity.createOptionsJson(listOf("TCP", "IP", "ARP", "HTTP")),
+            correctOptionIndex = 0,
+            explanation = "TCP operates at the Transport layer (Layer 4)."
+        )
+        repo.saveMockTestWithQuestions(exam, listOf(q))
+
+        val vmFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+                return when (modelClass) {
+                    TakeMockTestViewModel::class -> TakeMockTestViewModel(repo, engine) as T
+                    else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.qualifiedName}")
+                }
+            }
+        }
+
+        val rootHostState = runOnSwingEdt { DesktopRootHostState() }
+        var frameClock = 0L
+        var navigatedBack = false
+        lateinit var scene: HeadlessComposeHost
+
+        fun pumpUntil(maxFrames: Int = 50, predicate: (List<String>) -> Boolean) {
+            repeat(maxFrames) {
+                var ok = false
+                runOnSwingEdt {
+                    frameClock += 16_000_000L
+                    scene.render(frameClock)
+                    ok = predicate(collectSemanticsTexts(scene))
+                }
+                if (ok) return
+                Thread.sleep(20)
+            }
+            val visible = runOnSwingEdt { collectSemanticsTexts(scene) }
+            throw AssertionError("Timed out waiting for mock test pause UI; visible=$visible")
+        }
+
+        runOnSwingEdt {
+            scene = HeadlessComposeHost(1280, 820) {
+                val controllerLayout = DesktopLayoutController()
+                DesktopOpenEDTheme(themeMode = DesktopThemeMode.MODERN_DARK) {
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides rootHostState.activeSaveableRegistry,
+                        LocalLifecycleOwner provides rootHostState,
+                        LocalViewModelStoreOwner provides rootHostState,
+                        LocalDesktopLayoutController provides controllerLayout,
+                        LocalOpenEdViewModelFactory provides vmFactory
+                    ) {
+                        val nav = rememberNavController()
+                        NavHost(navController = nav, startDestination = Screen.TakeMockTest.createRoute("test-pause")) {
+                            composable(Screen.TakeMockTest.route) { entry ->
+                                DesktopTakeMockTestScreen(
+                                    testId = entry.arguments?.getString("testId").orEmpty(),
+                                    onNavigateBack = { navigatedBack = true },
+                                    onTestSubmitted = {}
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        try {
+            pumpUntil { texts ->
+                texts.contains("Pause") && texts.any { it.contains("Which protocol operates at Layer 4?") }
+            }
+
+            // Click Pause button in top bar
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Pause" } }
+            pumpUntil { texts ->
+                texts.contains("Exam Paused") &&
+                    texts.contains("Resume Exam") &&
+                    texts.contains("Save & Exit") &&
+                    texts.contains("Resume") &&
+                    texts.any { it.startsWith("Paused • ") } &&
+                    texts.none { it.contains("Which protocol operates at Layer 4?") }
+            }
+
+            // Resume via the overlay primary action
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Resume Exam" } }
+            pumpUntil { texts ->
+                texts.contains("Pause") &&
+                    texts.none { it.contains("Exam Paused") } &&
+                    texts.any { it.contains("Which protocol operates at Layer 4?") }
+            }
+
+            // Pause again and click Save & Exit
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Pause" } }
+            pumpUntil { texts -> texts.contains("Save & Exit") }
+            runOnSwingEdt { clickSemanticsNode(scene) { it == "Save & Exit" } }
+
+            withTimeout(5000L) {
+                while (!navigatedBack) {
+                    delay(20L)
+                }
+            }
+            assertEquals(MockTestStatus.IN_PROGRESS, repo.getMockTestById("test-pause")?.status)
+        } finally {
+            runOnSwingEdt {
+                scene.close()
+                rootHostState.dispose()
+            }
+        }
+    }
+
     @OptIn(InternalComposeUiApi::class)
     private class HeadlessComposeHost(
         width: Int = 1280,

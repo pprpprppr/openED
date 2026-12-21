@@ -9,15 +9,21 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,11 +33,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.opened.app.core.database.model.ExamScoreEvaluation
 import org.opened.app.core.database.model.QuestionPaletteState
+import org.opened.app.ui.designsystem.AppBadge
+import org.opened.app.ui.designsystem.AppButton
+import org.opened.app.ui.designsystem.AppButtonVariant
+import org.opened.app.ui.designsystem.AppCard
 import org.opened.app.ui.designsystem.AppChip
 import org.opened.app.ui.theme.AppTheme
+import java.util.Locale
 
 data class PaletteVisualStyle(
     val containerColor: Color,
@@ -282,6 +294,126 @@ fun SectionEvaluationBreakdownCard(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+fun formatExamClock(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val h = safe / 3600
+    val m = (safe % 3600) / 60
+    val s = safe % 60
+    return if (h > 0) {
+        String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%02d:%02d", m, s)
+    }
+}
+
+@Composable
+fun ExamPausedOverlay(
+    remainingSeconds: Int,
+    answeredCount: Int,
+    totalQuestions: Int,
+    flaggedCount: Int,
+    hideTimer: Boolean = false,
+    onResume: () -> Unit,
+    onSaveAndExit: () -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    val timerMessage = if (hideTimer && remainingSeconds >= 120) {
+        "Your timer is paused. Questions are hidden until you resume."
+    } else {
+        "Timer paused at ${formatExamClock(remainingSeconds)}. Questions are hidden until you resume."
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(spacing.lg),
+        contentAlignment = Alignment.Center
+    ) {
+        AppCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 420.dp),
+            contentPadding = PaddingValues(spacing.xl)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.sm)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.warningSoft,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Pause,
+                            contentDescription = "Exam Paused",
+                            tint = colors.warning,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Exam Paused",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = timerMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMuted,
+                    textAlign = TextAlign.Center
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppBadge(
+                        text = "Answered $answeredCount / $totalQuestions",
+                        color = colors.primary
+                    )
+                    if (flaggedCount > 0) {
+                        AppBadge(
+                            text = "$flaggedCount Flagged",
+                            color = colors.warning
+                        )
+                    }
+                }
+                AppButton(
+                    text = "Resume Exam",
+                    onClick = onResume,
+                    leadingIcon = Icons.Default.PlayArrow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = spacing.xs)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm)
+                ) {
+                    AppButton(
+                        text = "Save & Exit",
+                        onClick = onSaveAndExit,
+                        variant = AppButtonVariant.OUTLINED,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AppButton(
+                        text = "Submit Exam",
+                        onClick = onSubmit,
+                        variant = AppButtonVariant.GHOST,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

@@ -2207,6 +2207,148 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testTakeMockTestViewModel_pauseAndResumeStopsTimerPersistsElapsedTimeAndBlocksMutations() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repo = InMemoryMockTestRepository()
+            val testId = "pause-resume-test"
+            val test = MockTestEntity(
+                id = testId,
+                pathId = "p-pause",
+                title = "Pauseable Mock Exam",
+                examCategory = ExamCategory.GENERAL,
+                targetExamName = "Practice",
+                totalQuestions = 2,
+                timeLimitMinutes = 10,
+                status = MockTestStatus.NOT_STARTED
+            )
+            val questions = listOf(
+                MockTestQuestionEntity(
+                    id = "pq0",
+                    testId = testId,
+                    questionIndex = 0,
+                    topic = "Networking",
+                    questionText = "Q1?",
+                    optionsJson = """["A","B","C","D"]""",
+                    correctOptionIndex = 0,
+                    explanation = "Exp 0"
+                ),
+                MockTestQuestionEntity(
+                    id = "pq1",
+                    testId = testId,
+                    questionIndex = 1,
+                    topic = "Security",
+                    questionText = "Q2?",
+                    optionsJson = """["A","B","C","D"]""",
+                    correctOptionIndex = 1,
+                    explanation = "Exp 1"
+                )
+            )
+            repo.saveMockTestWithQuestions(test, questions)
+
+            val engine = createEngineWithAdapter(
+                adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { AiCompletionResponse("""{"questions":[]}""") },
+                repo = repo,
+                provider = AiProvider.GEMINI,
+                model = "gemini-3.8-flash"
+            )
+            val vm = TakeMockTestViewModel(repo, engine)
+            vm.loadTest(testId)
+
+            var tries = 0
+            while ((vm.uiState.value.isLoading || vm.uiState.value.totalQuestions < 2) && tries < 50) {
+                kotlinx.coroutines.delay(20)
+                tries++
+            }
+            assertTrue(vm.uiState.value.isTimerRunning)
+            assertFalse(vm.uiState.value.isPaused)
+            assertEquals(600, vm.uiState.value.remainingSeconds)
+
+            // Wait for at least one timer tick
+            tries = 0
+            while (vm.uiState.value.remainingSeconds >= 600 && tries < 100) {
+                kotlinx.coroutines.delay(25)
+                tries++
+            }
+            assertTrue("Expected timer to tick below 600s", vm.uiState.value.remainingSeconds < 600)
+
+            vm.openPalette()
+            assertTrue(vm.uiState.value.showPalette)
+
+            // Pause exam
+            vm.pauseTest()
+            val pausedRemaining = vm.uiState.value.remainingSeconds
+            assertTrue(vm.uiState.value.isPaused)
+            assertFalse(vm.uiState.value.isTimerRunning)
+            assertFalse(vm.uiState.value.showPalette)
+
+            // Wait for DB persistence of elapsed time
+            tries = 0
+            while ((repo.getMockTestById(testId)?.timeSpentSeconds ?: 0) != (600 - pausedRemaining) && tries < 50) {
+                kotlinx.coroutines.delay(20)
+                tries++
+            }
+            val savedPaused = repo.getMockTestById(testId)
+            assertEquals(MockTestStatus.IN_PROGRESS, savedPaused?.status)
+            assertEquals(600 - pausedRemaining, savedPaused?.timeSpentSeconds)
+
+            // Mutations and navigation are blocked while paused
+            vm.selectOption(1)
+            vm.toggleFlag()
+            vm.nextQuestion()
+            vm.openPalette()
+            assertEquals(0, vm.uiState.value.currentQuestionIndex)
+            assertEquals(0, vm.uiState.value.answeredCount)
+            assertEquals(0, vm.uiState.value.flaggedCount)
+            assertFalse(vm.uiState.value.showPalette)
+
+            // Timer stays stopped across > 1s while paused
+            kotlinx.coroutines.delay(1200)
+            assertTrue(vm.uiState.value.isPaused)
+            assertFalse(vm.uiState.value.isTimerRunning)
+            assertEquals(pausedRemaining, vm.uiState.value.remainingSeconds)
+
+            // Resume exam and confirm timer ticks again
+            vm.resumeTest()
+            assertFalse(vm.uiState.value.isPaused)
+            assertTrue(vm.uiState.value.isTimerRunning)
+
+            tries = 0
+            while (vm.uiState.value.remainingSeconds >= pausedRemaining && tries < 100) {
+                kotlinx.coroutines.delay(25)
+                tries++
+            }
+            assertTrue("Expected timer to resume ticking", vm.uiState.value.remainingSeconds < pausedRemaining)
+
+            // Save & exit persists updated elapsed time and invokes callback
+            val remainingAtExit = vm.uiState.value.remainingSeconds
+            var exited = false
+            vm.pauseAndExit { exited = true }
+            tries = 0
+            while (!exited && tries < 50) {
+                kotlinx.coroutines.delay(20)
+                tries++
+            }
+            assertTrue(exited)
+            assertEquals(600 - remainingAtExit, repo.getMockTestById(testId)?.timeSpentSeconds)
+
+            // Fresh ViewModel resumes from saved remaining time
+            val vm2 = TakeMockTestViewModel(repo, engine)
+            vm2.loadTest(testId)
+            tries = 0
+            while ((vm2.uiState.value.isLoading || vm2.uiState.value.totalQuestions < 2) && tries < 50) {
+                kotlinx.coroutines.delay(20)
+                tries++
+            }
+            assertFalse(vm2.uiState.value.isPaused)
+            assertEquals(remainingAtExit, vm2.uiState.value.remainingSeconds)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test
     fun testCourseDomainFallbackPersistsAndDrivesChapterStreamingWithoutChapterOverride() = runBlocking {
         val repo = InMemoryMockTestRepository()

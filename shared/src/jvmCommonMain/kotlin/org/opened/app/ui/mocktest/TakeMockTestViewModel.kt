@@ -31,6 +31,7 @@ data class TakeMockTestUiState(
     val currentQuestionIndex: Int = 0,
     val remainingSeconds: Int = 0,
     val isTimerRunning: Boolean = false,
+    val isPaused: Boolean = false,
     val isLoading: Boolean = true,
     val isGeneratingQuestions: Boolean = false,
     val generationProgressText: String = "",
@@ -377,7 +378,7 @@ class TakeMockTestViewModel @Inject constructor(
             }
         }
 
-        if (timerJob == null && !isIncomplete && effectiveTest.status != MockTestStatus.COMPLETED && finalInitialQuestions.isNotEmpty()) {
+        if (timerJob == null && !_uiState.value.isPaused && !isIncomplete && effectiveTest.status != MockTestStatus.COMPLETED && finalInitialQuestions.isNotEmpty()) {
             startTimer()
         }
     }
@@ -401,15 +402,18 @@ class TakeMockTestViewModel @Inject constructor(
     }
 
     private fun startTimer() {
+        if (_uiState.value.isPaused) return
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             _uiState.update { it.copy(isTimerRunning = true) }
             var tickPersistCounter = 0
-            while (_uiState.value.remainingSeconds > 0) {
+            while (_uiState.value.remainingSeconds > 0 && !_uiState.value.isPaused) {
                 delay(1000L)
+                if (_uiState.value.isPaused) break
                 var shouldAutoSubmitAfterTick = false
 
                 _uiState.update { state ->
+                    if (state.isPaused) return@update state
                     val newRemaining = (state.remainingSeconds - 1).coerceAtLeast(0)
                     val curIdx = state.currentQuestionIndex
                     val twq = state.testWithQuestions
@@ -427,6 +431,8 @@ class TakeMockTestViewModel @Inject constructor(
                     )
                 }
 
+                if (_uiState.value.isPaused) break
+
                 tickPersistCounter++
                 if (tickPersistCounter >= 10) {
                     tickPersistCounter = 0
@@ -443,13 +449,132 @@ class TakeMockTestViewModel @Inject constructor(
                 if (shouldAutoSubmitAfterTick) break
             }
             _uiState.update { it.copy(isTimerRunning = false) }
-            // Auto submit when time expires
-            submitTest { /* navigated by screen */ }
+            // Auto submit only when time expires (never when paused)
+            if (!_uiState.value.isPaused && _uiState.value.remainingSeconds == 0) {
+                submitTest { /* navigated by screen */ }
+            }
+        }
+    }
+
+    fun pauseTest() {
+        val state = _uiState.value
+        val twq = state.testWithQuestions ?: return
+        if (
+            state.isPaused ||
+            state.isSubmitting ||
+            state.isIncompleteGeneration ||
+            state.isGeneratingQuestions ||
+            twq.test.status == MockTestStatus.COMPLETED ||
+            state.totalQuestions == 0
+        ) {
+            return
+        }
+
+        timerJob?.cancel()
+        timerJob = null
+        val spentSec = ((twq.test.timeLimitMinutes.coerceAtLeast(1)) * 60 - state.remainingSeconds).coerceAtLeast(0)
+        val updatedTest = twq.test.copy(
+            status = if (twq.test.status == MockTestStatus.NOT_STARTED) MockTestStatus.IN_PROGRESS else twq.test.status,
+            timeSpentSeconds = spentSec
+        )
+        val activeQ = state.currentQuestion
+
+        pendingLocalMutations.incrementAndGet()
+        _uiState.update {
+            it.copy(
+                testWithQuestions = twq.copy(test = updatedTest),
+                isTimerRunning = false,
+                isPaused = true,
+                showPalette = false
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                persistenceMutex.withLock {
+                    if (activeQ != null) {
+                        repository.updateQuestionTimingAndVisit(activeQ.id, activeQ.timeSpentSeconds, true)
+                    }
+                    repository.updateMockTest(updatedTest)
+                }
+            } finally {
+                pendingLocalMutations.decrementAndGet()
+            }
+        }
+    }
+
+    fun resumeTest() {
+        val state = _uiState.value
+        val twq = state.testWithQuestions ?: return
+        if (!state.isPaused || state.isSubmitting || twq.test.status == MockTestStatus.COMPLETED) {
+            return
+        }
+        _uiState.update { it.copy(isPaused = false) }
+        if (state.remainingSeconds > 0 && !state.isIncompleteGeneration && state.totalQuestions > 0) {
+            startTimer()
+        }
+    }
+
+    fun togglePause() {
+        if (_uiState.value.isPaused) resumeTest() else pauseTest()
+    }
+
+    fun pauseAndExit(onExit: () -> Unit) {
+        val state = _uiState.value
+        val twq = state.testWithQuestions
+        if (
+            twq == null ||
+            state.isSubmitting ||
+            state.isIncompleteGeneration ||
+            state.isGeneratingQuestions ||
+            twq.test.status == MockTestStatus.COMPLETED ||
+            state.totalQuestions == 0
+        ) {
+            onExit()
+            return
+        }
+
+        timerJob?.cancel()
+        timerJob = null
+        val spentSec = ((twq.test.timeLimitMinutes.coerceAtLeast(1)) * 60 - state.remainingSeconds).coerceAtLeast(0)
+        val updatedTest = twq.test.copy(
+            status = if (twq.test.status == MockTestStatus.NOT_STARTED) MockTestStatus.IN_PROGRESS else twq.test.status,
+            timeSpentSeconds = spentSec
+        )
+        val activeQ = state.currentQuestion
+
+        _uiState.update {
+            it.copy(
+                testWithQuestions = twq.copy(test = updatedTest),
+                isTimerRunning = false,
+                isPaused = true,
+                showPalette = false
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                persistenceMutex.withLock {
+                    if (activeQ != null) {
+                        runCatching {
+                            repository.updateQuestionTimingAndVisit(activeQ.id, activeQ.timeSpentSeconds, true)
+                        }
+                    }
+                    runCatching {
+                        repository.updateMockTest(updatedTest)
+                    }
+                }
+            } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    onExit()
+                }
+            }
         }
     }
 
     private fun navigateToQuestionIndex(targetIndex: Int, closeSheet: Boolean = false) {
         val state = _uiState.value
+        if (state.isPaused) return
         val twq = state.testWithQuestions ?: return
         val questions = twq.questions
         if (targetIndex !in questions.indices) return
@@ -523,6 +648,7 @@ class TakeMockTestViewModel @Inject constructor(
     }
 
     fun selectOption(optionIndex: Int) {
+        if (_uiState.value.isPaused) return
         val question = _uiState.value.currentQuestion ?: return
         val currentTwq = _uiState.value.testWithQuestions ?: return
         if (optionIndex !in question.optionsList.indices) return
@@ -576,6 +702,7 @@ class TakeMockTestViewModel @Inject constructor(
     }
 
     fun clearCurrentAnswer() {
+        if (_uiState.value.isPaused) return
         val question = _uiState.value.currentQuestion ?: return
         val currentTwq = _uiState.value.testWithQuestions ?: return
 
@@ -605,6 +732,7 @@ class TakeMockTestViewModel @Inject constructor(
     }
 
     fun toggleFlag() {
+        if (_uiState.value.isPaused) return
         val question = _uiState.value.currentQuestion ?: return
         val currentTwq = _uiState.value.testWithQuestions ?: return
         val newFlag = !question.isFlagged
@@ -630,6 +758,7 @@ class TakeMockTestViewModel @Inject constructor(
     }
 
     fun openPalette() {
+        if (_uiState.value.isPaused) return
         _uiState.update { it.copy(showPalette = true) }
     }
 
@@ -650,6 +779,7 @@ class TakeMockTestViewModel @Inject constructor(
     }
 
     fun reportAndRegenerateQuestion(questionId: String, reason: String) {
+        if (_uiState.value.isPaused) return
         val currentTwq = _uiState.value.testWithQuestions ?: return
         if (_uiState.value.regeneratingQuestionId != null) return
 
@@ -695,8 +825,9 @@ class TakeMockTestViewModel @Inject constructor(
     fun submitTest(onCompleted: (String) -> Unit) {
         if (_uiState.value.testWithQuestions == null) return
         timerJob?.cancel()
+        timerJob = null
 
-        _uiState.update { it.copy(isSubmitting = true, showSubmitConfirmDialog = false) }
+        _uiState.update { it.copy(isSubmitting = true, isTimerRunning = false, isPaused = false, showSubmitConfirmDialog = false) }
 
         viewModelScope.launch {
             try {
