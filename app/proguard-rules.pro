@@ -48,3 +48,15 @@
 # 7. AndroidX Keystore Security
 -keep class androidx.security.crypto.** { *; }
 -dontwarn androidx.security.crypto.**
+
+# 8. Credentials, WorkManager & Backup models
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.** { *; }
+-keep class * extends androidx.work.ListenableWorker { *; }
+-keepclassmembers class * {
+    @kotlinx.serialization.SerialName <fields>;
+}
+-keep class org.opened.app.core.drive.BackupBundle { *; }
+-keep class org.opened.app.core.codeprep.** { *; }
+-dontwarn javax.naming.**
+-dontwarn org.slf4j.**

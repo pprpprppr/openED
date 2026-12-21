@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +40,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.CanvasAxisDark
+import org.opened.app.ui.theme.CanvasGridDark
+import org.opened.app.ui.theme.CanvasNodeDark
+import org.opened.app.ui.theme.CanvasSurfaceDark
+import org.opened.app.ui.theme.ChartSeriesAmber
+import org.opened.app.ui.theme.ChartSeriesEmerald
+import org.opened.app.ui.theme.ChartSeriesIndigo
+import org.opened.app.ui.theme.ChartSeriesPink
+import org.opened.app.ui.theme.ChartSeriesRose
+import org.opened.app.ui.theme.ChartSeriesSky
+import org.opened.app.ui.theme.ChartSeriesViolet
+import org.opened.app.ui.theme.CodeSuccessColor
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -87,7 +101,8 @@ fun ChartBlockView(
     if (chartCode.isBlank()) return
 
     val textMeasurer = rememberTextMeasurer()
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val colors = AppTheme.colors
+    val primaryColor = colors.primary
 
     val chartData = remember(chartCode) {
         runCatching {
@@ -113,32 +128,29 @@ fun ChartBlockView(
     val axisXLayout = remember(textMeasurer) {
         textMeasurer.measure(
             text = "X",
-            style = TextStyle(fontSize = 11.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
+            style = TextStyle(fontSize = 11.sp, color = CanvasAxisDark, fontWeight = FontWeight.Bold)
         )
     }
 
     val axisYLayout = remember(textMeasurer) {
         textMeasurer.measure(
             text = "Y",
-            style = TextStyle(fontSize = 11.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
+            style = TextStyle(fontSize = 11.sp, color = CanvasAxisDark, fontWeight = FontWeight.Bold)
         )
     }
 
     val reusableVectorPath = remember { Path() }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, primaryColor.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
-        color = MaterialTheme.colorScheme.surface
+    AppCard(
+        modifier = modifier.fillMaxWidth(),
+        borderColor = if (colors.isBorderless) null else primaryColor.copy(alpha = 0.3f)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(2.dp)) {
             when (chartData) {
                 is ParsedChartData.VectorPlot -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.ShowChart,
+                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
                             contentDescription = "Vector Plot",
                             tint = primaryColor,
                             modifier = Modifier.size(16.dp)
@@ -160,7 +172,7 @@ fun ChartBlockView(
                             .fillMaxWidth()
                             .height(260.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF0F172A))
+                            .background(CanvasSurfaceDark)
                     ) {
                         Canvas(
                             modifier = Modifier
@@ -184,7 +196,7 @@ fun ChartBlockView(
                             val scale = (minOf(w, h) * 0.4f) / maxVal.coerceAtLeast(1f)
 
                             // Draw Grid Lines (bounded to avoid runaway allocations)
-                            val gridColor = Color(0x2294A3B8)
+                            val gridColor = CanvasGridDark
                             val safeMaxVal = minOf(maxVal.toInt(), 30)
                             for (i in -safeMaxVal..safeMaxVal) {
                                 if (i == 0) continue
@@ -195,7 +207,7 @@ fun ChartBlockView(
                             }
 
                             // Draw X & Y Axes
-                            val axisColor = Color(0xFF64748B)
+                            val axisColor = CanvasAxisDark
                             drawLine(axisColor, Offset(16f, centerY), Offset(w - 16f, centerY), strokeWidth = 2f)
                             drawLine(axisColor, Offset(centerX, h - 16f), Offset(centerX, 16f), strokeWidth = 2f)
 
@@ -284,7 +296,7 @@ fun ChartBlockView(
                         Text(
                             text = "No data points to display",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = colors.textMuted
                         )
                     } else {
                         Column(
@@ -294,10 +306,10 @@ fun ChartBlockView(
                             chartData.bars.forEachIndexed { index, bar ->
                                 val barRatio = (bar.value / maxVal.coerceAtLeast(1f)).coerceIn(0.04f, 1f)
                             val barColor = when (index % 4) {
-                                0 -> Color(0xFF6366F1) // Indigo
-                                1 -> Color(0xFF10B981) // Emerald
-                                2 -> Color(0xFFF59E0B) // Amber
-                                else -> Color(0xFFEC4899) // Rose
+                                0 -> ChartSeriesIndigo
+                                1 -> ChartSeriesEmerald
+                                2 -> ChartSeriesAmber
+                                else -> ChartSeriesRose
                             }
 
                             Column {
@@ -310,11 +322,11 @@ fun ChartBlockView(
                                         text = bar.label,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = colors.textPrimary
                                     )
                                     Text(
                                         text = "${bar.value} ${bar.unit}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                         fontWeight = FontWeight.Bold,
                                         color = barColor
                                     )
@@ -327,7 +339,7 @@ fun ChartBlockView(
                                         .fillMaxWidth()
                                         .height(14.dp)
                                         .clip(RoundedCornerShape(7.dp))
-                                        .background(Color(0xFF1E293B))
+                                        .background(colors.surfaceHover)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -350,11 +362,11 @@ fun ChartBlockView(
 private fun parseChartCode(code: String): ParsedChartData {
     val lines = code.lines().map { it.trim() }.filter { it.isNotEmpty() }
     val colors = listOf(
-        Color(0xFF38BDF8), // Sky blue
-        Color(0xFF34D399), // Emerald
-        Color(0xFFF472B6), // Pink
-        Color(0xFFFBBF24), // Amber
-        Color(0xFFA78BFA)  // Violet
+        ChartSeriesSky,
+        CodeSuccessColor,
+        ChartSeriesPink,
+        ChartSeriesAmber,
+        ChartSeriesViolet
     )
 
     // Check if vector plot

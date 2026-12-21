@@ -690,7 +690,7 @@ object MockTestExporter {
   </div>
   <div class="header-actions">
     <button id="global-timer-pill" type="button" class="timer-pill" title="Click to show or hide timer"></button>
-    <button id="pause-btn" type="button" title="Pause exam" aria-label="Pause exam" aria-pressed="false"></button>
+    <button id="pause-btn" type="button" title="Pause exam (Shift+P)" aria-label="Pause exam" aria-pressed="false"></button>
     <span id="section-timer-pill" class="timer-pill" style="display:none;"></span>
     <button id="font-btn" type="button" aria-expanded="false" aria-controls="font-menu" title="Adjust text size">Aa 100%</button>
     <button id="theme-btn" type="button" class="icon-btn" title="Switch Light / Dark theme" aria-label="Switch theme"></button>
@@ -935,7 +935,7 @@ object MockTestExporter {
         pauseBtn.style.display = '';
         pauseBtn.innerHTML = state.paused ? (ICONS.play + '<span>Resume</span>') : (ICONS.pause + '<span>Pause</span>');
         pauseBtn.className = state.paused ? 'primary' : '';
-        pauseBtn.title = state.paused ? 'Resume exam' : 'Pause exam';
+        pauseBtn.title = state.paused ? 'Resume exam (Shift+P)' : 'Pause exam (Shift+P)';
         pauseBtn.setAttribute('aria-label', state.paused ? 'Resume exam' : 'Pause exam');
         pauseBtn.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
       }
@@ -1343,6 +1343,11 @@ object MockTestExporter {
     } else if (e.key === '0') {
       state.fontScaleIndex = defaultFontScaleIndex;
       syncThemeControls(); saveState(); return;
+    }
+    if (!state.submitted && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'P' || e.key === 'p')) {
+      e.preventDefault();
+      togglePause();
+      return;
     }
     if (state.paused && !state.submitted) return;
     if (e.key === 'ArrowRight' || e.key === 'n' || e.key === 'N') {

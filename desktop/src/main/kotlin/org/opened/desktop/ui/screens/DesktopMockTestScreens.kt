@@ -98,6 +98,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -545,7 +546,11 @@ private fun DesktopMockTestCard(
     }
     val statusLabel = when (test.status) {
         MockTestStatus.COMPLETED -> "${test.score}% (${test.totalCorrect}/${test.totalQuestions})"
-        MockTestStatus.IN_PROGRESS -> "${test.totalAnswered}/${test.totalQuestions} answered"
+        MockTestStatus.IN_PROGRESS -> {
+            val remainingSec = ((test.timeLimitMinutes.coerceAtLeast(1)) * 60 - test.timeSpentSeconds).coerceAtLeast(0)
+            val timeLeftPart = if (test.timeSpentSeconds > 0) " • ${formatRemainingClock(remainingSec)} left" else ""
+            "${test.totalAnswered}/${test.totalQuestions} answered$timeLeftPart"
+        }
         MockTestStatus.GENERATING -> "Generating ($savedCount/${test.totalQuestions})"
         MockTestStatus.PARTIAL -> "Partial ($savedCount/${test.totalQuestions})"
         MockTestStatus.NOT_STARTED -> if (test.totalQuestions == 0) "Needs setup" else "Ready"
@@ -711,6 +716,7 @@ fun DesktopTakeMockTestScreen(
     DisposableEffect(testId) {
         onDispose {
             if (!layoutController.isWindowHostTransitioning()) {
+                viewModel.checkpointProgress()
                 viewModel.cancelGeneration()
             }
         }
@@ -787,6 +793,22 @@ fun DesktopTakeMockTestScreen(
                             else -> false
                         }
                         else -> {
+                            val canTogglePauseKey = activeQuestion != null &&
+                                !uiState.isIncompleteGeneration &&
+                                !uiState.isGeneratingQuestions &&
+                                !isScratchpadFocused &&
+                                !hasModalOpen &&
+                                !showShortcutsDialog &&
+                                !showViewMenu &&
+                                event.isShiftPressed &&
+                                !event.isCtrlPressed &&
+                                !event.isMetaPressed &&
+                                !event.isAltPressed &&
+                                event.key == Key.P
+                            if (canTogglePauseKey) {
+                                viewModel.togglePause()
+                                return@onPreviewKeyEvent true
+                            }
                             val allowExamKeys = activeQuestion != null &&
                                 !uiState.isPaused &&
                                 !uiState.isIncompleteGeneration &&
@@ -797,7 +819,8 @@ fun DesktopTakeMockTestScreen(
                                 !showViewMenu &&
                                 !event.isCtrlPressed &&
                                 !event.isMetaPressed &&
-                                !event.isAltPressed
+                                !event.isAltPressed &&
+                                !event.isShiftPressed
                             if (!allowExamKeys) return@onPreviewKeyEvent false
                             when (event.key) {
                                 Key.N, Key.DirectionRight -> if (uiState.nextAccessibleIndex != null) {
@@ -1498,6 +1521,7 @@ private fun ExamShortcutsHelpDialog(
             "Previous Question" to "P  or  Left Arrow",
             "Select Option A–D" to "1, 2, 3, 4",
             "Flag / Unflag Question" to "F",
+            "Pause / Resume Exam" to "Shift + P",
             "Increase / Decrease Text Size" to "Ctrl + / Ctrl −",
             "Reset Text Size" to "Ctrl 0",
             "Full Screen Mode" to "F11",

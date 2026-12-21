@@ -478,14 +478,7 @@ class TakeMockTestViewModel @Inject constructor(
                 tickPersistCounter++
                 if (tickPersistCounter >= 10) {
                     tickPersistCounter = 0
-                    val activeQ = flushActiveQuestionElapsedIntoState()
-                    if (activeQ != null) {
-                        viewModelScope.launch {
-                            persistenceMutex.withLock {
-                                repository.updateQuestionTimingAndVisit(activeQ.id, activeQ.timeSpentSeconds, true)
-                            }
-                        }
-                    }
+                    checkpointProgress()
                 }
 
                 if (shouldAutoSubmitAfterTick) break
@@ -494,6 +487,50 @@ class TakeMockTestViewModel @Inject constructor(
             // Auto submit only when time expires (never when paused)
             if (!_uiState.value.isPaused && _uiState.value.remainingSeconds == 0) {
                 submitTest { /* navigated by screen */ }
+            }
+        }
+    }
+
+    fun checkpointProgress() {
+        val state = _uiState.value
+        val twq = state.testWithQuestions ?: return
+        if (
+            state.isSubmitting ||
+            state.isIncompleteGeneration ||
+            state.isGeneratingQuestions ||
+            twq.test.status == MockTestStatus.COMPLETED ||
+            state.totalQuestions == 0
+        ) {
+            return
+        }
+
+        val activeQ = flushActiveQuestionElapsedIntoState()
+        val latestState = _uiState.value
+        val latestTwq = latestState.testWithQuestions ?: twq
+        val spentSec = ((latestTwq.test.timeLimitMinutes.coerceAtLeast(1)) * 60 - latestState.remainingSeconds).coerceAtLeast(0)
+        val updatedTest = latestTwq.test.copy(
+            status = if (latestTwq.test.status == MockTestStatus.NOT_STARTED) MockTestStatus.IN_PROGRESS else latestTwq.test.status,
+            timeSpentSeconds = spentSec
+        )
+
+        pendingLocalMutations.incrementAndGet()
+        _uiState.update {
+            it.copy(testWithQuestions = latestTwq.copy(test = updatedTest))
+        }
+        viewModelScope.launch {
+            try {
+                persistenceMutex.withLock {
+                    if (activeQ != null) {
+                        runCatching {
+                            repository.updateQuestionTimingAndVisit(activeQ.id, activeQ.timeSpentSeconds, true)
+                        }
+                    }
+                    runCatching {
+                        repository.updateMockTest(updatedTest)
+                    }
+                }
+            } finally {
+                pendingLocalMutations.decrementAndGet()
             }
         }
     }

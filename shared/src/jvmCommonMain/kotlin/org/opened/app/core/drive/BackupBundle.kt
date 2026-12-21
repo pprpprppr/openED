@@ -17,6 +17,7 @@ import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.ModuleEntity
+import org.opened.app.core.AppBuildInfo
 import org.opened.app.core.database.entity.RemedialLessonEntity
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.entity.SyncTombstoneEntity
@@ -26,7 +27,7 @@ data class BackupBundle(
     val formatVersion: Int = CURRENT_FORMAT_VERSION,
     val version: Int = 3,
     val exportedAt: Long = System.currentTimeMillis(),
-    val appVersion: String = "1.17.3",
+    val appVersion: String = AppBuildInfo.VERSION_NAME,
     val studyPaths: List<StudyPathEntity> = emptyList(),
     val modules: List<ModuleEntity> = emptyList(),
     val chapters: List<ChapterEntity> = emptyList(),

@@ -122,6 +122,9 @@ import org.opened.app.ui.designsystem.EmptyState
 import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.CodeCursorDark
+import org.opened.app.ui.theme.CodeLineNumberDark
+import org.opened.app.ui.theme.CodeTextDark
 import org.opened.app.ui.theme.CodeBackgroundDark
 import org.opened.desktop.ui.LocalDesktopLayoutController
 import org.opened.desktop.ui.components.DesktopPageHeader
@@ -1009,7 +1012,7 @@ private fun CodePrepEditorPane(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
                                 lineHeight = 22.sp,
-                                color = Color(0xFF6E7681)
+                                color = CodeLineNumberDark
                             )
                         }
                     }
@@ -1029,9 +1032,9 @@ private fun CodePrepEditorPane(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 13.sp,
                                 lineHeight = 22.sp,
-                                color = Color(0xFFE6EDF3)
+                                color = CodeTextDark
                             ),
-                            cursorBrush = SolidColor(Color(0xFF58A6FF)),
+                            cursorBrush = SolidColor(CodeCursorDark),
                             visualTransformation = syntaxVisual,
                             modifier = Modifier
                                 .fillMaxSize()

@@ -67,6 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.opened.app.core.ai.GenerationProgress
 import org.opened.app.core.database.model.ExamPatternCatalog
@@ -125,8 +128,19 @@ fun TakeMockTestScreen(
         viewModel.loadTest(testId)
     }
 
-    DisposableEffect(testId) {
-        onDispose { viewModel.cancelGeneration() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(testId, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.checkpointProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.checkpointProgress()
+            viewModel.cancelGeneration()
+        }
     }
 
     PlatformBackHandler {
@@ -639,6 +653,7 @@ private fun QuestionPaletteBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = spacing.lg, vertical = spacing.sm),
             verticalArrangement = Arrangement.spacedBy(spacing.md)
         ) {

@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -1016,7 +1017,7 @@ private fun personaVectorIcon(persona: TutorPersona): ImageVector = when (person
     "PHYSICS" -> Icons.Default.Bolt
     "MATHEMATICS" -> Icons.Default.Calculate
     "COMPUTER_SCIENCE" -> Icons.Default.Code
-    "ECONOMICS" -> Icons.Default.TrendingUp
+    "ECONOMICS" -> Icons.AutoMirrored.Filled.TrendingUp
     "PSYCHOLOGY" -> Icons.Default.Psychology
     "PHILOSOPHY" -> Icons.AutoMirrored.Filled.MenuBook
     "BEGINNER" -> Icons.Default.RocketLaunch

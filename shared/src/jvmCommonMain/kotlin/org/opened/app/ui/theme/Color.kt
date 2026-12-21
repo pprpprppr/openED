@@ -50,13 +50,38 @@ val CalloutWarningBackground = Color(0x1AF59E0B)
 val CalloutCautionBorder = Color(0xFFEF4444)
 val CalloutCautionBackground = Color(0x1AEF4444)
 
-// Code block
+// Code block & embedded editor / diagram tokens
 val CodeBackgroundDark = Color(0xFF0D1117)
+val CodeHeaderDark = Color(0xFF161B22)
+val CodeSurfaceDark = Color(0xFF21262D)
+val CodeBorderDark = Color(0xFF30363D)
+val CodeTextDark = Color(0xFFE6EDF3)
+val CodeLineNumberDark = Color(0xFF6E7681)
+val CodeCursorDark = Color(0xFF58A6FF)
+val CodeSuccessColor = Color(0xFF34D399)
 val CodeKeywordColor = Color(0xFFFF7B72)
 val CodeStringColor = Color(0xFFA5D6FF)
 val CodeCommentColor = Color(0xFF8B949E)
 val CodeNumberColor = Color(0xFF79C0FF)
 val CodeTypeColor = Color(0xFFFFA657)
+
+// Diagram & chart canvas tokens
+val CanvasSurfaceDark = Color(0xFF0F172A)
+val CanvasNodeDark = Color(0xFF1E293B)
+val CanvasEdgeLabelBgDark = Color(0xDD1E293B)
+val CanvasControlsBgDark = Color(0xEE1E293B)
+val CanvasGridDark = Color(0x2294A3B8)
+val CanvasAxisDark = Color(0xFF64748B)
+val CanvasLabelLight = Color(0xFFF1F5F9)
+val CanvasCodeLight = Color(0xFFE2E8F0)
+val CanvasEdgeLabelColor = Color(0xFFFBBF24)
+val ChartSeriesIndigo = Color(0xFF6366F1)
+val ChartSeriesEmerald = Color(0xFF10B981)
+val ChartSeriesAmber = Color(0xFFF59E0B)
+val ChartSeriesRose = Color(0xFFEC4899)
+val ChartSeriesSky = Color(0xFF38BDF8)
+val ChartSeriesPink = Color(0xFFF472B6)
+val ChartSeriesViolet = Color(0xFFA78BFA)
 
 val LightAppColors = AppColors(
     isDark = false,

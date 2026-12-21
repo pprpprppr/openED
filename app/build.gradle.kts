@@ -17,8 +17,8 @@ android {
         applicationId = "org.opened.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 45
-        versionName = "1.17.3"
+        versionCode = providers.gradleProperty("opened.versionCode").get().toInt()
+        versionName = providers.gradleProperty("opened.versionName").get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -72,7 +72,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = if (hasPersistentReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

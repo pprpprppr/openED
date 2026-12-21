@@ -117,6 +117,12 @@ import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.platform.PlatformBackHandler
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.CodeBorderDark
+import org.opened.app.ui.theme.CodeCursorDark
+import org.opened.app.ui.theme.CodeHeaderDark
+import org.opened.app.ui.theme.CodeLineNumberDark
+import org.opened.app.ui.theme.CodeSurfaceDark
+import org.opened.app.ui.theme.CodeTextDark
 import org.opened.app.ui.theme.CodeBackgroundDark
 
 enum class CodePrepMobileTab(val label: String) {
@@ -1219,7 +1225,7 @@ private fun MobileCodePrepEditorTab(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             lineHeight = 22.sp,
-                            color = Color(0xFF6E7681)
+                            color = CodeLineNumberDark
                         )
                     }
                 }
@@ -1240,9 +1246,9 @@ private fun MobileCodePrepEditorTab(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             lineHeight = 22.sp,
-                            color = Color(0xFFE6EDF3)
+                            color = CodeTextDark
                         ),
-                        cursorBrush = SolidColor(Color(0xFF58A6FF)),
+                        cursorBrush = SolidColor(CodeCursorDark),
                         visualTransformation = syntaxVisual,
                         modifier = Modifier
                             .fillMaxSize()
@@ -1302,8 +1308,8 @@ private fun CodePrepQuickSymbolBar(
     onInsertSnippet: (String) -> Unit
 ) {
     Surface(
-        color = Color(0xFF161B22),
-        border = BorderStroke(1.dp, Color(0xFF30363D)),
+        color = CodeHeaderDark,
+        border = BorderStroke(1.dp, CodeBorderDark),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -1317,9 +1323,9 @@ private fun CodePrepQuickSymbolBar(
             codePrepQuickSymbolKeys.forEach { (label, literalSnippet) ->
                 val snippet = literalSnippet ?: " ".repeat(indentSize)
                 Surface(
-                    color = Color(0xFF21262D),
+                    color = CodeSurfaceDark,
                     shape = MaterialTheme.shapes.extraSmall,
-                    border = BorderStroke(1.dp, Color(0xFF30363D)),
+                    border = BorderStroke(1.dp, CodeBorderDark),
                     modifier = Modifier
                         .height(34.dp)
                         .defaultMinSize(minWidth = 36.dp)
@@ -1339,7 +1345,7 @@ private fun CodePrepQuickSymbolBar(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFE6EDF3),
+                            color = CodeTextDark,
                             maxLines = 1
                         )
                     }

@@ -240,6 +240,8 @@ class MockTestExporterTest {
         assertTrue(html.contains("id=\"paused-submit-btn\""))
         assertTrue(html.contains("if (state.submitted || state.paused) return;"))
         assertTrue(html.contains("if (state.paused && !state.submitted) return;"))
+        assertTrue(html.contains("e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'P' || e.key === 'p')"))
+        assertTrue(html.contains("Shift+P"))
         assertTrue(html.contains(".timer-pill.paused"))
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -531,7 +532,11 @@ private fun MockTestCard(
     }
     val statusLabel = when (test.status) {
         MockTestStatus.COMPLETED -> "${test.score}% (${test.totalCorrect}/${test.totalQuestions})"
-        MockTestStatus.IN_PROGRESS -> "${test.totalAnswered}/${test.totalQuestions} answered"
+        MockTestStatus.IN_PROGRESS -> {
+            val remainingSec = ((test.timeLimitMinutes.coerceAtLeast(1)) * 60 - test.timeSpentSeconds).coerceAtLeast(0)
+            val timeLeftPart = if (test.timeSpentSeconds > 0) " • ${formatExamClock(remainingSec)} left" else ""
+            "${test.totalAnswered}/${test.totalQuestions} answered$timeLeftPart"
+        }
         MockTestStatus.GENERATING -> "Generating $savedCount/${test.totalQuestions}"
         MockTestStatus.PARTIAL -> "Partial $savedCount/${test.totalQuestions}"
         MockTestStatus.NOT_STARTED -> if (test.totalQuestions == 0) "Needs setup" else "Ready"
@@ -822,6 +827,7 @@ fun CreateMockTestDialog(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 720.dp)
+                .systemBarsPadding()
                 .padding(vertical = spacing.md)
                 .imePadding()
         ) {

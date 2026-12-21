@@ -8,6 +8,32 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val openedVersionName = providers.gradleProperty("opened.versionName").get()
+val openedVersionCode = providers.gradleProperty("opened.versionCode").get().toInt()
+
+val generateAppBuildInfo by tasks.registering {
+    val versionNameProp = openedVersionName
+    val versionCodeProp = openedVersionCode
+    val outDir = layout.buildDirectory.dir("generated/appBuildInfo/kotlin")
+    inputs.property("versionName", versionNameProp)
+    inputs.property("versionCode", versionCodeProp)
+    outputs.dir(outDir)
+    doLast {
+        val pkgDir = outDir.get().asFile.resolve("org/opened/app/core")
+        pkgDir.mkdirs()
+        pkgDir.resolve("AppBuildInfo.kt").writeText(
+            """
+            package org.opened.app.core
+
+            object AppBuildInfo {
+                const val VERSION_NAME: String = "$versionNameProp"
+                const val VERSION_CODE: Int = $versionCodeProp
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
 kotlin {
     androidTarget {
         compilerOptions {
@@ -23,6 +49,7 @@ kotlin {
 
     sourceSets {
         val commonMain by getting {
+            kotlin.srcDir(generateAppBuildInfo.map { it.outputs.files.singleFile })
             dependencies {
                 api(compose.runtime)
                 api(compose.foundation)

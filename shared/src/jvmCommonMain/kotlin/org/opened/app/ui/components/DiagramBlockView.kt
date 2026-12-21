@@ -64,6 +64,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.opened.app.ui.theme.CanvasCodeLight
+import org.opened.app.ui.theme.CanvasControlsBgDark
+import org.opened.app.ui.theme.CanvasEdgeLabelBgDark
+import org.opened.app.ui.theme.CanvasEdgeLabelColor
+import org.opened.app.ui.theme.CanvasLabelLight
+import org.opened.app.ui.theme.CanvasNodeDark
+import org.opened.app.ui.theme.CanvasSurfaceDark
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -467,7 +474,7 @@ fun DiagramBlockView(
     val labelStyle = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
-        color = Color(0xFFF1F5F9)
+        color = CanvasLabelLight
     )
 
     val parsedData = remember(diagramCode, textMeasurer) {
@@ -533,7 +540,7 @@ fun DiagramBlockView(
                     .height(300.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clipToBounds()
-                    .background(Color(0xFF0F172A))
+                    .background(CanvasSurfaceDark)
             ) {
                 val density = LocalDensity.current
                 val canvasWidth = with(density) { maxWidth.toPx() }
@@ -671,7 +678,7 @@ fun DiagramBlockView(
                                     val midX = (fromCenter.x + arrowTarget.x) / 2f
                                     val midY = (fromCenter.y + arrowTarget.y) / 2f
                                     drawRoundRect(
-                                        color = Color(0xDD1E293B),
+                                        color = CanvasEdgeLabelBgDark,
                                         topLeft = Offset(midX - labelResult.size.width / 2f - 4f, midY - labelResult.size.height / 2f - 2f),
                                         size = Size(labelResult.size.width + 8f, labelResult.size.height + 4f),
                                         cornerRadius = CornerRadius(4f, 4f)
@@ -689,7 +696,7 @@ fun DiagramBlockView(
                                 val nodeSize = Size(node.width, node.height)
 
                                 drawRoundRect(
-                                    color = Color(0xFF1E293B),
+                                    color = CanvasNodeDark,
                                     topLeft = topLeft,
                                     size = nodeSize,
                                     cornerRadius = CornerRadius(10f, 10f)
@@ -719,7 +726,7 @@ fun DiagramBlockView(
                     // Top-right pill buttons for +, -, and Reset
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Color(0xEE1E293B),
+                        color = CanvasControlsBgDark,
                         border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.4f)),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -796,7 +803,7 @@ private fun DiagramFallbackCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0F172A))
+                    .background(CanvasSurfaceDark)
                     .horizontalScroll(rememberScrollState())
                     .padding(14.dp)
             ) {
@@ -805,7 +812,7 @@ private fun DiagramFallbackCard(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
-                    color = Color(0xFFE2E8F0)
+                    color = CanvasCodeLight
                 )
             }
         }
@@ -837,7 +844,7 @@ private fun layoutDiagram(
     }
 
     // Pre-measure all edge labels ahead of time to eliminate Skia JNI allocations in Canvas onDraw
-    val edgeLabelStyle = TextStyle(fontSize = 11.sp, color = Color(0xFFFBBF24), fontWeight = FontWeight.SemiBold)
+    val edgeLabelStyle = TextStyle(fontSize = 11.sp, color = CanvasEdgeLabelColor, fontWeight = FontWeight.SemiBold)
     for (edge in edges) {
         if (!edge.label.isNullOrBlank()) {
             val cleanEdgeLabel = cleanNodeLabel(edge.label)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -449,6 +450,7 @@ fun CreateCodePrepDialog(
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 620.dp)
                 .heightIn(max = 760.dp)
+                .systemBarsPadding()
                 .imePadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -830,6 +832,7 @@ fun CodePrepGenerationDialog(
             modifier = Modifier
                 .fillMaxWidth(0.88f)
                 .widthIn(max = 440.dp)
+                .systemBarsPadding()
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(spacing.lg),

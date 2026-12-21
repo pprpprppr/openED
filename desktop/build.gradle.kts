@@ -43,7 +43,7 @@ compose.desktop {
                 TargetFormat.Exe
             )
             packageName = "openED"
-            packageVersion = "1.17.3"
+            packageVersion = providers.gradleProperty("opened.versionName").get()
             description = "openED — Self-Learning & Knowledge Studio"
             vendor = "openED"
 

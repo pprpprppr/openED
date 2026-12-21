@@ -43,9 +43,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.opened.app.ui.theme.CodeBackgroundDark
 import org.opened.app.ui.theme.CodeCommentColor
+import org.opened.app.ui.theme.CodeHeaderDark
 import org.opened.app.ui.theme.CodeKeywordColor
 import org.opened.app.ui.theme.CodeNumberColor
 import org.opened.app.ui.theme.CodeStringColor
+import org.opened.app.ui.theme.CodeSuccessColor
 import org.opened.app.ui.theme.CodeTypeColor
 
 @Composable
@@ -75,14 +77,14 @@ fun CodeBlockView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF161B22))
+                    .background(CodeHeaderDark)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = language.ifBlank { "CODE" }.uppercase(),
-                    color = Color(0xFF8B949E),
+                    color = CodeCommentColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
@@ -103,7 +105,7 @@ fun CodeBlockView(
                     Icon(
                         imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                         contentDescription = "Copy code",
-                        tint = if (copied) Color(0xFF34D399) else Color(0xFF8B949E),
+                        tint = if (copied) CodeSuccessColor else CodeCommentColor,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -131,7 +133,7 @@ fun CodeBlockView(
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 12.sp,
                                         lineHeight = 22.sp,
-                                        color = Color(0xFF8B949E).copy(alpha = 0.5f)
+                                        color = CodeCommentColor.copy(alpha = 0.5f)
                                     )
                                 }
                             }

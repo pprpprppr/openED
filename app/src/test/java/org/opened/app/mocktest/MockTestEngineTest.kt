@@ -2326,6 +2326,18 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             }
             assertTrue("Expected timer to resume ticking", vm.uiState.value.remainingSeconds < pausedRemaining)
 
+            // Non-pausing checkpoint saves elapsed time without stopping the timer
+            val remainingBeforeCheckpoint = vm.uiState.value.remainingSeconds
+            vm.checkpointProgress()
+            assertFalse(vm.uiState.value.isPaused)
+            assertTrue(vm.uiState.value.isTimerRunning)
+            tries = 0
+            while ((repo.getMockTestById(testId)?.timeSpentSeconds ?: 0) != (600 - remainingBeforeCheckpoint) && tries < 50) {
+                kotlinx.coroutines.delay(20)
+                tries++
+            }
+            assertEquals(600 - remainingBeforeCheckpoint, repo.getMockTestById(testId)?.timeSpentSeconds)
+
             // Save & exit persists updated elapsed time and invokes callback
             val remainingAtExit = vm.uiState.value.remainingSeconds
             var exited = false
