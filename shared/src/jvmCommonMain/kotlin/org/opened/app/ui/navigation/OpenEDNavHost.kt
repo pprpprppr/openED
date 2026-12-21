@@ -1,5 +1,10 @@
 package org.opened.app.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -16,6 +21,7 @@ import org.opened.app.ui.mocktest.MockTestResultScreen
 import org.opened.app.ui.mocktest.TakeMockTestScreen
 import org.opened.app.ui.plan.ExamPlanScreen
 import org.opened.app.ui.settings.SettingsScreen
+import org.opened.app.ui.theme.LocalReducedMotion
 import org.opened.app.ui.wizard.DiagnosticWizardScreen
 import org.opened.app.ui.workspace.CourseWorkspaceScreen
 
@@ -24,10 +30,15 @@ fun OpenEDNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = LocalReducedMotion.current
     NavHost(
         navController = navController,
         startDestination = Screen.Home.route,
-        modifier = modifier
+        modifier = modifier,
+        enterTransition = { if (reducedMotion) EnterTransition.None else fadeIn(tween(160)) },
+        exitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(120)) },
+        popEnterTransition = { if (reducedMotion) EnterTransition.None else fadeIn(tween(150)) },
+        popExitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(120)) }
     ) {
         composable(Screen.Home.route) {
             HomeScreen(

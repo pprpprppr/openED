@@ -42,27 +42,40 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = AppTheme.colors
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isClickable = onClick != null
+    val interactionSource: MutableInteractionSource?
+    val isHovered: Boolean
+    val isFocused: Boolean
+    if (isClickable) {
+        val source = remember { MutableInteractionSource() }
+        val hovered by source.collectIsHoveredAsState()
+        val focused by source.collectIsFocusedAsState()
+        interactionSource = source
+        isHovered = hovered
+        isFocused = focused
+    } else {
+        interactionSource = null
+        isHovered = false
+        isFocused = false
+    }
 
     val resolvedBg = containerColor ?: when {
         selected -> colors.primarySoft
-        subtle && isHovered && onClick != null -> colors.surfaceHover
+        subtle && isHovered && isClickable -> colors.surfaceHover
         subtle -> colors.surfaceSubtle
-        isHovered && onClick != null -> colors.surfaceSubtle
+        isHovered && isClickable -> colors.surfaceSubtle
         else -> colors.surface
     }
     val resolvedBorder: BorderStroke? = when {
-        isFocused && onClick != null -> BorderStroke(1.5.dp, colors.primary)
-        selected -> BorderStroke(if (onClick != null) 1.5.dp else 1.dp, colors.primary)
+        isFocused && isClickable -> BorderStroke(1.5.dp, colors.primary)
+        selected -> BorderStroke(if (isClickable) 1.5.dp else 1.dp, colors.primary)
         borderColor != null -> BorderStroke(1.dp, borderColor)
         colors.isBorderless -> null
-        isHovered && onClick != null -> BorderStroke(1.dp, colors.borderStrong)
+        isHovered && isClickable -> BorderStroke(1.dp, colors.borderStrong)
         else -> BorderStroke(1.dp, colors.border)
     }
 
-    val clickableModifier = if (onClick != null) {
+    val clickableModifier = if (onClick != null && interactionSource != null) {
         Modifier
             .defaultMinSize(minHeight = AppTheme.sizes.minTouchTarget)
             .clip(shape)

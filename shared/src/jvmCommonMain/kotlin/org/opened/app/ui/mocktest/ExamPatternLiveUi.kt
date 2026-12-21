@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,12 +53,23 @@ data class PaletteVisualStyle(
     val showAnsweredDot: Boolean = false
 )
 
-fun paletteStateColor(state: QuestionPaletteState): Color = when (state) {
-    QuestionPaletteState.ANSWERED -> Color(0xFF16A34A)
-    QuestionPaletteState.NOT_ANSWERED -> Color(0xFFDC2626)
-    QuestionPaletteState.MARKED_FOR_REVIEW -> Color(0xFF9333EA)
-    QuestionPaletteState.ANSWERED_AND_MARKED -> Color(0xFF2563EB)
-    QuestionPaletteState.NOT_VISITED -> Color(0xFF64748B)
+@Composable
+@ReadOnlyComposable
+private fun markedReviewColor(): Color {
+    return if (AppTheme.colors.isDark) Color(0xFFC084FC) else Color(0xFF7E22CE)
+}
+
+@Composable
+@ReadOnlyComposable
+fun paletteStateColor(state: QuestionPaletteState): Color {
+    val colors = AppTheme.colors
+    return when (state) {
+        QuestionPaletteState.ANSWERED -> colors.success
+        QuestionPaletteState.NOT_ANSWERED -> colors.danger
+        QuestionPaletteState.MARKED_FOR_REVIEW -> markedReviewColor()
+        QuestionPaletteState.ANSWERED_AND_MARKED -> colors.info
+        QuestionPaletteState.NOT_VISITED -> colors.textMuted
+    }
 }
 
 @Composable
@@ -66,52 +78,55 @@ fun paletteStateVisualStyle(
     useNtaStates: Boolean,
     isCurrent: Boolean
 ): PaletteVisualStyle {
+    val colors = AppTheme.colors
+    val markedColor = markedReviewColor()
+
     if (!useNtaStates) {
         return when (state) {
             QuestionPaletteState.MARKED_FOR_REVIEW, QuestionPaletteState.ANSWERED_AND_MARKED -> PaletteVisualStyle(
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
+                containerColor = markedColor.copy(alpha = 0.16f),
+                contentColor = markedColor,
+                borderColor = if (isCurrent) colors.primary else null
             )
             QuestionPaletteState.ANSWERED -> PaletteVisualStyle(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
+                containerColor = colors.primarySoft,
+                contentColor = colors.onPrimarySoft,
+                borderColor = if (isCurrent) colors.primary else null
             )
             QuestionPaletteState.NOT_ANSWERED, QuestionPaletteState.NOT_VISITED -> PaletteVisualStyle(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
+                containerColor = colors.surfaceSubtle,
+                contentColor = colors.textMuted,
+                borderColor = if (isCurrent) colors.primary else null
             )
         }
     }
 
     return when (state) {
         QuestionPaletteState.ANSWERED -> PaletteVisualStyle(
-            containerColor = Color(0xFF16A34A).copy(alpha = 0.22f),
-            contentColor = Color(0xFF16A34A),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF16A34A).copy(alpha = 0.55f)
+            containerColor = colors.successSoft,
+            contentColor = colors.success,
+            borderColor = if (isCurrent) colors.primary else if (colors.isBorderless) null else colors.success.copy(alpha = 0.5f)
         )
         QuestionPaletteState.NOT_ANSWERED -> PaletteVisualStyle(
-            containerColor = Color(0xFFDC2626).copy(alpha = 0.18f),
-            contentColor = Color(0xFFDC2626),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFFDC2626).copy(alpha = 0.5f)
+            containerColor = colors.dangerSoft,
+            contentColor = colors.danger,
+            borderColor = if (isCurrent) colors.primary else if (colors.isBorderless) null else colors.danger.copy(alpha = 0.45f)
         )
         QuestionPaletteState.MARKED_FOR_REVIEW -> PaletteVisualStyle(
-            containerColor = Color(0xFF9333EA).copy(alpha = 0.22f),
-            contentColor = Color(0xFF9333EA),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF9333EA).copy(alpha = 0.55f)
+            containerColor = markedColor.copy(alpha = if (colors.isDark) 0.22f else 0.14f),
+            contentColor = markedColor,
+            borderColor = if (isCurrent) colors.primary else if (colors.isBorderless) null else markedColor.copy(alpha = 0.5f)
         )
         QuestionPaletteState.ANSWERED_AND_MARKED -> PaletteVisualStyle(
-            containerColor = Color(0xFF2563EB).copy(alpha = 0.22f),
-            contentColor = Color(0xFF2563EB),
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else Color(0xFF9333EA).copy(alpha = 0.7f),
+            containerColor = colors.infoSoft,
+            contentColor = colors.info,
+            borderColor = if (isCurrent) colors.primary else markedColor.copy(alpha = if (colors.isBorderless) 0.55f else 0.7f),
             showAnsweredDot = true
         )
         QuestionPaletteState.NOT_VISITED -> PaletteVisualStyle(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            borderColor = if (isCurrent) MaterialTheme.colorScheme.primary else null
+            containerColor = colors.surfaceSubtle,
+            contentColor = colors.textMuted,
+            borderColor = if (isCurrent) colors.primary else null
         )
     }
 }
@@ -122,6 +137,7 @@ fun NtaPaletteLegendRow(
     useNtaStates: Boolean,
     counts: Map<QuestionPaletteState, Int>? = null
 ) {
+    val colors = AppTheme.colors
     val entries = if (useNtaStates) {
         listOf(
             QuestionPaletteState.ANSWERED to "Answered",
@@ -156,8 +172,8 @@ fun NtaPaletteLegendRow(
                 )
                 Text(
                     text = "$label$countSuffix",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
                 )
             }
         }
@@ -171,9 +187,10 @@ fun ExamSectionStripBar(
     onSelectSection: (Int) -> Unit
 ) {
     if (sectionNames.isEmpty()) return
+    val colors = AppTheme.colors
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        color = colors.sidebar,
         modifier = Modifier.fillMaxWidth()
     ) {
         LazyRow(
@@ -204,16 +221,14 @@ fun SectionEvaluationBreakdownCard(
     enforceCutoffs: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    val colors = AppTheme.colors
+    val spacing = AppTheme.spacing
+    AppCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        subtle = true,
+        contentPadding = PaddingValues(spacing.lg)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -224,42 +239,38 @@ fun SectionEvaluationBreakdownCard(
                         text = "EXAM PATTERN SCORING${if (patternName.isNotBlank()) " • ${patternName.uppercase()}" else ""}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = colors.primary
                     )
                     Text(
                         text = "${formatExamMarksShort(evaluation.rawMarks)} / ${formatExamMarksShort(evaluation.maxMarks)} Marks",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
                     )
                 }
 
                 if (evaluation.overallCutoffMarks > 0f || enforceCutoffs) {
                     val passed = evaluation.passedCutoffs
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (passed) Color(0xFF16A34A).copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer
-                    ) {
-                        Text(
-                            text = if (passed) "Cutoff Cleared" else "Below Cutoff",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (passed) Color(0xFF16A34A) else MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
+                    AppBadge(
+                        text = if (passed) "Cutoff Cleared" else "Below Cutoff",
+                        color = if (passed) colors.success else colors.danger,
+                        containerColor = if (passed) colors.successSoft else colors.dangerSoft
+                    )
                 }
             }
 
             if (evaluation.overallCutoffMarks > 0f) {
                 Text(
                     text = "Overall qualifying target: ${formatExamMarksShort(evaluation.overallCutoffMarks)} marks (${evaluation.totalCorrect} right, ${evaluation.totalIncorrect} wrong, ${evaluation.totalUnattempted} skipped)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.textMuted
                 )
             }
 
             if (evaluation.sectionSummaries.size > 1 || (evaluation.sectionSummaries.size == 1 && evaluation.sectionSummaries[0].sectionName != "General")) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                if (!colors.isBorderless) {
+                    HorizontalDivider(color = colors.border)
+                }
                 evaluation.sectionSummaries.forEach { sec ->
                     val ratio = if (sec.maxMarks > 0f) (sec.rawMarks.coerceAtLeast(0f) / sec.maxMarks).coerceIn(0f, 1f) else 0f
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -272,25 +283,27 @@ fun SectionEvaluationBreakdownCard(
                                 text = sec.sectionName,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = "${formatExamMarksShort(sec.rawMarks)} / ${formatExamMarksShort(sec.maxMarks)} (${sec.correctCount}/${sec.totalQuestions})",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
-                                color = if (sec.passedCutoff) Color(0xFF16A34A) else MaterialTheme.colorScheme.error
+                                color = if (sec.passedCutoff) colors.success else colors.danger
                             )
                         }
                         LinearProgressIndicator(
                             progress = { ratio },
                             modifier = Modifier.fillMaxWidth().height(6.dp),
-                            color = if (sec.passedCutoff) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            color = if (sec.passedCutoff) colors.primary else colors.danger,
+                            trackColor = colors.surfaceHover
                         )
                         if (sec.cutoffMarks > 0f) {
                             Text(
                                 text = "Section cutoff: ${formatExamMarksShort(sec.cutoffMarks)} marks • ${if (sec.passedCutoff) "Cleared" else "Missed"}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = colors.textMuted
                             )
                         }
                     }
@@ -371,7 +384,7 @@ fun ExamPausedOverlay(
                 )
                 Text(
                     text = timerMessage,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = colors.textMuted,
                     textAlign = TextAlign.Center
                 )

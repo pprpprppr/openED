@@ -1,16 +1,15 @@
 package org.opened.app.ui.components
 
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -18,8 +17,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 const val TAG_WIKI_LINK = "TAG_WIKI_LINK"
 const val TAG_URL_LINK = "TAG_URL_LINK"
@@ -58,31 +55,50 @@ fun InteractiveMarkdownText(
         annotatedString.getStringAnnotations(tag = TAG_URL_LINK, start = 0, end = annotatedString.length).isNotEmpty()
     }
 
-    if (isClickableCard || !hasLinks) {
-        Text(
-            text = annotatedString,
-            modifier = modifier,
-            style = style.copy(color = color)
-        )
-    } else {
-        ClickableText(
-            text = annotatedString,
-            modifier = modifier,
-            style = style.copy(color = color),
-            onClick = { offset ->
-                annotatedString.getStringAnnotations(tag = TAG_WIKI_LINK, start = offset, end = offset)
-                    .firstOrNull()?.let { annotation ->
-                        onChapterClick(annotation.item)
-                        return@ClickableText
+    val linkText = remember(annotatedString, hasLinks, primaryColor, onChapterClick) {
+        if (isClickableCard || !hasLinks) {
+            annotatedString
+        } else {
+            val wikiAnnotations = annotatedString.getStringAnnotations(
+                tag = TAG_WIKI_LINK,
+                start = 0,
+                end = annotatedString.length
+            )
+            if (wikiAnnotations.isEmpty()) {
+                annotatedString
+            } else {
+                buildAnnotatedString {
+                    append(annotatedString)
+                    val wikiLinkStyles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = primaryColor,
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = TextDecoration.Underline
+                        )
+                    )
+                    wikiAnnotations.forEach { annotation ->
+                        addLink(
+                            clickable = LinkAnnotation.Clickable(
+                                tag = TAG_WIKI_LINK,
+                                styles = wikiLinkStyles,
+                                linkInteractionListener = {
+                                    onChapterClick(annotation.item)
+                                }
+                            ),
+                            start = annotation.start,
+                            end = annotation.end
+                        )
                     }
-
-                annotatedString.getStringAnnotations(tag = TAG_URL_LINK, start = offset, end = offset)
-                    .firstOrNull()?.let { annotation ->
-                        // External link handling
-                    }
+                }
             }
-        )
+        }
     }
+
+    Text(
+        text = linkText,
+        modifier = modifier,
+        style = style.copy(color = color)
+    )
 }
 
 fun buildInteractiveAnnotatedString(

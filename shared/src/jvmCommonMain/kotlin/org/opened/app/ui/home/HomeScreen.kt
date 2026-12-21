@@ -2,6 +2,7 @@ package org.opened.app.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +81,7 @@ import org.opened.app.ui.plan.ExamPlanScreen
 import org.opened.app.ui.plan.HomeExamCountdownBanner
 import org.opened.app.ui.platform.openEdViewModel
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.LocalReducedMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -101,6 +103,7 @@ fun HomeScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
+    val reducedMotion = LocalReducedMotion.current
 
     LaunchedEffect(Unit) {
         viewModel.checkApiKey()
@@ -188,6 +191,7 @@ fun HomeScreen(
     ) { innerPadding ->
         Crossfade(
             targetState = activeTab,
+            animationSpec = tween(if (reducedMotion) 0 else 160),
             label = "HomeTabTransition",
             modifier = Modifier
                 .padding(innerPadding)

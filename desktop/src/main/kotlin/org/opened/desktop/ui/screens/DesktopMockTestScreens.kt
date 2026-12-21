@@ -889,7 +889,7 @@ fun DesktopTakeMockTestScreen(
                                             timerVisible -> formatRemainingClock(uiState.remainingSeconds)
                                             else -> "Timer hidden"
                                         },
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         fontWeight = FontWeight.Bold,
                                         color = timerColor
                                     )

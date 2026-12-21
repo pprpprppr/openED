@@ -543,7 +543,7 @@ private fun ExamTimerChip(remainingSeconds: Int, isPaused: Boolean = false) {
             )
             Text(
                 text = timeText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 color = textColor
             )

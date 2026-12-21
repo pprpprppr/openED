@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.opened.app.ui.designsystem.AppCard
+import org.opened.app.ui.theme.AppTheme
 
 
 sealed class MarkdownNode {
@@ -58,27 +60,25 @@ fun RenderingPlaceholderCard(
     message: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    val colors = AppTheme.colors
+    AppCard(
+        modifier = modifier.fillMaxWidth(),
+        subtle = true,
+        borderColor = if (colors.isBorderless) null else colors.primary.copy(alpha = 0.25f)
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             CircularProgressIndicator(
                 modifier = Modifier.size(18.dp),
                 strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary
+                color = colors.primary
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = colors.textMuted
             )
         }
     }
@@ -93,24 +93,29 @@ fun RichMarkdownRenderer(
     isClickableCard: Boolean = false,
     isStreaming: Boolean = false
 ) {
-    @Suppress("ProduceStateDoesNotAssignValue")
-    val nodes by androidx.compose.runtime.produceState<List<MarkdownNode>>(
-        initialValue = emptyList(),
-        key1 = markdown
-    ) {
-        value = if (markdown.isBlank()) {
+    val cachedNodes = remember(markdown) {
+        if (markdown.isBlank()) {
             emptyList()
         } else {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                runCatching {
-                    parseMarkdown(markdown).filter { node ->
-                        when (node) {
-                            is MarkdownNode.Paragraph -> node.text.isNotBlank()
-                            else -> true
-                        }
-                    }
-                }.getOrElse { emptyList() }
-            }
+            markdownAstCache.get(markdown)?.let(::filterRenderableNodes)
+        }
+    }
+
+    @Suppress("ProduceStateDoesNotAssignValue")
+    val nodes by androidx.compose.runtime.produceState<List<MarkdownNode>>(
+        initialValue = cachedNodes ?: emptyList(),
+        key1 = markdown,
+        key2 = isStreaming
+    ) {
+        if (cachedNodes != null) {
+            value = cachedNodes
+            return@produceState
+        }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                val parsed = if (isStreaming) parseMarkdownInternal(markdown) else parseMarkdown(markdown)
+                filterRenderableNodes(parsed)
+            }.getOrElse { emptyList() }
         }
     }
 
@@ -476,7 +481,20 @@ private val TASK_PREFIX_REGEX = Regex("""^[-*]\s+\[([ xX])\]""")
 private val ORDERED_PREFIX_REGEX = Regex("""^(\d+)\.\s+(.*)""")
 private val DISPLAY_MATH_REGEX = Regex("""(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\])""")
 
-private val markdownAstCache = SimpleLruCache<String, List<MarkdownNode>>(64)
+private val markdownAstCache = SimpleLruCache<String, List<MarkdownNode>>(
+    maxSize = 64,
+    maxWeight = 400_000,
+    weightOf = { key, _ -> key.length }
+)
+
+private fun filterRenderableNodes(nodes: List<MarkdownNode>): List<MarkdownNode> {
+    return nodes.filter { node ->
+        when (node) {
+            is MarkdownNode.Paragraph -> node.text.isNotBlank()
+            else -> true
+        }
+    }
+}
 
 fun parseMarkdown(raw: String): List<MarkdownNode> {
     if (raw.isBlank()) return emptyList()

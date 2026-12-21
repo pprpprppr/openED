@@ -1,6 +1,9 @@
 package org.opened.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,6 +67,7 @@ import org.opened.app.ui.designsystem.AppIconButton
 import org.opened.app.ui.designsystem.SectionHeader
 import org.opened.app.ui.navigation.Screen
 import org.opened.app.ui.theme.AppTheme
+import org.opened.app.ui.theme.LocalReducedMotion
 import org.opened.desktop.DesktopAppContainer
 import org.opened.desktop.DesktopThemeMode
 import org.opened.desktop.ui.components.DesktopThemeSwitcher
@@ -95,6 +99,7 @@ fun DesktopAppShell(
     val colors = AppTheme.colors
     val spacing = AppTheme.spacing
     val sizes = AppTheme.sizes
+    val reducedMotion = LocalReducedMotion.current
     val layoutController = LocalDesktopLayoutController.current
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: Screen.Home.route
@@ -113,8 +118,8 @@ fun DesktopAppShell(
     Row(modifier = Modifier.fillMaxSize().background(colors.background)) {
         AnimatedVisibility(
             visible = showAppRail,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally()
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(150)) + expandHorizontally(tween(150)),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(120)) + shrinkHorizontally(tween(120))
         ) {
             Row(modifier = Modifier.fillMaxHeight()) {
                 Column(
@@ -252,7 +257,11 @@ fun DesktopAppShell(
             NavHost(
                 navController = navController,
                 startDestination = Screen.Home.route,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { if (reducedMotion) EnterTransition.None else fadeIn(tween(150)) },
+                exitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(110)) },
+                popEnterTransition = { if (reducedMotion) EnterTransition.None else fadeIn(tween(140)) },
+                popExitTransition = { if (reducedMotion) ExitTransition.None else fadeOut(tween(110)) }
             ) {
                 composable(Screen.Home.route) {
                     DesktopHomeScreen(

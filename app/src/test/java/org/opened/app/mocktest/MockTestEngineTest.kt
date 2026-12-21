@@ -2293,6 +2293,10 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             val savedPaused = repo.getMockTestById(testId)
             assertEquals(MockTestStatus.IN_PROGRESS, savedPaused?.status)
             assertEquals(600 - pausedRemaining, savedPaused?.timeSpentSeconds)
+            assertEquals(
+                600 - pausedRemaining,
+                repo.getQuestionsForTest(testId).firstOrNull { it.id == "pq0" }?.timeSpentSeconds
+            )
 
             // Mutations and navigation are blocked while paused
             vm.selectOption(1)
@@ -2333,6 +2337,10 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             }
             assertTrue(exited)
             assertEquals(600 - remainingAtExit, repo.getMockTestById(testId)?.timeSpentSeconds)
+            assertEquals(
+                600 - remainingAtExit,
+                repo.getQuestionsForTest(testId).firstOrNull { it.id == "pq0" }?.timeSpentSeconds
+            )
 
             // Fresh ViewModel resumes from saved remaining time
             val vm2 = TakeMockTestViewModel(repo, engine)

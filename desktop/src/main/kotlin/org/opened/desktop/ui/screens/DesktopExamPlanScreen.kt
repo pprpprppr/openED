@@ -94,6 +94,7 @@ fun DesktopExamPlanScreen(
     val syncReminders = rememberPlatformExamReminderSync()
     var planPendingDelete by remember { mutableStateOf<ExamPlanEntity?>(null) }
     val sdf = remember { SimpleDateFormat("EEE, MMM d, yyyy", Locale.getDefault()) }
+    val bucketSdf = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage
@@ -460,7 +461,7 @@ fun DesktopExamPlanScreen(
                                                     AppBadge(text = "TODAY", color = colors.primary)
                                                 }
                                                 Text(
-                                                    text = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(bucket.dateMillis)),
+                                                    text = bucketSdf.format(Date(bucket.dateMillis)),
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = colors.textPrimary
