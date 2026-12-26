@@ -17,6 +17,7 @@ import org.opened.app.core.ai.provider.AiCostAggregator
 import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.model.StudyPathSummary
 import org.opened.app.core.database.model.findMatchingPath
@@ -346,12 +347,21 @@ class MockTestListViewModel @Inject constructor(
                 )
 
                 result.fold(
-                    onSuccess = {
+                    onSuccess = { createdTest ->
+                        val savedCount = if (createdTest.status == MockTestStatus.PARTIAL) {
+                            repository.getQuestionsForTest(createdTest.id).size
+                        } else {
+                            createdTest.totalQuestions
+                        }
+                        val partialWarning = if (createdTest.status == MockTestStatus.PARTIAL) {
+                            val missing = (createdTest.totalQuestions - savedCount).coerceAtLeast(1)
+                            "Saved $savedCount/${createdTest.totalQuestions} questions (incomplete). Tap Resume Generation to generate the remaining $missing."
+                        } else null
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
                                 generationProgressText = "",
-                                errorMessage = null
+                                errorMessage = partialWarning
                             )
                         }
                     },
@@ -444,12 +454,17 @@ class MockTestListViewModel @Inject constructor(
                     }
                 )
                 result.fold(
-                    onSuccess = {
+                    onSuccess = { questions ->
+                        val latestTest = repository.getMockTestById(testId)
+                        val partialWarning = if (latestTest != null && latestTest.status == MockTestStatus.PARTIAL) {
+                            val missing = (latestTest.totalQuestions - questions.size).coerceAtLeast(1)
+                            "Saved ${questions.size}/${latestTest.totalQuestions} questions (incomplete). Tap Resume Generation to generate the remaining $missing."
+                        } else null
                         _uiState.update {
                             it.copy(
                                 isGenerating = false,
                                 generationProgressText = "",
-                                errorMessage = null
+                                errorMessage = partialWarning
                             )
                         }
                     },

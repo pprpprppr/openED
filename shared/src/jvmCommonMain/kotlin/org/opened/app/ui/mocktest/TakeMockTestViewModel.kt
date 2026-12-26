@@ -299,11 +299,15 @@ class TakeMockTestViewModel @Inject constructor(
                             val loadedTwq = MockTestWithQuestions(test, questions)
                             applyTestLoaded(loadedTwq)
                         }
+                        val partialWarning = if (test != null && test.status == MockTestStatus.PARTIAL) {
+                            val missing = (test.totalQuestions - questions.size).coerceAtLeast(1)
+                            "Saved ${questions.size}/${test.totalQuestions} questions (incomplete). Tap Resume Generation to generate the remaining $missing."
+                        } else null
                         _uiState.update {
                             it.copy(
                                 isGeneratingQuestions = false,
                                 generationProgressText = "",
-                                errorMessage = null
+                                errorMessage = partialWarning
                             )
                         }
                     },

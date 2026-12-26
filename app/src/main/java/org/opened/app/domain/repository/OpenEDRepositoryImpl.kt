@@ -915,10 +915,25 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun markStaleGeneratingMockTestsPartial(activeTestIds: Set<String>) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                mockTestDao.getMockTestsByStatus(MockTestStatus.GENERATING)
+                val candidates = mockTestDao.getMockTestsByStatus(MockTestStatus.GENERATING) +
+                    mockTestDao.getMockTestsByStatus(MockTestStatus.PARTIAL)
+                candidates
                     .filter { it.id !in activeTestIds }
                     .forEach { stale ->
-                        mockTestDao.updateMockTest(stale.copy(status = MockTestStatus.PARTIAL))
+                        val savedCount = mockTestDao.getQuestionsForTest(stale.id).size
+                        when {
+                            stale.totalQuestions > 0 && savedCount >= stale.totalQuestions -> {
+                                val healedStatus = if (stale.totalAnswered > 0 || stale.timeSpentSeconds > 0) {
+                                    MockTestStatus.IN_PROGRESS
+                                } else {
+                                    MockTestStatus.NOT_STARTED
+                                }
+                                mockTestDao.updateMockTest(stale.copy(status = healedStatus))
+                            }
+                            stale.status == MockTestStatus.GENERATING -> {
+                                mockTestDao.updateMockTest(stale.copy(status = MockTestStatus.PARTIAL))
+                            }
+                        }
                     }
             }
         }

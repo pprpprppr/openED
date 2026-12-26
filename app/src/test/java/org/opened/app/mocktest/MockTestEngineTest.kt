@@ -1477,6 +1477,59 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun testResumeMockTest_reportsIncompleteWarningInsteadOfSilentSuccess() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repo = InMemoryMockTestRepository()
+            val testId = "partial-warn-1"
+            repo.saveStudyPath(StudyPathEntity("p-warn", "AWS", "AWS", "EXAM_PREP", "[]"))
+            repo.upsertMockTestHeader(
+                MockTestEntity(
+                    id = testId,
+                    pathId = "p-warn",
+                    title = "AWS Partial",
+                    examCategory = ExamCategory.CERTIFICATION,
+                    targetExamName = "AWS",
+                    totalQuestions = 5,
+                    timeLimitMinutes = 10,
+                    status = MockTestStatus.PARTIAL
+                )
+            )
+            repo.appendMockTestQuestions(
+                (1..3).map { i ->
+                    MockTestQuestionEntity("pw-$i", testId, i - 1, "T", "Existing question $i?", """["A","B","C","D"]""", 0, "Exp")
+                }
+            )
+            // Always returns only 1 unique question (short of remaining 2)
+            val adapter = FakeBatchMockAdapter(AiProvider.OPENAI) {
+                AiCompletionResponse(
+                    text = """{"questions":[{"topic":"T","question":"Unique extra question 4?","options":["A","B","C","D"],"correctIndex":0,"explanation":"E"}]}""",
+                    finishReason = "stop"
+                )
+            }
+            val engine = createEngineWithAdapter(adapter, repo, AiProvider.OPENAI, "unknown-8k")
+            val vm = MockTestListViewModel(repo, engine)
+            vm.loadMockTests()
+            vm.resumeMockTest(testId)
+
+            var tries = 0
+            while ((vm.uiState.value.isGenerating || tries == 0) && tries < 120) {
+                kotlinx.coroutines.delay(50L)
+                tries++
+            }
+            assertFalse("resumeMockTest should have finished", vm.uiState.value.isGenerating)
+
+            assertEquals(MockTestStatus.PARTIAL, repo.getMockTestById(testId)?.status)
+            assertEquals(4, repo.getQuestionsForTest(testId).size)
+            val msg = vm.uiState.value.errorMessage.orEmpty()
+            assertTrue("Expected incomplete warning message, got '$msg'", msg.contains("4/5") && msg.contains("incomplete"))
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun testExamPrepAnchorFiltering_hidesEmptyAnchorsAndSplitsMockTestHub() = runBlocking {
         // 1. Direct helper behavior (case-insensitive + chapterCount == 0)
         val anchorPath = StudyPathEntity("anchor-k8s", "Kubernetes", "Kubernetes", "exam_prep", "[]")
@@ -2875,11 +2928,24 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun markStaleGeneratingMockTestsPartial(activeTestIds: Set<String>) {
             var changed = false
             tests.replaceAll { id, entity ->
-                if (entity.status == MockTestStatus.GENERATING && id !in activeTestIds) {
-                    changed = true
-                    entity.copy(status = MockTestStatus.PARTIAL)
-                } else {
-                    entity
+                if (id in activeTestIds) return@replaceAll entity
+                val savedCount = questions.values.count { it.testId == id }
+                when {
+                    (entity.status == MockTestStatus.GENERATING || entity.status == MockTestStatus.PARTIAL) &&
+                        entity.totalQuestions > 0 && savedCount >= entity.totalQuestions -> {
+                        changed = true
+                        val healed = if (entity.totalAnswered > 0 || entity.timeSpentSeconds > 0) {
+                            MockTestStatus.IN_PROGRESS
+                        } else {
+                            MockTestStatus.NOT_STARTED
+                        }
+                        entity.copy(status = healed)
+                    }
+                    entity.status == MockTestStatus.GENERATING -> {
+                        changed = true
+                        entity.copy(status = MockTestStatus.PARTIAL)
+                    }
+                    else -> entity
                 }
             }
             if (changed) bump()

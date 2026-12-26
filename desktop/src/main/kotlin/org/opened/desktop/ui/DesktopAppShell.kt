@@ -132,6 +132,12 @@ fun DesktopAppShell(
     val allTests by container.repository.getAllMockTestsFlow().collectAsState(initial = emptyList())
     val allCodePrepSets by container.repository.getAllCodePrepSetsFlow().collectAsState(initial = emptyList())
 
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        container.repository.markStaleGeneratingMockTestsPartial(
+            container.aiLearningEngine.activeGeneratingTestIdsSnapshot()
+        )
+    }
+
     fun toggleSidebar() {
         val next = !isSidebarCollapsed
         isSidebarCollapsed = next

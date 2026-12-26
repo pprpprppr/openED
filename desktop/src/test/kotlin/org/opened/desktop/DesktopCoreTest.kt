@@ -634,13 +634,34 @@ class DesktopCoreTest {
             status = MockTestStatus.GENERATING
         )
         val active = stale.copy(id = "m-active", title = "Running Exam")
+        val completeGenerating = stale.copy(id = "m-complete-gen", title = "Finished Before Exit", totalQuestions = 2)
+        val completePartial = stale.copy(
+            id = "m-complete-partial",
+            title = "Stuck Partial With All Questions",
+            totalQuestions = 2,
+            totalAnswered = 1,
+            timeSpentSeconds = 45,
+            status = MockTestStatus.PARTIAL
+        )
         repo.upsertMockTestHeader(stale)
         repo.upsertMockTestHeader(active)
+        repo.upsertMockTestHeader(completeGenerating)
+        repo.upsertMockTestHeader(completePartial)
+        repo.appendMockTestQuestions(
+            listOf(
+                MockTestQuestionEntity("q-cg-1", "m-complete-gen", 0, "T", "Q1?", "[\"A\",\"B\",\"C\",\"D\"]", 0, "E"),
+                MockTestQuestionEntity("q-cg-2", "m-complete-gen", 1, "T", "Q2?", "[\"A\",\"B\",\"C\",\"D\"]", 0, "E"),
+                MockTestQuestionEntity("q-cp-1", "m-complete-partial", 0, "T", "Q1?", "[\"A\",\"B\",\"C\",\"D\"]", 0, "E"),
+                MockTestQuestionEntity("q-cp-2", "m-complete-partial", 1, "T", "Q2?", "[\"A\",\"B\",\"C\",\"D\"]", 0, "E")
+            )
+        )
 
         repo.markStaleGeneratingMockTestsPartial(activeTestIds = setOf("m-active"))
 
         assertEquals(MockTestStatus.PARTIAL, repo.getMockTestById("m-stale")?.status)
         assertEquals(MockTestStatus.GENERATING, repo.getMockTestById("m-active")?.status)
+        assertEquals(MockTestStatus.NOT_STARTED, repo.getMockTestById("m-complete-gen")?.status)
+        assertEquals(MockTestStatus.IN_PROGRESS, repo.getMockTestById("m-complete-partial")?.status)
     }
 
     @Test

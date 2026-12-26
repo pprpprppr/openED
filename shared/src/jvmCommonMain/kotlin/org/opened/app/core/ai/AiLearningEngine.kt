@@ -1428,8 +1428,25 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 }
             } catch (t: Throwable) {
                 withContext(NonCancellable) {
-                    if (allQuestions.isNotEmpty()) {
-                        repository.upsertMockTestHeader(headerTest.copy(status = MockTestStatus.PARTIAL))
+                    val savedStatus = when {
+                        allQuestions.size >= targetTotal -> MockTestStatus.NOT_STARTED
+                        allQuestions.isNotEmpty() -> MockTestStatus.PARTIAL
+                        else -> null
+                    }
+                    if (savedStatus != null) {
+                        val finalTimeLimit = if (timeLimitMinutes > 0) {
+                            timeLimitMinutes
+                        } else {
+                            val baseCount = if (allQuestions.size >= targetTotal) allQuestions.size else targetTotal
+                            (baseCount * examCategory.defaultTimePerQuestionMinutes).toInt().coerceAtLeast(10)
+                        }
+                        repository.upsertMockTestHeader(
+                            headerTest.copy(
+                                totalQuestions = if (allQuestions.size >= targetTotal) allQuestions.size else targetTotal,
+                                timeLimitMinutes = finalTimeLimit,
+                                status = savedStatus
+                            )
+                        )
                     } else {
                         repository.deleteMockTest(testId)
                     }
@@ -1581,9 +1598,20 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 }
             } catch (t: Throwable) {
                 withContext(NonCancellable) {
-                    val savedStatus = if (allQuestions.isNotEmpty()) MockTestStatus.PARTIAL else MockTestStatus.NOT_STARTED
+                    val savedStatus = when {
+                        allQuestions.size >= targetCount -> if (!resetExisting && (test.totalAnswered > 0 || test.timeSpentSeconds > 0)) {
+                            MockTestStatus.IN_PROGRESS
+                        } else {
+                            MockTestStatus.NOT_STARTED
+                        }
+                        allQuestions.isNotEmpty() -> MockTestStatus.PARTIAL
+                        else -> MockTestStatus.NOT_STARTED
+                    }
                     repository.upsertMockTestHeader(
-                        generatingHeader.copy(status = savedStatus)
+                        generatingHeader.copy(
+                            totalQuestions = if (allQuestions.size >= targetCount) allQuestions.size else targetCount,
+                            status = savedStatus
+                        )
                     )
                     val statusMsg = if (t is kotlinx.coroutines.CancellationException) {
                         "Cancelled (${allQuestions.size}/$targetCount saved)"
@@ -1611,9 +1639,17 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             val isComplete = allQuestions.size >= targetCount
             val resumeEval = ExamPatternCatalog.evaluateScore(generatingHeader, allQuestions, resumePattern)
+            val resolvedFinalStatus = when {
+                isComplete -> if (!resetExisting && (test.totalAnswered > 0 || test.timeSpentSeconds > 0)) {
+                    MockTestStatus.IN_PROGRESS
+                } else {
+                    MockTestStatus.NOT_STARTED
+                }
+                else -> MockTestStatus.PARTIAL
+            }
             val updatedTest = generatingHeader.copy(
                 totalQuestions = if (isComplete) allQuestions.size else targetCount,
-                status = if (isComplete) MockTestStatus.NOT_STARTED else MockTestStatus.PARTIAL,
+                status = resolvedFinalStatus,
                 timeSpentSeconds = if (resetExisting) 0 else test.timeSpentSeconds,
                 score = if (resetExisting) 0 else test.score,
                 totalCorrect = if (resetExisting) 0 else test.totalCorrect,

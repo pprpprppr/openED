@@ -2060,21 +2060,63 @@ class DesktopOpenEDRepository(
         var changed = false
         withContext(Dispatchers.IO) {
             withConnection(transactional = true) { conn ->
-                val staleIds = conn.prepareStatement("SELECT id FROM mock_tests WHERE status = ?").use { ps ->
+                data class CandidateRow(
+                    val id: String,
+                    val status: String,
+                    val totalQuestions: Int,
+                    val totalAnswered: Int,
+                    val timeSpentSeconds: Int,
+                    val savedCount: Int
+                )
+                val candidates = conn.prepareStatement(
+                    """SELECT t.id, t.status, t.totalQuestions, t.totalAnswered, t.timeSpentSeconds, COUNT(q.id) AS savedCount
+                       FROM mock_tests t
+                       LEFT JOIN mock_test_questions q ON q.testId = t.id
+                       WHERE t.status IN (?, ?)
+                       GROUP BY t.id"""
+                ).use { ps ->
                     ps.setString(1, MockTestStatus.GENERATING.name)
+                    ps.setString(2, MockTestStatus.PARTIAL.name)
                     ps.executeQuery().use { rs ->
                         buildList {
                             while (rs.next()) {
                                 val id = rs.getString("id")
-                                if (id !in activeTestIds) add(id)
+                                if (id !in activeTestIds) {
+                                    add(
+                                        CandidateRow(
+                                            id = id,
+                                            status = rs.getString("status"),
+                                            totalQuestions = rs.getInt("totalQuestions"),
+                                            totalAnswered = rs.getInt("totalAnswered"),
+                                            timeSpentSeconds = rs.getInt("timeSpentSeconds"),
+                                            savedCount = rs.getInt("savedCount")
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (staleIds.isNotEmpty()) {
+                val updates = candidates.mapNotNull { row ->
+                    when {
+                        row.totalQuestions > 0 && row.savedCount >= row.totalQuestions -> {
+                            val healed = if (row.totalAnswered > 0 || row.timeSpentSeconds > 0) {
+                                MockTestStatus.IN_PROGRESS.name
+                            } else {
+                                MockTestStatus.NOT_STARTED.name
+                            }
+                            row.id to healed
+                        }
+                        row.status == MockTestStatus.GENERATING.name -> {
+                            row.id to MockTestStatus.PARTIAL.name
+                        }
+                        else -> null
+                    }
+                }
+                if (updates.isNotEmpty()) {
                     conn.prepareStatement("UPDATE mock_tests SET status = ? WHERE id = ?").use { ps ->
-                        for (id in staleIds) {
-                            ps.setString(1, MockTestStatus.PARTIAL.name)
+                        for ((id, newStatus) in updates) {
+                            ps.setString(1, newStatus)
                             ps.setString(2, id)
                             ps.addBatch()
                         }
