@@ -43,6 +43,7 @@ import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
@@ -111,7 +112,7 @@ class OpenEDRepositoryImpl @Inject constructor(
 
     override suspend fun saveStudyPath(path: StudyPathEntity) {
         withContext(Dispatchers.IO) {
-            studyPathDao.insert(path)
+            studyPathDao.upsertSafe(path)
         }
     }
 
@@ -121,9 +122,9 @@ class OpenEDRepositoryImpl @Inject constructor(
     ) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                studyPathDao.insert(path)
+                studyPathDao.upsertSafe(path)
                 for ((module, chapters) in modulesWithChapters) {
-                    moduleDao.insert(module)
+                    moduleDao.upsertSafe(module)
                     chapterDao.insertAll(chapters)
                 }
             }
@@ -137,7 +138,7 @@ class OpenEDRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             database.withTransaction {
                 for ((module, chapters) in modulesWithChapters) {
-                    moduleDao.insert(module)
+                    moduleDao.upsertSafe(module)
                     chapterDao.insertAll(chapters)
                 }
             }
@@ -204,7 +205,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                     )
                 }
                 for ((module, chapters) in modulesWithChapters) {
-                    moduleDao.insert(module)
+                    moduleDao.upsertSafe(module)
                     chapterDao.insertAll(chapters)
                 }
             }
@@ -525,6 +526,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                 mockTests = mockTestDao.getAllMockTests(),
                 mockTestQuestions = mockTestDao.getAllMockTestQuestions(),
                 mockTestAttempts = mockTestDao.getAllAttempts(),
+                mockTestPrompts = mockTestDao.getAllMockTestPrompts(),
                 aiUsageLogs = aiUsageDao.getAllLogs(),
                 examPlans = examPlanDao.getAllPlans(),
                 studyPlanTasks = examPlanDao.getAllTasks(),
@@ -584,11 +586,18 @@ class OpenEDRepositoryImpl @Inject constructor(
                     if (bundle.mockTestAttempts.isNotEmpty()) {
                         mockTestDao.insertAttempts(bundle.mockTestAttempts)
                     }
+                    if (bundle.mockTestPrompts.isNotEmpty()) {
+                        val existingTestIds = mockTestDao.getAllMockTestIds().toSet()
+                        val validPrompts = bundle.mockTestPrompts.filter { it.testId in existingTestIds }
+                        if (validPrompts.isNotEmpty()) {
+                            mockTestDao.upsertPrompts(validPrompts)
+                        }
+                    }
                     if (bundle.aiUsageLogs.isNotEmpty()) {
                         aiUsageDao.insertAll(bundle.aiUsageLogs)
                     }
                     if (bundle.examPlans.isNotEmpty()) {
-                        examPlanDao.insertPlans(bundle.examPlans)
+                        examPlanDao.upsertPlansSafe(bundle.examPlans)
                     }
                     if (bundle.studyPlanTasks.isNotEmpty()) {
                         examPlanDao.insertTasks(bundle.studyPlanTasks)
@@ -615,8 +624,8 @@ class OpenEDRepositoryImpl @Inject constructor(
                         val tombstone = allTombstones["STUDY_PATH:${path.id}"]
                         tombstone == null || path.updatedAt > tombstone.deletedAt
                     }
-                    studyPathDao.insertAll(validStudyPaths)
-                    moduleDao.insertAll(bundle.modules)
+                    studyPathDao.upsertAllSafe(validStudyPaths)
+                    moduleDao.upsertAllSafe(bundle.modules)
 
                     // 3. Record-level chapter merge preserving user revision ancestry ("Never silently overwrite newer user content")
                     for (remoteChapter in bundle.chapters) {
@@ -671,7 +680,7 @@ class OpenEDRepositoryImpl @Inject constructor(
                     for (remoteDoc in bundle.documents) {
                         val tombstone = allTombstones["DOCUMENT:${remoteDoc.id}"]
                         if (tombstone == null || remoteDoc.createdAt > tombstone.deletedAt) {
-                            documentDao.insertDocument(remoteDoc)
+                            documentDao.upsertDocumentSafe(remoteDoc)
                         }
                     }
                     if (bundle.documentChunks.isNotEmpty()) {
@@ -680,7 +689,12 @@ class OpenEDRepositoryImpl @Inject constructor(
 
                     // 8. Merge mock tests, attempts, token logs & exam plans
                     if (bundle.mockTests.isNotEmpty()) {
-                        bundle.mockTests.forEach { mockTestDao.upsertMockTestHeaderSafe(it) }
+                        bundle.mockTests.forEach { remoteTest ->
+                            val localTest = mockTestDao.getMockTestById(remoteTest.id)
+                            mockTestDao.upsertMockTestHeaderSafe(
+                                BackupBundle.mergeMockTestForSync(localTest, remoteTest)
+                            )
+                        }
                     }
                     if (bundle.mockTestQuestions.isNotEmpty()) {
                         mockTestDao.insertQuestions(bundle.mockTestQuestions)
@@ -688,11 +702,18 @@ class OpenEDRepositoryImpl @Inject constructor(
                     if (bundle.mockTestAttempts.isNotEmpty()) {
                         mockTestDao.insertAttempts(bundle.mockTestAttempts)
                     }
+                    if (bundle.mockTestPrompts.isNotEmpty()) {
+                        val existingTestIds = mockTestDao.getAllMockTestIds().toSet()
+                        val validPrompts = bundle.mockTestPrompts.filter { it.testId in existingTestIds }
+                        if (validPrompts.isNotEmpty()) {
+                            mockTestDao.upsertPrompts(validPrompts)
+                        }
+                    }
                     if (bundle.aiUsageLogs.isNotEmpty()) {
                         aiUsageDao.insertAll(bundle.aiUsageLogs)
                     }
                     if (bundle.examPlans.isNotEmpty()) {
-                        examPlanDao.insertPlans(bundle.examPlans)
+                        examPlanDao.upsertPlansSafe(bundle.examPlans)
                     }
                     if (bundle.studyPlanTasks.isNotEmpty()) {
                         examPlanDao.insertTasks(bundle.studyPlanTasks)
@@ -803,7 +824,7 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun saveDocumentWithChunks(doc: DocumentEntity, chunks: List<DocumentChunkEntity>) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                documentDao.insertDocument(doc)
+                documentDao.upsertDocumentSafe(doc)
                 if (chunks.isNotEmpty()) {
                     documentDao.insertChunks(chunks)
                 }
@@ -1007,6 +1028,24 @@ class OpenEDRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun saveMockTestPrompt(prompt: MockTestPromptEntity) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.upsertPrompt(prompt)
+        }
+    }
+
+    override suspend fun getPromptsForTest(testId: String): List<MockTestPromptEntity> {
+        return withContext(Dispatchers.IO) {
+            mockTestDao.getPromptsForTest(testId)
+        }
+    }
+
+    override suspend fun deletePromptsForTest(testId: String) {
+        withContext(Dispatchers.IO) {
+            mockTestDao.deletePromptsForTest(testId)
+        }
+    }
+
     override suspend fun recordMockTestAttempt(attempt: MockTestAttemptEntity) {
         withContext(Dispatchers.IO) {
             mockTestDao.insertAttempt(attempt)
@@ -1052,7 +1091,7 @@ class OpenEDRepositoryImpl @Inject constructor(
     override suspend fun saveExamPlanWithTasks(plan: ExamPlanEntity, tasks: List<StudyPlanTaskEntity>) {
         withContext(Dispatchers.IO) {
             database.withTransaction {
-                examPlanDao.upsertPlan(plan)
+                examPlanDao.upsertPlanSafe(plan)
                 examPlanDao.deleteTasksForPlan(plan.id)
                 if (tasks.isNotEmpty()) {
                     examPlanDao.insertTasks(tasks)
@@ -1063,7 +1102,7 @@ class OpenEDRepositoryImpl @Inject constructor(
 
     override suspend fun updateExamPlan(plan: ExamPlanEntity) {
         withContext(Dispatchers.IO) {
-            examPlanDao.upsertPlan(plan)
+            examPlanDao.upsertPlanSafe(plan)
         }
     }
 

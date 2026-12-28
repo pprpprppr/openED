@@ -107,7 +107,7 @@ class CodePrepEngine(
         totalQuestions: Int,
         customFocusPrompt: String = ""
     ): Result<CodePrepSetEntity> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             val targetTotal = totalQuestions.coerceIn(MIN_QUESTIONS_PER_SET, MAX_QUESTIONS_PER_SET)
             val normalizedLang = CodePrepCatalog.normalizeLanguageId(language)
             val cleanTopic = topicLabel.trim().ifBlank { category.displayName }
@@ -194,10 +194,13 @@ class CodePrepEngine(
             )
             finalHeader
         }
+        val err = result.exceptionOrNull()
+        if (err is kotlinx.coroutines.CancellationException) throw err
+        result
     }
 
     suspend fun resumeCodePrepSet(setId: String): Result<CodePrepSetEntity> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             val existing = codePrepRepository.getCodePrepSetWithQuestions(setId)
                 ?: throw IllegalArgumentException("Code Prep session not found.")
             val currentHeader = existing.set
@@ -270,6 +273,9 @@ class CodePrepEngine(
             codePrepRepository.upsertCodePrepSetHeader(finishedHeader)
             finishedHeader
         }
+        val err = result.exceptionOrNull()
+        if (err is kotlinx.coroutines.CancellationException) throw err
+        result
     }
 
     suspend fun regenerateSingleQuestion(

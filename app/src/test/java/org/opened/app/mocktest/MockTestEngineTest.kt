@@ -2684,6 +2684,96 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         assertFalse("askSocraticQuestion must propagate ADVANCED userLevel", capturedSystem.contains("COMPLETE BEGINNER"))
     }
 
+    @Test
+    fun testMockTestPromptPersistenceAndPerTestCustomPromptReuse() = kotlinx.coroutines.test.runTest {
+        val repo = InMemoryMockTestRepository()
+        val pathId = "path-prompt-test"
+        repo.saveStudyPath(
+            StudyPathEntity(
+                id = pathId,
+                title = "Cloud Networking",
+                topic = "AWS VPC & Routing",
+                userLevel = "INTERMEDIATE",
+                learningGoalsJson = "[]",
+                customPrompt = "COURSE_DEFAULT_DIRECTIVE"
+            )
+        )
+
+        var callCounter = 0
+        val seenPrompts = mutableListOf<String>()
+        val prefs = FakePrefsStore(
+            UserPreferences(
+                selectedProvider = AiProvider.GEMINI.id,
+                selectedModel = "gemini-2.5-flash",
+                selectionMode = "manual",
+                customSystemInstructions = "SYSTEM_STRICT_REVIEWER"
+            )
+        )
+        val keyStore = FakeKeyStore("gemini-2.5-flash")
+        val adapter = FakeBatchMockAdapter(AiProvider.GEMINI) { prompt, _ ->
+            seenPrompts += prompt
+            callCounter++
+            val json = """{"questions":[{"topic":"VPC","question":"Generated VPC question $callCounter?","type":"SINGLE_CHOICE","options":["A","B","C","D"],"correctIndex":0,"correctAnswers":["A"],"explanation":"Valid."}]}"""
+            AiCompletionResponse(text = json, wasTruncated = false)
+        }
+        val registry = AiCapabilityRegistry(
+            geminiProvider = adapter,
+            anthropicProvider = null,
+            openAiProvider = null,
+            ollamaCompatibleProvider = null,
+            tokenUsageTracker = TokenUsageTracker()
+        )
+        val engine = AiLearningEngine(MultiAiClient(registry, keyStore, prefs), repo, prefs)
+
+        // 1. Fresh generation persists per-test customPrompt + exact rendered batch prompt & system instruction
+        val test = engine.generateFullMockTest(
+            pathId = pathId,
+            title = "VPC Drill",
+            examCategory = ExamCategory.CERTIFICATION,
+            targetExamName = "AWS SAA-C03",
+            totalQuestions = 1,
+            timeLimitMinutes = 10,
+            customPrompt = "PER_TEST_DIRECTIVE_ONLY"
+        ).getOrThrow()
+
+        assertEquals("PER_TEST_DIRECTIVE_ONLY", test.customPrompt)
+        val initialPrompts = repo.getPromptsForTest(test.id)
+        assertEquals(1, initialPrompts.size)
+        assertEquals(1, initialPrompts.first().batchNumber)
+        assertEquals("SYSTEM_STRICT_REVIEWER", initialPrompts.first().systemInstruction)
+        assertTrue(initialPrompts.first().promptText.contains("PER_TEST_DIRECTIVE_ONLY"))
+        assertFalse(initialPrompts.first().promptText.contains("COURSE_DEFAULT_DIRECTIVE"))
+        assertEquals(seenPrompts.last(), initialPrompts.first().promptText)
+
+        // 2. Resume appends batch prompt with offset while reusing test.customPrompt (not course default)
+        repo.upsertMockTestHeader(test.copy(totalQuestions = 2, status = MockTestStatus.PARTIAL))
+        engine.resumeOrRegenerateExistingTest(test.id, resetExisting = false).getOrThrow()
+        val afterResumePrompts = repo.getPromptsForTest(test.id)
+        assertEquals(2, afterResumePrompts.size)
+        assertEquals(listOf(1, 2), afterResumePrompts.map { it.batchNumber })
+        assertTrue(afterResumePrompts[1].promptText.contains("PER_TEST_DIRECTIVE_ONLY"))
+        assertFalse(afterResumePrompts[1].promptText.contains("COURSE_DEFAULT_DIRECTIVE"))
+
+        // 3. Single-question regeneration also reuses test.customPrompt
+        val qId = repo.getQuestionsForTest(test.id).first().id
+        val seenBeforeRegen = seenPrompts.size
+        engine.regenerateSingleQuestion(test.id, qId, "Too vague").getOrThrow()
+        assertTrue(seenPrompts.size > seenBeforeRegen)
+        assertTrue(seenPrompts.last().contains("PER_TEST_DIRECTIVE_ONLY"))
+        assertFalse(seenPrompts.last().contains("COURSE_DEFAULT_DIRECTIVE"))
+
+        // 4. Full regeneration (resetExisting = true) replaces prior prompt rows cleanly starting at batch 1
+        engine.resumeOrRegenerateExistingTest(test.id, resetExisting = true).getOrThrow()
+        val afterResetPrompts = repo.getPromptsForTest(test.id)
+        assertEquals(1, afterResetPrompts.size)
+        assertEquals(1, afterResetPrompts.first().batchNumber)
+        assertTrue(afterResetPrompts.first().promptText.contains("PER_TEST_DIRECTIVE_ONLY"))
+
+        // 5. Deleting mock test cascades to saved prompts
+        repo.deleteMockTest(test.id)
+        assertTrue(repo.getPromptsForTest(test.id).isEmpty())
+    }
+
     private fun createEngineWithAdapter(
         adapter: AiProviderAdapter,
         repo: OpenEDRepository,
@@ -2776,6 +2866,7 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         val studyPathModules = linkedMapOf<String, List<ModuleWithChapters>>()
         val tests = linkedMapOf<String, MockTestEntity>()
         val questions = linkedMapOf<String, MockTestQuestionEntity>()
+        val prompts = linkedMapOf<String, org.opened.app.core.database.entity.MockTestPromptEntity>()
         private val changeTick = MutableStateFlow(0)
 
         private fun bump() { changeTick.value += 1 }
@@ -2974,6 +3065,15 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
             questions[question.id] = question
             bump()
         }
+        override suspend fun saveMockTestPrompt(prompt: org.opened.app.core.database.entity.MockTestPromptEntity) {
+            prompts.entries.removeIf { it.value.testId == prompt.testId && it.value.batchNumber == prompt.batchNumber && it.key != prompt.id }
+            prompts[prompt.id] = prompt
+        }
+        override suspend fun getPromptsForTest(testId: String): List<org.opened.app.core.database.entity.MockTestPromptEntity> =
+            prompts.values.filter { it.testId == testId }.sortedBy { it.batchNumber }
+        override suspend fun deletePromptsForTest(testId: String) {
+            prompts.entries.removeIf { it.value.testId == testId }
+        }
         private val attempts = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.MockTestAttemptEntity>()
         private val aiUsageLogs = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.AiUsageLogEntity>()
         private val examPlans = java.util.concurrent.ConcurrentHashMap<String, org.opened.app.core.database.entity.ExamPlanEntity>()
@@ -3024,6 +3124,7 @@ PRIOR TESTED QUESTIONS & TOPICS (DO NOT REPEAT):
         override suspend fun deleteMockTest(id: String) {
             val existing = tests.remove(id)
             questions.entries.removeIf { it.value.testId == id }
+            prompts.entries.removeIf { it.value.testId == id }
             if (existing != null) {
                 val path = studyPaths[existing.pathId]
                 val chaptersCount = studyPathModules[existing.pathId]?.sumOf { it.chapters.size } ?: 0

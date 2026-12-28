@@ -371,4 +371,79 @@ class DatabaseMigrationTest {
             }
         }
     }
+
+    @Test
+    fun testMigration10To11AddsCustomPromptAndMockTestPromptsTable() {
+        val dbName = "migration-10-11-test.db"
+        helper.createDatabase(dbName, 10).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`, `customPrompt`, `domain`)
+                VALUES ('path-11', 'AWS Prep', 'Cloud', 'INTERMEDIATE', '[]', 1000, 2000, 0.5, '', 'TECHNICAL')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO `mock_tests`
+                (`id`, `pathId`, `title`, `examCategory`, `targetExamName`, `totalQuestions`, `timeLimitMinutes`, `status`, `score`, `totalCorrect`, `totalAnswered`, `timeSpentSeconds`, `completedAt`, `createdAt`, `patternId`, `examPatternJson`, `rawMarks`, `maxMarks`, `passedCutoffs`)
+                VALUES ('test-11', 'path-11', 'SAA Mock', 'CERTIFICATION', 'AWS SAA-C03', 10, 20, 'COMPLETED', 80, 8, 10, 900, 3000, 1500, '', '', 8.0, 10.0, 1)
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            11,
+            true,
+            OpenEDDatabase.MIGRATION_10_11
+        )
+
+        migrated.use { db ->
+            db.query("SELECT title, customPrompt FROM `mock_tests` WHERE id='test-11'").use { c ->
+                assertTrue("mock_tests row must survive 10->11", c.moveToFirst())
+                assertEquals("SAA Mock", c.getString(0))
+                assertEquals("", c.getString(1))
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='mock_test_prompts'").use { c ->
+                assertTrue("Expected mock_test_prompts table to exist at v11", c.moveToFirst())
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type='index' AND name='index_mock_test_prompts_testId_batchNumber'").use { c ->
+                assertTrue("Expected unique (testId, batchNumber) index on mock_test_prompts", c.moveToFirst())
+            }
+        }
+    }
+
+    @Test
+    fun testAllMigrations1Through11ValidateAndPreserveData() {
+        val dbName = "migration-1-11-test.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO `study_paths`
+                (`id`, `title`, `topic`, `userLevel`, `learningGoalsJson`, `createdAt`, `updatedAt`, `progress`)
+                VALUES ('v1-path-11', 'Legacy Path', 'Algorithms', 'BEGINNER', '["Graphs"]', 100, 200, 0.25)
+                """.trimIndent()
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            11,
+            true,
+            *OpenEDDatabase.ALL_MIGRATIONS
+        )
+
+        migrated.use { db ->
+            db.query("SELECT title, customPrompt, domain FROM `study_paths` WHERE id='v1-path-11'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Legacy Path", c.getString(0))
+                assertEquals("", c.getString(1))
+                assertEquals("", c.getString(2))
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='mock_test_prompts'").use { c ->
+                assertTrue("Expected v11 table mock_test_prompts to exist after 1->11", c.moveToFirst())
+            }
+        }
+    }
 }

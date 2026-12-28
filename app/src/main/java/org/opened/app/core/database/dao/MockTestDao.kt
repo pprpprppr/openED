@@ -9,6 +9,7 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.model.MockTestWithQuestions
@@ -130,6 +131,24 @@ interface MockTestDao {
     @Query("SELECT * FROM mock_tests ORDER BY createdAt DESC")
     suspend fun getAllMockTests(): List<MockTestEntity>
 
+    @Query("SELECT id FROM mock_tests")
+    suspend fun getAllMockTestIds(): List<String>
+
     @Query("SELECT * FROM mock_test_questions")
     suspend fun getAllMockTestQuestions(): List<MockTestQuestionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrompt(prompt: MockTestPromptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrompts(prompts: List<MockTestPromptEntity>)
+
+    @Query("SELECT * FROM mock_test_prompts WHERE testId = :testId ORDER BY batchNumber ASC")
+    suspend fun getPromptsForTest(testId: String): List<MockTestPromptEntity>
+
+    @Query("SELECT * FROM mock_test_prompts ORDER BY testId ASC, batchNumber ASC")
+    suspend fun getAllMockTestPrompts(): List<MockTestPromptEntity>
+
+    @Query("DELETE FROM mock_test_prompts WHERE testId = :testId")
+    suspend fun deletePromptsForTest(testId: String)
 }

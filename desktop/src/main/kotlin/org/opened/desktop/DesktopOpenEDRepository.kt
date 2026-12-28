@@ -36,6 +36,7 @@ import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
@@ -284,6 +285,10 @@ class DesktopOpenEDRepository(
             ensureColumnExists(conn, "mock_tests", "rawMarks", "REAL NOT NULL DEFAULT 0.0")
             ensureColumnExists(conn, "mock_tests", "maxMarks", "REAL NOT NULL DEFAULT 0.0")
             ensureColumnExists(conn, "mock_tests", "passedCutoffs", "INTEGER NOT NULL DEFAULT 1")
+            ensureColumnExists(conn, "mock_tests", "customPrompt", "TEXT NOT NULL DEFAULT ''")
+            st.executeUpdate("""CREATE TABLE IF NOT EXISTS `mock_test_prompts` (`id` TEXT NOT NULL, `testId` TEXT NOT NULL, `batchNumber` INTEGER NOT NULL, `totalBatches` INTEGER NOT NULL, `systemInstruction` TEXT NOT NULL, `promptText` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`testId`) REFERENCES `mock_tests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)""")
+            st.executeUpdate("CREATE INDEX IF NOT EXISTS `index_mock_test_prompts_testId` ON `mock_test_prompts` (`testId`)")
+            st.executeUpdate("CREATE UNIQUE INDEX IF NOT EXISTS `index_mock_test_prompts_testId_batchNumber` ON `mock_test_prompts` (`testId`, `batchNumber`)")
             ensureColumnExists(conn, "mock_test_questions", "questionType", "TEXT NOT NULL DEFAULT 'SINGLE_CHOICE'")
             ensureColumnExists(conn, "mock_test_questions", "correctAnswers", "TEXT NOT NULL DEFAULT '[]'")
             ensureColumnExists(conn, "mock_test_questions", "userSelectedAnswers", "TEXT NOT NULL DEFAULT '[]'")
@@ -490,7 +495,18 @@ class DesktopOpenEDRepository(
         examPatternJson = runCatching { getString("examPatternJson") }.getOrDefault(""),
         rawMarks = runCatching { getFloat("rawMarks") }.getOrDefault(0f),
         maxMarks = runCatching { getFloat("maxMarks") }.getOrDefault(0f),
-        passedCutoffs = runCatching { getInt("passedCutoffs") != 0 }.getOrDefault(true)
+        passedCutoffs = runCatching { getInt("passedCutoffs") != 0 }.getOrDefault(true),
+        customPrompt = runCatching { getString("customPrompt") }.getOrDefault("")
+    )
+
+    private fun ResultSet.toMockTestPrompt() = MockTestPromptEntity(
+        id = getString("id"),
+        testId = getString("testId"),
+        batchNumber = getInt("batchNumber"),
+        totalBatches = getInt("totalBatches"),
+        systemInstruction = getString("systemInstruction") ?: "",
+        promptText = getString("promptText") ?: "",
+        createdAt = getLong("createdAt")
     )
 
     private fun decodeStringList(raw: String?): List<String> =
@@ -914,8 +930,8 @@ class DesktopOpenEDRepository(
 
     private fun upsertMockTest(conn: Connection, t: MockTestEntity) {
         conn.prepareStatement(
-            """INSERT INTO mock_tests (id, pathId, title, examCategory, targetExamName, totalQuestions, timeLimitMinutes, status, score, totalCorrect, totalAnswered, timeSpentSeconds, completedAt, createdAt, patternId, examPatternJson, rawMarks, maxMarks, passedCutoffs)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO mock_tests (id, pathId, title, examCategory, targetExamName, totalQuestions, timeLimitMinutes, status, score, totalCorrect, totalAnswered, timeSpentSeconds, completedAt, createdAt, patternId, examPatternJson, rawMarks, maxMarks, passedCutoffs, customPrompt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                    pathId = excluded.pathId,
                    title = excluded.title,
@@ -934,7 +950,8 @@ class DesktopOpenEDRepository(
                    examPatternJson = excluded.examPatternJson,
                    rawMarks = excluded.rawMarks,
                    maxMarks = excluded.maxMarks,
-                   passedCutoffs = excluded.passedCutoffs"""
+                   passedCutoffs = excluded.passedCutoffs,
+                   customPrompt = excluded.customPrompt"""
         ).use { ps ->
             ps.setString(1, t.id); ps.setString(2, t.pathId); ps.setString(3, t.title); ps.setString(4, t.examCategory.name)
             ps.setString(5, t.targetExamName); ps.setInt(6, t.totalQuestions); ps.setInt(7, t.timeLimitMinutes); ps.setString(8, t.status.name)
@@ -942,7 +959,28 @@ class DesktopOpenEDRepository(
             ps.setLong(13, t.completedAt); ps.setLong(14, t.createdAt)
             ps.setString(15, t.patternId); ps.setString(16, t.examPatternJson)
             ps.setFloat(17, t.rawMarks); ps.setFloat(18, t.maxMarks); ps.setInt(19, if (t.passedCutoffs) 1 else 0)
+            ps.setString(20, t.customPrompt)
             ps.executeUpdate()
+        }
+    }
+
+    private fun upsertMockTestPrompts(conn: Connection, prompts: List<MockTestPromptEntity>) {
+        if (prompts.isEmpty()) return
+        conn.prepareStatement(
+            """INSERT OR REPLACE INTO mock_test_prompts (id, testId, batchNumber, totalBatches, systemInstruction, promptText, createdAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?)"""
+        ).use { ps ->
+            for (p in prompts) {
+                ps.setString(1, p.id)
+                ps.setString(2, p.testId)
+                ps.setInt(3, p.batchNumber)
+                ps.setInt(4, p.totalBatches)
+                ps.setString(5, p.systemInstruction)
+                ps.setString(6, p.promptText)
+                ps.setLong(7, p.createdAt)
+                ps.addBatch()
+            }
+            ps.executeBatch()
         }
     }
 
@@ -2151,6 +2189,33 @@ class DesktopOpenEDRepository(
         }
     }
 
+    override suspend fun saveMockTestPrompt(prompt: MockTestPromptEntity) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn -> upsertMockTestPrompts(conn, listOf(prompt)) }
+            // Intentionally skip notifyChanged() so batch generation never triggers list UI recompositions.
+        }
+    }
+
+    override suspend fun getPromptsForTest(testId: String): List<MockTestPromptEntity> = withContext(Dispatchers.IO) {
+        withConnection { conn ->
+            conn.prepareStatement("SELECT * FROM mock_test_prompts WHERE testId = ? ORDER BY batchNumber ASC").use { ps ->
+                ps.setString(1, testId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestPrompt()) } }
+            }
+        }
+    }
+
+    override suspend fun deletePromptsForTest(testId: String) {
+        withContext(Dispatchers.IO) {
+            withConnection { conn ->
+                conn.prepareStatement("DELETE FROM mock_test_prompts WHERE testId = ?").use { ps ->
+                    ps.setString(1, testId)
+                    ps.executeUpdate()
+                }
+            }
+        }
+    }
+
     override suspend fun saveMockTestWithQuestions(test: MockTestEntity, questions: List<MockTestQuestionEntity>) {
         withContext(Dispatchers.IO) {
             withConnection(transactional = true) { conn ->
@@ -2716,6 +2781,7 @@ class DesktopOpenEDRepository(
                 mockTests = conn.prepareStatement("SELECT * FROM mock_tests").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTest()) } } },
                 mockTestQuestions = conn.prepareStatement("SELECT * FROM mock_test_questions").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestQuestion()) } } },
                 mockTestAttempts = conn.prepareStatement("SELECT * FROM mock_test_attempts").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestAttempt()) } } },
+                mockTestPrompts = conn.prepareStatement("SELECT * FROM mock_test_prompts ORDER BY testId ASC, batchNumber ASC").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toMockTestPrompt()) } } },
                 aiUsageLogs = conn.prepareStatement("SELECT * FROM ai_usage_logs").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toAiUsageLog()) } } },
                 examPlans = conn.prepareStatement("SELECT * FROM exam_plans").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toExamPlan()) } } },
                 studyPlanTasks = conn.prepareStatement("SELECT * FROM study_plan_tasks").use { ps -> ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.toStudyPlanTask()) } } },
@@ -2736,7 +2802,7 @@ class DesktopOpenEDRepository(
                     listOf(
                         "code_prep_attempts", "code_prep_questions", "code_prep_sets",
                         "study_plan_tasks", "exam_plans", "ai_usage_logs", "mock_test_attempts",
-                        "mock_test_questions", "mock_tests", "mastery_quizzes",
+                        "mock_test_prompts", "mock_test_questions", "mock_tests", "mastery_quizzes",
                         "chapter_qas", "chapter_links", "chapter_revisions", "learning_objectives",
                         "mistake_records", "remedial_lessons", "chapters", "modules", "study_paths",
                         "document_chunks", "documents"
@@ -2755,9 +2821,21 @@ class DesktopOpenEDRepository(
                     bundle.documents.forEach { upsertDocument(conn, it) }
                     upsertDocumentChunks(conn, bundle.documentChunks)
                     filteredTombstones.forEach { upsertTombstone(conn, it) }
-                    bundle.mockTests.forEach { upsertMockTest(conn, it) }
+                    bundle.mockTests.forEach { remoteTest ->
+                        val localTest = conn.prepareStatement("SELECT * FROM mock_tests WHERE id = ? LIMIT 1").use { ps ->
+                            ps.setString(1, remoteTest.id)
+                            ps.executeQuery().use { rs -> if (rs.next()) rs.toMockTest() else null }
+                        }
+                        upsertMockTest(conn, BackupBundle.mergeMockTestForSync(localTest, remoteTest))
+                    }
                     upsertMockTestQuestions(conn, bundle.mockTestQuestions)
                     upsertMockTestAttempts(conn, bundle.mockTestAttempts)
+                    if (bundle.mockTestPrompts.isNotEmpty()) {
+                        val existingTestIds = conn.prepareStatement("SELECT id FROM mock_tests").use { ps ->
+                            ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getString("id")) } }
+                        }
+                        upsertMockTestPrompts(conn, bundle.mockTestPrompts.filter { it.testId in existingTestIds })
+                    }
                     upsertAiUsageLogs(conn, bundle.aiUsageLogs)
                     upsertExamPlans(conn, bundle.examPlans)
                     upsertStudyPlanTasks(conn, bundle.studyPlanTasks)
@@ -2825,9 +2903,21 @@ class DesktopOpenEDRepository(
                         t == null || d.createdAt > t.deletedAt
                     }.forEach { upsertDocument(conn, it) }
                     upsertDocumentChunks(conn, bundle.documentChunks)
-                    bundle.mockTests.forEach { upsertMockTest(conn, it) }
+                    bundle.mockTests.forEach { remoteTest ->
+                        val localTest = conn.prepareStatement("SELECT * FROM mock_tests WHERE id = ? LIMIT 1").use { ps ->
+                            ps.setString(1, remoteTest.id)
+                            ps.executeQuery().use { rs -> if (rs.next()) rs.toMockTest() else null }
+                        }
+                        upsertMockTest(conn, BackupBundle.mergeMockTestForSync(localTest, remoteTest))
+                    }
                     upsertMockTestQuestions(conn, bundle.mockTestQuestions)
                     upsertMockTestAttempts(conn, bundle.mockTestAttempts)
+                    if (bundle.mockTestPrompts.isNotEmpty()) {
+                        val existingTestIds = conn.prepareStatement("SELECT id FROM mock_tests").use { ps ->
+                            ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getString("id")) } }
+                        }
+                        upsertMockTestPrompts(conn, bundle.mockTestPrompts.filter { it.testId in existingTestIds })
+                    }
                     upsertAiUsageLogs(conn, bundle.aiUsageLogs)
                     upsertExamPlans(conn, bundle.examPlans)
                     upsertStudyPlanTasks(conn, bundle.studyPlanTasks)

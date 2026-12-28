@@ -15,7 +15,9 @@ import org.opened.app.core.database.entity.LearningObjectiveEntity
 import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
+import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.AppBuildInfo
 import org.opened.app.core.database.entity.RemedialLessonEntity
@@ -48,6 +50,7 @@ data class BackupBundle(
     val mockTests: List<MockTestEntity> = emptyList(),
     val mockTestQuestions: List<MockTestQuestionEntity> = emptyList(),
     val mockTestAttempts: List<org.opened.app.core.database.entity.MockTestAttemptEntity> = emptyList(),
+    val mockTestPrompts: List<MockTestPromptEntity> = emptyList(),
     // Token & Cost Tracker + Exam Countdown Plans
     val aiUsageLogs: List<org.opened.app.core.database.entity.AiUsageLogEntity> = emptyList(),
     val examPlans: List<org.opened.app.core.database.entity.ExamPlanEntity> = emptyList(),
@@ -76,6 +79,37 @@ data class BackupBundle(
             if (bundle.formatVersion < CURRENT_FORMAT_VERSION) {
                 throw IllegalArgumentException(UNSUPPORTED_FORMAT_MESSAGE)
             }
+        }
+
+        /**
+         * Merges an incoming mock test row with an existing local row without downgrading
+         * finalized/in-progress local state back to stale PARTIAL/GENERATING status, while
+         * backfilling blank metadata (such as customPrompt or examPatternJson).
+         */
+        fun mergeMockTestForSync(local: MockTestEntity?, remote: MockTestEntity): MockTestEntity {
+            if (local == null) return remote
+            fun statusRank(status: MockTestStatus): Int = when (status) {
+                MockTestStatus.GENERATING -> 0
+                MockTestStatus.PARTIAL -> 1
+                MockTestStatus.NOT_STARTED -> 2
+                MockTestStatus.IN_PROGRESS -> 3
+                MockTestStatus.COMPLETED -> 4
+            }
+            val localRank = statusRank(local.status)
+            val remoteRank = statusRank(remote.status)
+            val keepLocal = when {
+                localRank != remoteRank -> localRank > remoteRank
+                local.status == MockTestStatus.COMPLETED -> local.completedAt >= remote.completedAt
+                else -> (local.totalAnswered > remote.totalAnswered) ||
+                    (local.totalAnswered == remote.totalAnswered && local.timeSpentSeconds >= remote.timeSpentSeconds)
+            }
+            val winner = if (keepLocal) local else remote
+            val other = if (keepLocal) remote else local
+            return winner.copy(
+                customPrompt = winner.customPrompt.ifBlank { other.customPrompt },
+                examPatternJson = winner.examPatternJson.ifBlank { other.examPatternJson },
+                patternId = winner.patternId.ifBlank { other.patternId }
+            )
         }
     }
 }

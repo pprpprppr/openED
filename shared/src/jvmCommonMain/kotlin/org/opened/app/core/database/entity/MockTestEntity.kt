@@ -61,5 +61,6 @@ data class MockTestEntity(
     val examPatternJson: String = "",
     val rawMarks: Float = 0f,
     val maxMarks: Float = 0f,
-    val passedCutoffs: Boolean = true
+    val passedCutoffs: Boolean = true,
+    val customPrompt: String = ""
 )

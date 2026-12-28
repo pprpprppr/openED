@@ -41,6 +41,7 @@ class BackupWorker @AssistedInject constructor(
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (runAttemptCount < 3) {
                 Result.retry()
             } else {

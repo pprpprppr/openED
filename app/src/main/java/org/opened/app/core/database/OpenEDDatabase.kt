@@ -35,6 +35,7 @@ import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
@@ -60,6 +61,7 @@ import org.opened.app.core.database.entity.SyncTombstoneEntity
         MockTestEntity::class,
         MockTestQuestionEntity::class,
         MockTestAttemptEntity::class,
+        MockTestPromptEntity::class,
         AiUsageLogEntity::class,
         ExamPlanEntity::class,
         StudyPlanTaskEntity::class,
@@ -67,7 +69,7 @@ import org.opened.app.core.database.entity.SyncTombstoneEntity
         CodePrepQuestionEntity::class,
         CodePrepAttemptEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -531,6 +533,27 @@ abstract class OpenEDDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `mock_tests` ADD COLUMN `customPrompt` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `mock_test_prompts` (
+                        `id` TEXT NOT NULL,
+                        `testId` TEXT NOT NULL,
+                        `batchNumber` INTEGER NOT NULL,
+                        `totalBatches` INTEGER NOT NULL,
+                        `systemInstruction` TEXT NOT NULL,
+                        `promptText` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`testId`) REFERENCES `mock_tests`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_mock_test_prompts_testId` ON `mock_test_prompts` (`testId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_mock_test_prompts_testId_batchNumber` ON `mock_test_prompts` (`testId`, `batchNumber`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -540,7 +563,8 @@ abstract class OpenEDDatabase : RoomDatabase() {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
-            MIGRATION_9_10
+            MIGRATION_9_10,
+            MIGRATION_10_11
         )
     }
 }

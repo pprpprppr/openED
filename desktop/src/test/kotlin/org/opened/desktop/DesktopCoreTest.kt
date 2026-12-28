@@ -223,6 +223,54 @@ class DesktopCoreTest {
         assertEquals(1, restoredPaths.size)
         assertEquals("Quantum Mechanics", restoredPaths.first().studyPath.title)
         assertFalse(restoredPaths.first().allChapters.first().markdownContent.isBlank())
+
+        // Verify mock test customPrompt and mock_test_prompts round-trip + ON DELETE CASCADE
+        val promptTest = test.copy(id = "test-prompt", customPrompt = "Focus on eigenvalue proofs")
+        repo.upsertMockTestHeader(promptTest)
+        val p1 = org.opened.app.core.database.entity.MockTestPromptEntity(
+            id = "test-prompt:b1",
+            testId = "test-prompt",
+            batchNumber = 1,
+            totalBatches = 2,
+            systemInstruction = "Be rigorous",
+            promptText = "Batch 1 prompt body"
+        )
+        val p2 = org.opened.app.core.database.entity.MockTestPromptEntity(
+            id = "test-prompt:b2",
+            testId = "test-prompt",
+            batchNumber = 2,
+            totalBatches = 2,
+            systemInstruction = "Be rigorous",
+            promptText = "Batch 2 prompt body"
+        )
+        repo.saveMockTestPrompt(p1)
+        repo.saveMockTestPrompt(p2)
+        // Updating same batch slot replaces instead of duplicating
+        repo.saveMockTestPrompt(p1.copy(promptText = "Batch 1 updated prompt"))
+
+        val storedPrompts = repo.getPromptsForTest("test-prompt")
+        assertEquals(2, storedPrompts.size)
+        assertEquals("Batch 1 updated prompt", storedPrompts[0].promptText)
+        assertEquals("Batch 2 prompt body", storedPrompts[1].promptText)
+
+        val promptBundle = repo.exportDatabase()
+        assertEquals(2, promptBundle.mockTestPrompts.size)
+        repo2.importDatabase(promptBundle, overwrite = false)
+        assertEquals("Focus on eigenvalue proofs", repo2.getMockTestById("test-prompt")?.customPrompt)
+        assertEquals(2, repo2.getPromptsForTest("test-prompt").size)
+
+        // Merging an older stale PARTIAL backup row must not downgrade finalized local test or wipe customPrompt
+        repo2.upsertMockTestHeader(promptTest.copy(status = MockTestStatus.COMPLETED, completedAt = 5000L))
+        val staleBundle = promptBundle.copy(
+            mockTests = listOf(promptTest.copy(status = MockTestStatus.PARTIAL, customPrompt = ""))
+        )
+        repo2.importDatabase(staleBundle, overwrite = false)
+        val mergedTest = repo2.getMockTestById("test-prompt")
+        assertEquals(MockTestStatus.COMPLETED, mergedTest?.status)
+        assertEquals("Focus on eigenvalue proofs", mergedTest?.customPrompt)
+
+        repo.deleteMockTest("test-prompt")
+        assertTrue(repo.getPromptsForTest("test-prompt").isEmpty())
     }
 
     @Test

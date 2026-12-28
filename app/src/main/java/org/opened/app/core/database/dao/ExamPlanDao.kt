@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import org.opened.app.core.database.entity.ExamPlanEntity
 import org.opened.app.core.database.entity.StudyPlanTaskEntity
@@ -13,6 +15,24 @@ interface ExamPlanDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlan(plan: ExamPlanEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPlanIgnore(plan: ExamPlanEntity): Long
+
+    @Update
+    suspend fun updatePlan(plan: ExamPlanEntity)
+
+    @Transaction
+    suspend fun upsertPlanSafe(plan: ExamPlanEntity) {
+        if (insertPlanIgnore(plan) == -1L) {
+            updatePlan(plan)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertPlansSafe(plans: List<ExamPlanEntity>) {
+        plans.forEach { upsertPlanSafe(it) }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlans(plans: List<ExamPlanEntity>)

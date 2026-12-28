@@ -145,6 +145,7 @@ import org.opened.app.ui.mocktest.ExamSectionStripBar
 import org.opened.app.ui.mocktest.GenerationProgressDialog
 import org.opened.app.ui.mocktest.MockTestExportFormat
 import org.opened.app.ui.mocktest.MockTestListViewModel
+import org.opened.app.ui.mocktest.MockTestPromptDialog
 import org.opened.app.ui.mocktest.MockTestResultViewModel
 import org.opened.app.ui.mocktest.NtaPaletteLegendRow
 import org.opened.app.ui.mocktest.QuestionTimingAndGuessCard
@@ -468,6 +469,7 @@ fun DesktopMockTestListScreen(
                                                     onTakeTest = { onTakeTest(test.id) },
                                                     onViewResult = { onViewResult(test.id) },
                                                     onResumeGeneration = { viewModel.resumeMockTest(test.id) },
+                                                    onViewPrompt = { viewModel.viewMockTestPrompt(test) },
                                                     onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
                                                     onExportPdf = {
                                                         viewModel.prepareExport(test.id, MockTestExportFormat.PDF, launchFileExport)
@@ -522,6 +524,16 @@ fun DesktopMockTestListScreen(
             totalBatches = uiState.totalBatches,
             generationProgress = generationProgress,
             onCancel = viewModel::cancelGeneration
+        )
+    }
+
+    uiState.viewingPromptTest?.let { promptTest ->
+        MockTestPromptDialog(
+            test = promptTest,
+            prompts = uiState.viewingPrompts,
+            coursePromptFallback = uiState.viewingCoursePromptFallback,
+            isLoading = uiState.isLoadingPrompt,
+            onDismiss = viewModel::dismissPromptDialog
         )
     }
 
@@ -644,6 +656,7 @@ private fun DesktopMockTestCard(
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
     onResumeGeneration: () -> Unit = {},
+    onViewPrompt: () -> Unit = {},
     onRegenerate: () -> Unit,
     onExportPdf: () -> Unit = {},
     onExportHtml: () -> Unit = {},
@@ -686,6 +699,7 @@ private fun DesktopMockTestCard(
         items = {
             buildList {
                 add(ContextMenuItem(primaryLabel, primaryAction))
+                add(ContextMenuItem("View Prompt", onViewPrompt))
                 add(ContextMenuItem("Regen Questions", onRegenerate))
                 if (savedCount > 0) {
                     add(ContextMenuItem("Export PDF", onExportPdf))
@@ -737,6 +751,11 @@ private fun DesktopMockTestCard(
                             onClick = onExportHtml
                         )
                     }
+                    DesktopHoverIconButton(
+                        icon = Icons.Default.EditNote,
+                        contentDescription = "View Generation Prompt",
+                        onClick = onViewPrompt
+                    )
                     DesktopHoverIconButton(
                         icon = Icons.Default.DeleteOutline,
                         contentDescription = "Delete Exam",

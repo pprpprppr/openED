@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import org.opened.app.core.database.entity.DocumentChunkEntity
 import org.opened.app.core.database.entity.DocumentEntity
@@ -12,6 +14,19 @@ import org.opened.app.core.database.entity.DocumentEntity
 interface DocumentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDocument(doc: DocumentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDocumentIgnore(doc: DocumentEntity): Long
+
+    @Update
+    suspend fun updateDocument(doc: DocumentEntity)
+
+    @Transaction
+    suspend fun upsertDocumentSafe(doc: DocumentEntity) {
+        if (insertDocumentIgnore(doc) == -1L) {
+            updateDocument(doc)
+        }
+    }
 
     @Query("SELECT * FROM documents ORDER BY createdAt DESC")
     fun getAllDocumentsFlow(): Flow<List<DocumentEntity>>

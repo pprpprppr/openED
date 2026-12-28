@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -325,6 +326,7 @@ fun MockTestListScreen(
                                     onTakeTest = { onTakeTest(test.id) },
                                     onViewResult = { onViewResult(test.id) },
                                     onResumeGeneration = { viewModel.resumeMockTest(test.id) },
+                                    onViewPrompt = { viewModel.viewMockTestPrompt(test) },
                                     onRegenerate = { viewModel.regenerateMockTestQuestions(test.id) },
                                     onExportPdf = { viewModel.prepareExport(test.id, MockTestExportFormat.PDF, launchFileExport) },
                                     onExportHtml = { viewModel.prepareExport(test.id, MockTestExportFormat.HTML, launchFileExport) },
@@ -375,6 +377,16 @@ fun MockTestListScreen(
                     totalBatches = uiState.totalBatches,
                     generationProgress = generationProgress,
                     onCancel = viewModel::cancelGeneration
+                )
+            }
+
+            uiState.viewingPromptTest?.let { promptTest ->
+                MockTestPromptDialog(
+                    test = promptTest,
+                    prompts = uiState.viewingPrompts,
+                    coursePromptFallback = uiState.viewingCoursePromptFallback,
+                    isLoading = uiState.isLoadingPrompt,
+                    onDismiss = viewModel::dismissPromptDialog
                 )
             }
         }
@@ -512,6 +524,7 @@ private fun MockTestCard(
     onTakeTest: () -> Unit,
     onViewResult: () -> Unit,
     onResumeGeneration: () -> Unit = {},
+    onViewPrompt: () -> Unit = {},
     onRegenerate: () -> Unit,
     onExportPdf: () -> Unit = {},
     onExportHtml: () -> Unit = {},
@@ -592,6 +605,11 @@ private fun MockTestCard(
                             onClick = { showMenu = false; onExportHtml() }
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("View Prompt") },
+                        leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null, tint = colors.secondary) },
+                        onClick = { showMenu = false; onViewPrompt() }
+                    )
                     DropdownMenuItem(
                         text = { Text("Regenerate Questions") },
                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.primary) },

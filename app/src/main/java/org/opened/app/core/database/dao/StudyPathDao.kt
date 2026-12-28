@@ -27,6 +27,18 @@ interface StudyPathDao {
     @Update
     suspend fun update(path: StudyPathEntity)
 
+    @Transaction
+    suspend fun upsertSafe(path: StudyPathEntity) {
+        if (insertIgnore(path) == -1L) {
+            update(path)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertAllSafe(paths: List<StudyPathEntity>) {
+        paths.forEach { upsertSafe(it) }
+    }
+
     @Delete
     suspend fun delete(path: StudyPathEntity)
 

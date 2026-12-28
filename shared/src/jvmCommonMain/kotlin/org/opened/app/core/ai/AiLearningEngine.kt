@@ -38,6 +38,7 @@ import org.opened.app.core.database.entity.ChapterQaEntity
 import org.opened.app.core.database.entity.ChapterRevisionEntity
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.ModuleEntity
@@ -860,7 +861,8 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
         customPrompt: String = "",
         previouslyTestedQuestionsSummary: String = "",
         sectionDistributionClause: String = "",
-        markingSchemeClause: String = ""
+        markingSchemeClause: String = "",
+        onPromptBuilt: (suspend (systemInstruction: String, promptText: String) -> Unit)? = null
     ): Result<ParsedMockTestBatch> = withContext(Dispatchers.IO) {
         runCatching {
             val prefs = preferencesRepository.userPreferencesFlow.first()
@@ -879,6 +881,7 @@ You are an expert pedagogical prompt engineer. Generate an actionable, concise, 
                 sectionDistributionClause = sectionDistributionClause,
                 markingSchemeClause = markingSchemeClause
             )
+            onPromptBuilt?.invoke(prefs.customSystemInstructions, prompt)
             val completion: AiCompletionResponse = multiAiClient.generateContentDetailed(
                 systemInstruction = prefs.customSystemInstructions,
                 prompt = prompt,
@@ -937,7 +940,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             val pathWithModules = repository.getStudyPathWithModules(test.pathId)
             val courseTitle = pathWithModules?.studyPath?.title ?: test.title
             val courseTopic = pathWithModules?.studyPath?.topic ?: test.targetExamName.ifBlank { test.title }
-            val effectiveCustomPrompt = pathWithModules?.studyPath?.customPrompt.orEmpty()
+            val effectiveCustomPrompt = test.customPrompt.ifBlank { pathWithModules?.studyPath?.customPrompt.orEmpty() }
             val prefs = preferencesRepository.userPreferencesFlow.first()
 
             val otherQuestions = allQuestions.filter { it.id != questionId }
@@ -988,6 +991,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                         break
                     }
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     lastError = e
                 }
             }
@@ -1136,6 +1140,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
         seenNormalizedStems: MutableSet<String>,
         allQuestions: MutableList<MockTestQuestionEntity>,
         onBatchQuestionsAdded: suspend (List<MockTestQuestionEntity>) -> Unit = {},
+        promptBatchNumberOffset: Int = 0,
+        onBatchPromptBuilt: suspend (MockTestPromptEntity) -> Unit = {},
         onProgress: suspend (currentBatch: Int, totalBatches: Int, questionsGenerated: Int) -> Unit
     ) {
         if (questionsToGenerate <= 0 || allQuestions.size >= targetTotalCount) return
@@ -1223,6 +1229,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                 )
                             }
 
+                            val batchSlotNumber = promptBatchNumberOffset + batchIdx + 1
                             val batchAttemptResult = generateMockTestBatchDetailed(
                                 courseTitle = courseTitle,
                                 courseTopic = courseTopic,
@@ -1236,7 +1243,23 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                                 customPrompt = customPrompt,
                                 previouslyTestedQuestionsSummary = rollingSummary,
                                 sectionDistributionClause = sectionClause,
-                                markingSchemeClause = markingClause
+                                markingSchemeClause = markingClause,
+                                onPromptBuilt = { sysInstr, promptText ->
+                                    withContext(NonCancellable) {
+                                        persistMutex.withLock {
+                                            onBatchPromptBuilt(
+                                                MockTestPromptEntity(
+                                                    id = "$testId:b$batchSlotNumber",
+                                                    testId = testId,
+                                                    batchNumber = batchSlotNumber,
+                                                    totalBatches = promptBatchNumberOffset + totalBatches,
+                                                    systemInstruction = sysInstr,
+                                                    promptText = promptText
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
                             )
 
                             val error = batchAttemptResult.exceptionOrNull()
@@ -1390,7 +1413,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                 createdAt = System.currentTimeMillis(),
                 patternId = scaledPattern?.patternId.orEmpty(),
                 examPatternJson = encodedPatternJson,
-                maxMarks = scaledPattern?.maxMarks ?: targetTotal.toFloat()
+                maxMarks = scaledPattern?.maxMarks ?: targetTotal.toFloat(),
+                customPrompt = effectiveCustomPrompt
             )
             repository.upsertMockTestHeader(headerTest)
             _generationProgress.value = GenerationProgress(
@@ -1422,6 +1446,9 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                         allQuestions = allQuestions,
                         onBatchQuestionsAdded = { batchEntities ->
                             repository.appendMockTestQuestions(batchEntities)
+                        },
+                        onBatchPromptBuilt = { promptEntity ->
+                            repository.saveMockTestPrompt(promptEntity)
                         },
                         onProgress = onProgress
                     )
@@ -1523,7 +1550,7 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
             val pathWithModules = repository.getStudyPathWithModules(test.pathId)
             val courseTitle = pathWithModules?.studyPath?.title ?: test.title
             val courseTopic = pathWithModules?.studyPath?.topic ?: test.targetExamName.ifBlank { test.title }
-            val effectiveCustomPrompt = pathWithModules?.studyPath?.customPrompt.orEmpty()
+            val effectiveCustomPrompt = test.customPrompt.ifBlank { pathWithModules?.studyPath?.customPrompt.orEmpty() }
             val modulesWithChapters = pathWithModules?.modules ?: emptyList()
 
             val previousQuestions = repository.getQuestionsForPath(test.pathId).filter { it.testId != testId }
@@ -1543,9 +1570,11 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             if (resetExisting) {
                 repository.deleteQuestionsForTest(testId)
+                repository.deletePromptsForTest(testId)
             }
 
             val existingQuestions = if (resetExisting) emptyList() else repository.getQuestionsForTest(testId)
+            val promptBatchOffset = if (resetExisting) 0 else (repository.getPromptsForTest(testId).maxOfOrNull { it.batchNumber } ?: 0)
             val allQuestions = existingQuestions.toMutableList()
             val seenNormalizedStems = hashSetOf<String>()
             existingQuestions.forEach { existing ->
@@ -1555,7 +1584,8 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
 
             val generatingHeader = test.copy(
                 totalQuestions = targetCount,
-                status = MockTestStatus.GENERATING
+                status = MockTestStatus.GENERATING,
+                customPrompt = effectiveCustomPrompt
             )
             repository.upsertMockTestHeader(generatingHeader)
             _generationProgress.value = GenerationProgress(
@@ -1591,6 +1621,10 @@ You are an expert psychometrician and high-stakes test design prompt architect. 
                             allQuestions = allQuestions,
                             onBatchQuestionsAdded = { batchEntities ->
                                 repository.appendMockTestQuestions(batchEntities)
+                            },
+                            promptBatchNumberOffset = promptBatchOffset,
+                            onBatchPromptBuilt = { promptEntity ->
+                                repository.saveMockTestPrompt(promptEntity)
                             },
                             onProgress = onProgress
                         )

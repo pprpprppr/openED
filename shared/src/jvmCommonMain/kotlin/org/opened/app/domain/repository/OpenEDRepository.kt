@@ -13,6 +13,7 @@ import org.opened.app.core.database.entity.MasteryQuizEntity
 import org.opened.app.core.database.entity.MistakeRecordEntity
 import org.opened.app.core.database.entity.MockTestAttemptEntity
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestQuestionEntity
 import org.opened.app.core.database.entity.ModuleEntity
 import org.opened.app.core.database.entity.RemedialLessonEntity
@@ -129,6 +130,9 @@ interface OpenEDRepository {
     suspend fun toggleQuestionFlag(questionId: String, isFlagged: Boolean)
     suspend fun updateQuestionTimingAndVisit(questionId: String, timeSpentSeconds: Int, isVisited: Boolean = true)
     suspend fun replaceMockTestQuestion(question: MockTestQuestionEntity)
+    suspend fun saveMockTestPrompt(prompt: MockTestPromptEntity)
+    suspend fun getPromptsForTest(testId: String): List<MockTestPromptEntity>
+    suspend fun deletePromptsForTest(testId: String)
     suspend fun deleteMockTest(id: String)
 
     // --- Mock Test Attempts & Analytics ---

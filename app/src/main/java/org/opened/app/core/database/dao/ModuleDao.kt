@@ -17,11 +17,26 @@ interface ModuleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(module: ModuleEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(module: ModuleEntity): Long
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(modules: List<ModuleEntity>)
 
     @Update
     suspend fun update(module: ModuleEntity)
+
+    @Transaction
+    suspend fun upsertSafe(module: ModuleEntity) {
+        if (insertIgnore(module) == -1L) {
+            update(module)
+        }
+    }
+
+    @Transaction
+    suspend fun upsertAllSafe(modules: List<ModuleEntity>) {
+        modules.forEach { upsertSafe(it) }
+    }
 
     @Delete
     suspend fun delete(module: ModuleEntity)

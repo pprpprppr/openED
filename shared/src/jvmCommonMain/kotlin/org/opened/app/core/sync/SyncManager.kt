@@ -64,6 +64,7 @@ class SyncManager(
                 timestamp = now
             )
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             SyncResult.Failed(e.message ?: "Synchronization failed", e)
         }
     }

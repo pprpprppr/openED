@@ -17,6 +17,7 @@ import org.opened.app.core.ai.provider.AiCostAggregator
 import org.opened.app.core.ai.provider.TestCostBreakdown
 import org.opened.app.core.database.entity.ExamCategory
 import org.opened.app.core.database.entity.MockTestEntity
+import org.opened.app.core.database.entity.MockTestPromptEntity
 import org.opened.app.core.database.entity.MockTestStatus
 import org.opened.app.core.database.entity.StudyPathEntity
 import org.opened.app.core.database.model.StudyPathSummary
@@ -51,6 +52,10 @@ data class MockTestListUiState(
     val topicTrends: List<org.opened.app.core.analytics.TopicAccuracyTrend> = emptyList(),
     val totalFastGuesses: Int = 0,
     val avgSecondsPerQuestion: Int = 0,
+    val viewingPromptTest: MockTestEntity? = null,
+    val viewingPrompts: List<MockTestPromptEntity> = emptyList(),
+    val viewingCoursePromptFallback: String = "",
+    val isLoadingPrompt: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -68,6 +73,7 @@ class MockTestListViewModel @Inject constructor(
     private var generationJob: Job? = null
 
     private var loadTestsJob: Job? = null
+    private var loadPromptJob: Job? = null
 
     fun loadMockTests(pathId: String = "") {
         _uiState.update { it.copy(pathId = pathId, isLoading = true) }
@@ -513,6 +519,45 @@ class MockTestListViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    fun viewMockTestPrompt(test: MockTestEntity) {
+        loadPromptJob?.cancel()
+        val coursePromptFallback = if (test.customPrompt.isBlank()) {
+            _uiState.value.groupingPaths.firstOrNull { it.studyPath.id == test.pathId }?.studyPath?.customPrompt.orEmpty()
+        } else ""
+        _uiState.update {
+            it.copy(
+                viewingPromptTest = test,
+                viewingPrompts = emptyList(),
+                viewingCoursePromptFallback = coursePromptFallback,
+                isLoadingPrompt = true
+            )
+        }
+        loadPromptJob = viewModelScope.launch {
+            val loaded = runCatching { repository.getPromptsForTest(test.id) }.getOrDefault(emptyList())
+            _uiState.update { state ->
+                if (state.viewingPromptTest?.id == test.id) {
+                    state.copy(
+                        viewingPrompts = loaded,
+                        isLoadingPrompt = false
+                    )
+                } else state
+            }
+        }
+    }
+
+    fun dismissPromptDialog() {
+        loadPromptJob?.cancel()
+        loadPromptJob = null
+        _uiState.update {
+            it.copy(
+                viewingPromptTest = null,
+                viewingPrompts = emptyList(),
+                viewingCoursePromptFallback = "",
+                isLoadingPrompt = false
+            )
+        }
+    }
+
     fun prepareExport(
         testId: String,
         format: MockTestExportFormat,
@@ -538,5 +583,6 @@ class MockTestListViewModel @Inject constructor(
         super.onCleared()
         generationJob?.cancel()
         loadTestsJob?.cancel()
+        loadPromptJob?.cancel()
     }
 }
